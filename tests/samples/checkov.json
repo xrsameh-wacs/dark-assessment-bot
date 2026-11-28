@@ -1,0 +1,601 @@
+[
+ {
+  "check_type": "dockerfile",
+  "results": {
+   "failed_checks": [
+    {
+     "check_id": "CKV_DOCKER_4",
+     "bc_check_id": "BC_DKR_5",
+     "check_name": "Ensure that COPY is used instead of ADD in Dockerfiles",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": [
+       {
+        "instruction": "ADD",
+        "startline": 2,
+        "endline": 2,
+        "content": "ADD . /app\n",
+        "value": ". /app"
+       }
+      ]
+     },
+     "code_block": [
+      [
+       3,
+       "ADD . /app\n"
+      ]
+     ],
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/Dockerfile",
+     "repo_file_path": "/codetree/Dockerfile",
+     "file_line_range": [
+      3,
+      3
+     ],
+     "resource": "/Dockerfile.ADD",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.AddExists",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/docker-policies/docker-policy-index/ensure-that-copy-is-used-instead-of-add-in-dockerfiles",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    },
+    {
+     "check_id": "CKV_DOCKER_7",
+     "bc_check_id": "BC_DKR_7",
+     "check_name": "Ensure the base image uses a non latest version tag",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": [
+       {
+        "instruction": "FROM",
+        "startline": 0,
+        "endline": 0,
+        "content": "FROM ubuntu:latest\n",
+        "value": "ubuntu:latest"
+       }
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "FROM ubuntu:latest\n"
+      ]
+     ],
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/Dockerfile",
+     "repo_file_path": "/codetree/Dockerfile",
+     "file_line_range": [
+      1,
+      1
+     ],
+     "resource": "/Dockerfile.FROM",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.ReferenceLatestTag",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/docker-policies/docker-policy-index/ensure-the-base-image-uses-a-non-latest-version-tag",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    },
+    {
+     "check_id": "CKV_DOCKER_2",
+     "bc_check_id": "BC_DKR_2",
+     "check_name": "Ensure that HEALTHCHECK instructions have been added to container images",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": null
+     },
+     "code_block": [
+      [
+       1,
+       "FROM ubuntu:latest\n"
+      ],
+      [
+       2,
+       "RUN apt-get update && apt-get install -y curl\n"
+      ],
+      [
+       3,
+       "ADD . /app\n"
+      ],
+      [
+       4,
+       "WORKDIR /app\n"
+      ],
+      [
+       5,
+       "CMD python3 app.py"
+      ]
+     ],
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/Dockerfile",
+     "repo_file_path": "/codetree/Dockerfile",
+     "file_line_range": [
+      1,
+      5
+     ],
+     "resource": "/Dockerfile.",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.HealthcheckExists",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/docker-policies/docker-policy-index/ensure-that-healthcheck-instructions-have-been-added-to-container-images",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    },
+    {
+     "check_id": "CKV_DOCKER_3",
+     "bc_check_id": "BC_DKR_3",
+     "check_name": "Ensure that a user for the container has been created",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": null
+     },
+     "code_block": [
+      [
+       1,
+       "FROM ubuntu:latest\n"
+      ],
+      [
+       2,
+       "RUN apt-get update && apt-get install -y curl\n"
+      ],
+      [
+       3,
+       "ADD . /app\n"
+      ],
+      [
+       4,
+       "WORKDIR /app\n"
+      ],
+      [
+       5,
+       "CMD python3 app.py"
+      ]
+     ],
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/Dockerfile",
+     "repo_file_path": "/codetree/Dockerfile",
+     "file_line_range": [
+      1,
+      5
+     ],
+     "resource": "/Dockerfile.",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.UserExists",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/docker-policies/docker-policy-index/ensure-that-a-user-for-the-container-has-been-created",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    }
+   ]
+  },
+  "summary": {
+   "passed": 21,
+   "failed": 4,
+   "skipped": 0,
+   "parsing_errors": 0,
+   "resource_count": 1,
+   "checkov_version": "3.4.11"
+  }
+ },
+ {
+  "check_type": "terraform",
+  "results": {
+   "failed_checks": [
+    {
+     "check_id": "CKV2_AWS_62",
+     "bc_check_id": "BC_AWS_LOGGING_36",
+     "check_name": "Ensure S3 buckets should have event notifications enabled",
+     "check_result": {
+      "result": "FAILED",
+      "entity": {
+       "aws_s3_bucket": {
+        "lab": {
+         "__end_line__": 4,
+         "__start_line__": 1,
+         "acl": [
+          "public-read"
+         ],
+         "bucket": [
+          "lab-test-bucket"
+         ],
+         "__address__": "aws_s3_bucket.lab"
+        }
+       }
+      },
+      "evaluated_keys": [
+       "resource_type"
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "resource \"aws_s3_bucket\" \"lab\" {\n"
+      ],
+      [
+       2,
+       "  bucket = \"lab-test-bucket\"\n"
+      ],
+      [
+       3,
+       "  acl    = \"public-read\"\n"
+      ],
+      [
+       4,
+       "}\n"
+      ]
+     ],
+     "file_path": "/main.tf",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf",
+     "repo_file_path": "/codetree/main.tf",
+     "file_line_range": [
+      1,
+      4
+     ],
+     "resource": "aws_s3_bucket.lab",
+     "evaluations": null,
+     "check_class": "checkov.common.graph.checks_infra.base_check",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-2-62",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf"
+    },
+    {
+     "check_id": "CKV2_AWS_6",
+     "bc_check_id": "BC_AWS_NETWORKING_52",
+     "check_name": "Ensure that S3 bucket has a Public Access block",
+     "check_result": {
+      "result": "FAILED",
+      "entity": {
+       "aws_s3_bucket": {
+        "lab": {
+         "__end_line__": 4,
+         "__start_line__": 1,
+         "acl": [
+          "public-read"
+         ],
+         "bucket": [
+          "lab-test-bucket"
+         ],
+         "__address__": "aws_s3_bucket.lab"
+        }
+       }
+      },
+      "evaluated_keys": [
+       "block_public_acls",
+       "block_public_policy",
+       "resource_type"
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "resource \"aws_s3_bucket\" \"lab\" {\n"
+      ],
+      [
+       2,
+       "  bucket = \"lab-test-bucket\"\n"
+      ],
+      [
+       3,
+       "  acl    = \"public-read\"\n"
+      ],
+      [
+       4,
+       "}\n"
+      ]
+     ],
+     "file_path": "/main.tf",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf",
+     "repo_file_path": "/codetree/main.tf",
+     "file_line_range": [
+      1,
+      4
+     ],
+     "resource": "aws_s3_bucket.lab",
+     "evaluations": null,
+     "check_class": "checkov.common.graph.checks_infra.base_check",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/s3-bucket-should-have-public-access-blocks-defaults-to-false-if-the-public-access-block-is-not-attached",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf"
+    },
+    {
+     "check_id": "CKV_AWS_18",
+     "bc_check_id": "BC_AWS_S3_13",
+     "check_name": "Ensure the S3 bucket has access logging enabled",
+     "check_result": {
+      "result": "FAILED",
+      "entity": {
+       "aws_s3_bucket": {
+        "lab": {
+         "__end_line__": 4,
+         "__start_line__": 1,
+         "acl": [
+          "public-read"
+         ],
+         "bucket": [
+          "lab-test-bucket"
+         ],
+         "__address__": "aws_s3_bucket.lab"
+        }
+       }
+      },
+      "evaluated_keys": [
+       "logging",
+       "resource_type"
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "resource \"aws_s3_bucket\" \"lab\" {\n"
+      ],
+      [
+       2,
+       "  bucket = \"lab-test-bucket\"\n"
+      ],
+      [
+       3,
+       "  acl    = \"public-read\"\n"
+      ],
+      [
+       4,
+       "}\n"
+      ]
+     ],
+     "file_path": "/main.tf",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf",
+     "repo_file_path": "/codetree/main.tf",
+     "file_line_range": [
+      1,
+      4
+     ],
+     "resource": "aws_s3_bucket.lab",
+     "evaluations": null,
+     "check_class": "checkov.common.graph.checks_infra.base_check",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/s3-policies/s3-13-enable-logging",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf"
+    },
+    {
+     "check_id": "CKV_AWS_144",
+     "bc_check_id": "BC_AWS_GENERAL_72",
+     "check_name": "Ensure that S3 bucket has cross-region replication enabled",
+     "check_result": {
+      "result": "FAILED",
+      "entity": {
+       "aws_s3_bucket": {
+        "lab": {
+         "__end_line__": 4,
+         "__start_line__": 1,
+         "acl": [
+          "public-read"
+         ],
+         "bucket": [
+          "lab-test-bucket"
+         ],
+         "__address__": "aws_s3_bucket.lab"
+        }
+       }
+      },
+      "evaluated_keys": [
+       "rule/*/status",
+       "replication_configuration/rules/*/status",
+       "resource_type"
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "resource \"aws_s3_bucket\" \"lab\" {\n"
+      ],
+      [
+       2,
+       "  bucket = \"lab-test-bucket\"\n"
+      ],
+      [
+       3,
+       "  acl    = \"public-read\"\n"
+      ],
+      [
+       4,
+       "}\n"
+      ]
+     ],
+     "file_path": "/main.tf",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf",
+     "repo_file_path": "/codetree/main.tf",
+     "file_line_range": [
+      1,
+      4
+     ],
+     "resource": "aws_s3_bucket.lab",
+     "evaluations": null,
+     "check_class": "checkov.common.graph.checks_infra.base_check",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/ensure-that-s3-bucket-has-cross-region-replication-enabled",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf"
+    },
+    {
+     "check_id": "CKV_AWS_21",
+     "bc_check_id": "BC_AWS_S3_16",
+     "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
+     "check_result": {
+      "result": "FAILED",
+      "entity": {
+       "aws_s3_bucket": {
+        "lab": {
+         "__end_line__": 4,
+         "__start_line__": 1,
+         "acl": [
+          "public-read"
+         ],
+         "bucket": [
+          "lab-test-bucket"
+         ],
+         "__address__": "aws_s3_bucket.lab"
+        }
+       }
+      },
+      "evaluated_keys": [
+       "versioning/enabled",
+       "versioning_configuration/status",
+       "resource_type"
+      ]
+     },
+     "code_block": [
+      [
+       1,
+       "resource \"aws_s3_bucket\" \"lab\" {\n"
+      ],
+      [
+       2,
+       "  bucket = \"lab-test-bucket\"\n"
+      ],
+      [
+       3,
+       "  acl    = \"public-read\"\n"
+      ],
+      [
+       4,
+       "}\n"
+      ]
+     ],
+     "file_path": "/main.tf",
+     "file_abs_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf",
+     "repo_file_path": "/codetree/main.tf",
+     "file_line_range": [
+      1,
+      4
+     ],
+     "resource": "aws_s3_bucket.lab",
+     "evaluations": null,
+     "check_class": "checkov.common.graph.checks_infra.base_check",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/s3-policies/s3-16-enable-versioning",
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/home/hatch/workspace/v3lab-work/codetree/main.tf"
+    }
+   ]
+  },
+  "summary": {
+   "passed": 3,
+   "failed": 8,
+   "skipped": 0,
+   "parsing_errors": 0,
+   "resource_count": 1,
+   "checkov_version": "3.4.11"
+  }
+ }
+]

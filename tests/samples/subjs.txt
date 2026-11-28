@@ -1,0 +1,2 @@
+http://127.0.0.1:8899/wp-includes/js/jquery/jquery.js
+http://127.0.0.1:8899/static/app.js

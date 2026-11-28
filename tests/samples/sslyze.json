@@ -1,0 +1,1165 @@
+{
+ "invalid_server_strings": [],
+ "server_scan_results": [
+  {
+   "uuid": "9df68c9c-ad60-41a2-8a48-43f5b37b5cd7",
+   "server_location": {
+    "hostname": "127.0.0.1",
+    "port": 8443,
+    "connection_type": "DIRECT",
+    "ip_address": "127.0.0.1",
+    "http_proxy_settings": null
+   },
+   "network_configuration": {
+    "tls_server_name_indication": "127.0.0.1",
+    "tls_opportunistic_encryption": null,
+    "tls_client_auth_credentials": null,
+    "xmpp_to_hostname": null,
+    "network_timeout": 5,
+    "network_max_retries": 3
+   },
+   "connectivity_status": "COMPLETED",
+   "connectivity_error_trace": null,
+   "connectivity_result": {
+    "highest_tls_version_supported": "TLS_1_3",
+    "cipher_suite_supported": "TLS_AES_256_GCM_SHA384",
+    "client_auth_requirement": "DISABLED",
+    "supports_ecdh_key_exchange": true
+   },
+   "scan_status": "COMPLETED",
+   "scan_result": {
+    "certificate_info": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "hostname_used_for_server_name_indication": "127.0.0.1",
+      "certificate_deployments": [
+       {
+        "received_certificate_chain": [
+         {
+          "fingerprint_sha1": "GujLH2rxNxxFde68Oc7/hPZY0oc=",
+          "fingerprint_sha256": "bESjBz2IUjx7J6pTJQosncp4DU97p/tZka8qSPrDGY0=",
+          "serial_number": 319451953848135921856571531324048775753069858440,
+          "not_valid_before": "2026-11-28T18:38:18Z",
+          "not_valid_after": "2026-12-28T18:38:18Z",
+          "subject_alternative_name": {
+           "dns_names": [],
+           "ip_addresses": []
+          },
+          "signature_hash_algorithm": {
+           "name": "sha256",
+           "digest_size": 32
+          },
+          "signature_algorithm_oid": {
+           "name": "sha256WithRSAEncryption",
+           "dotted_string": "1.2.840.113549.1.1.11"
+          },
+          "subject": {
+           "rfc4514_string": "CN=localhost",
+           "attributes": [
+            {
+             "oid": {
+              "name": "commonName",
+              "dotted_string": "2.5.4.3"
+             },
+             "value": "localhost",
+             "rfc4514_string": "CN=localhost"
+            }
+           ]
+          },
+          "issuer": {
+           "rfc4514_string": "CN=localhost",
+           "attributes": [
+            {
+             "oid": {
+              "name": "commonName",
+              "dotted_string": "2.5.4.3"
+             },
+             "value": "localhost",
+             "rfc4514_string": "CN=localhost"
+            }
+           ]
+          },
+          "public_key": {
+           "algorithm": "RSAPublicKey",
+           "key_size": 2048,
+           "rsa_e": 65537,
+           "rsa_n": 21290454082420120762980229927707530047748042696251201037628445509011717870611374087387963073466434647617331221609013760795998910730467452206611474373980247768996447257145315427225173199844964900665556498711641638741311906152326670857170299601817097936324112958913439504351778586109392572205705277046754041628623324682407745642042326158939473791623154735020611072282770363541676991859736299758749335266897011241576167112972774119109242868218299745577748566838061492647260109089003948839716228469783808220334533236077466199576448332952848935929488059951195063278006171764152859889134363064129563629010591820228280514909,
+           "ec_curve_name": null,
+           "ec_x": null,
+           "ec_y": null
+          }
+         }
+        ],
+        "leaf_certificate_has_must_staple_extension": false,
+        "leaf_certificate_is_ev": false,
+        "leaf_certificate_signed_certificate_timestamps_count": 0,
+        "received_chain_contains_anchor_certificate": null,
+        "received_chain_has_valid_order": true,
+        "path_validation_results": [
+         {
+          "trust_store": {
+           "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/google_aosp.pem",
+           "name": "Android",
+           "version": "16.0.0_r4",
+           "ev_oids": null
+          },
+          "verified_certificate_chain": null,
+          "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+          "was_validation_successful": false
+         },
+         {
+          "trust_store": {
+           "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/apple.pem",
+           "name": "Apple",
+           "version": "iOS 26, iPadOS 26, macOS 26, tvOS 26, visionOS 26 and watchOS 26",
+           "ev_oids": null
+          },
+          "verified_certificate_chain": null,
+          "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+          "was_validation_successful": false
+         },
+         {
+          "trust_store": {
+           "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/oracle_java.pem",
+           "name": "Java",
+           "version": "jdk-13.0.2",
+           "ev_oids": null
+          },
+          "verified_certificate_chain": null,
+          "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+          "was_validation_successful": false
+         },
+         {
+          "trust_store": {
+           "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/mozilla_nss.pem",
+           "name": "Mozilla",
+           "version": "2026-03-28",
+           "ev_oids": [
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.2.276.0.44.1.1.1.4"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.2.392.200091.100.721.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.2.40.0.17.1.22"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.2.616.1.113527.2.5.1.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.159.1.17.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.13177.10.1.3.10"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.14370.1.6"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.14777.6.1.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.14777.6.1.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.17326.10.14.2.1.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.17326.10.14.2.2.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.17326.10.8.12.1.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.17326.10.8.12.2.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.22234.2.5.2.3.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.23223.1.1.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.29836.1.10"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.34697.2.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.34697.2.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.34697.2.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.34697.2.4"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.36305.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.40869.1.1.22.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.4146.1.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.4788.2.202.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.6334.1.100.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.6449.1.2.1.5.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.782.1.2.1.8.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.7879.13.24.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "1.3.6.1.4.1.8024.0.2.100.1.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.156.112554.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.528.1.1003.1.2.7"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.578.1.26.1.3.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.756.1.83.21.0"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.756.1.89.1.2.1.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.792.3.0.3.1.1.5"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.792.3.0.4.1.1.4"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.113733.1.7.23.6"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.113733.1.7.48.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114028.10.1.2"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114171.500.9"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114404.1.1.2.4.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114412.2.1"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114413.1.7.23.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114414.1.7.23.3"
+            },
+            {
+             "name": "Unknown OID",
+             "dotted_string": "2.16.840.1.114414.1.7.24.3"
+            }
+           ]
+          },
+          "verified_certificate_chain": null,
+          "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+          "was_validation_successful": false
+         },
+         {
+          "trust_store": {
+           "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/microsoft_windows.pem",
+           "name": "Windows",
+           "version": "2026-03-28",
+           "ev_oids": null
+          },
+          "verified_certificate_chain": null,
+          "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+          "was_validation_successful": false
+         }
+        ],
+        "verified_chain_has_sha1_signature": null,
+        "verified_chain_has_legacy_symantec_anchor": null,
+        "ocsp_response": null,
+        "ocsp_response_is_trusted": null
+       }
+      ],
+      "certificate_deployment_with_sni_disabled": {
+       "received_certificate_chain": [
+        {
+         "as_pem": "-----BEGIN CERTIFICATE-----\nMIIDCTCCAfGgAwIBAgIUN/S4lcThbM8Omi7Rhjq9SrbRjogwDQYJKoZIhvcNAQEL\nBQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTEyODE4MzgxOFoXDTI2MTIy\nODE4MzgxOFowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF\nAAOCAQ8AMIIBCgKCAQEAqKcjV8KArrlG5LfoprVXbXazspSd96Gkk+xB1tCwIJ1G\nwP5WInYym6knnjfVoNmIAwWdEzad6V4uhVkZnor+a07PWWUxhpTC1s1t8b/7aD3m\nfWg7lLbtNXxsSlPEeJnJk0Ep9rGXM0LYEKCHKOUXSw/3IAdtUvQZPAlwSxTg80nG\nyaCmtU/Kj2LZnCE7nJhB0v8Iqh79NExvhOypuVsyUrLPSkG7bD21Y4GO17pAnZyg\niQU8Log1XGroa8U4C4q2WpUmylnmTrPvxw4yIY8IPLxidd92ynQfGr1vKriitee4\nW9IliM/PXeojniEBkwxbGu5rJD9wxGitbDt1MZT5XQIDAQABo1MwUTAdBgNVHQ4E\nFgQUYZu4CaNB0FAsXJIx5SmgK+9f/5AwHwYDVR0jBBgwFoAUYZu4CaNB0FAsXJIx\n5SmgK+9f/5AwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEANdSq\n0yjcA4hdDiD9GLkuRZmriJDhHcLMUlnJoULNDdRMr0qQ5u6h8GkU6UMsGxYbm2NO\nX5jBTjH38X6c+euPtl02rf8eoMPRi0Yuk1HzpSI2Lka1hVizAkBz2e/1vZf+m7gF\ndfVMuodFShDyPdSXOjMR0sM1ZMEL0QIhgTQ1zfk1sRP6PYi6ORatb+77+SrkFHhM\nMEy4bmu7K9whV5+yBV1iE3ULTc6u0NuS4wCLx8BMiRko1NIGJp49nM/y9l//WFjE\nm5TjUaOC5/LBLnPL8ODNXagmiLHPNhNcL9mZfBlqhszRb6tpB8LwuYZu+kDOUeo6\n95kciWM4ZSkLnzgktg==\n-----END CERTIFICATE-----\n",
+         "hpkp_pin": "bJ5zmnBGzw5MAmWSaPGDyOIqg83X9lzqtnKEsaMVilM=",
+         "fingerprint_sha1": "GujLH2rxNxxFde68Oc7/hPZY0oc=",
+         "fingerprint_sha256": "bESjBz2IUjx7J6pTJQosncp4DU97p/tZka8qSPrDGY0=",
+         "serial_number": 319451953848135921856571531324048775753069858440,
+         "not_valid_before": "2026-11-28T18:38:18Z",
+         "not_valid_after": "2026-12-28T18:38:18Z",
+         "subject_alternative_name": {
+          "dns_names": [],
+          "ip_addresses": []
+         },
+         "signature_hash_algorithm": {
+          "name": "sha256",
+          "digest_size": 32
+         },
+         "signature_algorithm_oid": {
+          "name": "sha256WithRSAEncryption",
+          "dotted_string": "1.2.840.113549.1.1.11"
+         },
+         "subject": {
+          "rfc4514_string": "CN=localhost",
+          "attributes": [
+           {
+            "oid": {
+             "name": "commonName",
+             "dotted_string": "2.5.4.3"
+            },
+            "value": "localhost",
+            "rfc4514_string": "CN=localhost"
+           }
+          ]
+         },
+         "issuer": {
+          "rfc4514_string": "CN=localhost",
+          "attributes": [
+           {
+            "oid": {
+             "name": "commonName",
+             "dotted_string": "2.5.4.3"
+            },
+            "value": "localhost",
+            "rfc4514_string": "CN=localhost"
+           }
+          ]
+         },
+         "public_key": {
+          "algorithm": "RSAPublicKey",
+          "key_size": 2048,
+          "rsa_e": 65537,
+          "rsa_n": 21290454082420120762980229927707530047748042696251201037628445509011717870611374087387963073466434647617331221609013760795998910730467452206611474373980247768996447257145315427225173199844964900665556498711641638741311906152326670857170299601817097936324112958913439504351778586109392572205705277046754041628623324682407745642042326158939473791623154735020611072282770363541676991859736299758749335266897011241576167112972774119109242868218299745577748566838061492647260109089003948839716228469783808220334533236077466199576448332952848935929488059951195063278006171764152859889134363064129563629010591820228280514909,
+          "ec_curve_name": null,
+          "ec_x": null,
+          "ec_y": null
+         }
+        }
+       ],
+       "leaf_certificate_has_must_staple_extension": false,
+       "leaf_certificate_is_ev": false,
+       "leaf_certificate_signed_certificate_timestamps_count": 0,
+       "received_chain_contains_anchor_certificate": null,
+       "received_chain_has_valid_order": true,
+       "path_validation_results": [
+        {
+         "trust_store": {
+          "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/google_aosp.pem",
+          "name": "Android",
+          "version": "16.0.0_r4",
+          "ev_oids": null
+         },
+         "verified_certificate_chain": null,
+         "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+         "was_validation_successful": false
+        },
+        {
+         "trust_store": {
+          "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/apple.pem",
+          "name": "Apple",
+          "version": "iOS 26, iPadOS 26, macOS 26, tvOS 26, visionOS 26 and watchOS 26",
+          "ev_oids": null
+         },
+         "verified_certificate_chain": null,
+         "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+         "was_validation_successful": false
+        },
+        {
+         "trust_store": {
+          "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/oracle_java.pem",
+          "name": "Java",
+          "version": "jdk-13.0.2",
+          "ev_oids": null
+         },
+         "verified_certificate_chain": null,
+         "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+         "was_validation_successful": false
+        },
+        {
+         "trust_store": {
+          "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/mozilla_nss.pem",
+          "name": "Mozilla",
+          "version": "2026-03-28",
+          "ev_oids": [
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.2.276.0.44.1.1.1.4"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.2.392.200091.100.721.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.2.40.0.17.1.22"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.2.616.1.113527.2.5.1.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.159.1.17.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.13177.10.1.3.10"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.14370.1.6"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.14777.6.1.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.14777.6.1.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.17326.10.14.2.1.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.17326.10.14.2.2.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.17326.10.8.12.1.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.17326.10.8.12.2.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.22234.2.5.2.3.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.23223.1.1.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.29836.1.10"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.34697.2.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.34697.2.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.34697.2.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.34697.2.4"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.36305.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.40869.1.1.22.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.4146.1.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.4788.2.202.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.6334.1.100.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.6449.1.2.1.5.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.782.1.2.1.8.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.7879.13.24.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "1.3.6.1.4.1.8024.0.2.100.1.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.156.112554.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.528.1.1003.1.2.7"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.578.1.26.1.3.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.756.1.83.21.0"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.756.1.89.1.2.1.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.792.3.0.3.1.1.5"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.792.3.0.4.1.1.4"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.113733.1.7.23.6"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.113733.1.7.48.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114028.10.1.2"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114171.500.9"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114404.1.1.2.4.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114412.2.1"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114413.1.7.23.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114414.1.7.23.3"
+           },
+           {
+            "name": "Unknown OID",
+            "dotted_string": "2.16.840.1.114414.1.7.24.3"
+           }
+          ]
+         },
+         "verified_certificate_chain": null,
+         "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+         "was_validation_successful": false
+        },
+        {
+         "trust_store": {
+          "path": "/home/hatch/workspace/v3lab-work/venv/lib/python3.12/site-packages/sslyze/plugins/certificate_info/trust_stores/pem_files/microsoft_windows.pem",
+          "name": "Windows",
+          "version": "2026-03-28",
+          "ev_oids": null
+         },
+         "verified_certificate_chain": null,
+         "validation_error": "validation failed: missing required extension: leaf server certificate has no subjectAltName (encountered processing <Certificate(subject=<Name(CN=localhost)>, ...)>)",
+         "was_validation_successful": false
+        }
+       ],
+       "verified_chain_has_sha1_signature": null,
+       "verified_chain_has_legacy_symantec_anchor": null,
+       "ocsp_response": null,
+       "ocsp_response_is_trusted": null,
+       "verified_certificate_chain": null
+      }
+     }
+    },
+    "ssl_2_0_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "SSL_2_0",
+      "is_tls_version_supported": false,
+      "accepted_cipher_suites": []
+     }
+    },
+    "ssl_3_0_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "SSL_3_0",
+      "is_tls_version_supported": false,
+      "accepted_cipher_suites": []
+     }
+    },
+    "tls_1_0_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "TLS_1_0",
+      "is_tls_version_supported": false,
+      "accepted_cipher_suites": []
+     }
+    },
+    "tls_1_1_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "TLS_1_1",
+      "is_tls_version_supported": false,
+      "accepted_cipher_suites": []
+     }
+    },
+    "tls_1_2_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "TLS_1_2",
+      "is_tls_version_supported": true,
+      "accepted_cipher_suites": [
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "AES256-GCM-SHA384"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "AES256-SHA256"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_256_CBC_SHA",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "AES256-SHA"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "AES128-GCM-SHA256"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "AES128-SHA256"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_RSA_WITH_AES_128_CBC_SHA",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "AES128-SHA"
+        },
+        "ephemeral_key": null
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "ECDHE-RSA-CHACHA20-POLY1305"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 253,
+         "public_bytes": "LqzLXMXiikOCVfOqzAcD2eGFIdEKh6eoQx5c83K0/wY=",
+         "curve_name": "X25519",
+         "x": null,
+         "y": null,
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "ECDHE-RSA-AES256-GCM-SHA384"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BFbDkTYNJ2g5idoh5wfCJFQTTAqsHHTYJfJCDMWBsXW36TIPTDYQxBnAbqWQK5u+DryGiHU8nW2SqOY4JxfBhYs=",
+         "curve_name": "secp256r1",
+         "x": "VsORNg0naDmJ2iHnB8IkVBNMCqwcdNgl8kIMxYGxdbc=",
+         "y": "6TIPTDYQxBnAbqWQK5u+DryGiHU8nW2SqOY4JxfBhYs=",
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "ECDHE-RSA-AES256-SHA384"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BEMhGDbMqnwjjjb6sT9wExe//TMvWLRfk0g6GPLdE1vQ5LdRB/+4nQU7oiJJ6lxRp0OO72/HjRGi8UTFWXLtXX0=",
+         "curve_name": "secp256r1",
+         "x": "QyEYNsyqfCOONvqxP3ATF7/9My9YtF+TSDoY8t0TW9A=",
+         "y": "5LdRB/+4nQU7oiJJ6lxRp0OO72/HjRGi8UTFWXLtXX0=",
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "ECDHE-RSA-AES256-SHA"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BOptJOA6FWflmJy/QEynrKGgZE96ii+9dPObdihYLDporzXp8l/s/LNqXqO3Sdctj28+HXeSph0HPuqPq5ld2sY=",
+         "curve_name": "secp256r1",
+         "x": "6m0k4DoVZ+WYnL9ATKesoaBkT3qKL71085t2KFgsOmg=",
+         "y": "rzXp8l/s/LNqXqO3Sdctj28+HXeSph0HPuqPq5ld2sY=",
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "ECDHE-RSA-AES128-GCM-SHA256"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BK16fltJ4t0CsUq/AELZ1dmbTkctikowfnlmZ1lL0z9gx/00YkL4tJbe9TysMgEuYb/D8hlkA0zOc2UO7Pe0Vfs=",
+         "curve_name": "secp256r1",
+         "x": "rXp+W0ni3QKxSr8AQtnV2ZtORy2KSjB+eWZnWUvTP2A=",
+         "y": "x/00YkL4tJbe9TysMgEuYb/D8hlkA0zOc2UO7Pe0Vfs=",
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "ECDHE-RSA-AES128-SHA256"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BCflMYsZTTmbNch82B8v/U7mAao/zbiWaOg+ubljy6aosWfK/bJZpNE+wFGHhn0s/il0jjV0xKD3XeHdnFsyZ/4=",
+         "curve_name": "secp256r1",
+         "x": "J+UxixlNOZs1yHzYHy/9TuYBqj/NuJZo6D65uWPLpqg=",
+         "y": "sWfK/bJZpNE+wFGHhn0s/il0jjV0xKD3XeHdnFsyZ/4=",
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "ECDHE-RSA-AES128-SHA"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 256,
+         "public_bytes": "BLn4IC8HGRRwOXi+/EtSNO+jxGhufDcgMg475shv8QxSyyeaQIuvJHbKqGaEKe1xciG/xRPSM4ztgS91+KWGuoo=",
+         "curve_name": "secp256r1",
+         "x": "ufggLwcZFHA5eL78S1I076PEaG58NyAyDjvmyG/xDFI=",
+         "y": "yyeaQIuvJHbKqGaEKe1xciG/xRPSM4ztgS91+KWGuoo=",
+         "prime": null,
+         "generator": null
+        }
+       }
+      ]
+     }
+    },
+    "tls_1_3_cipher_suites": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "tls_version_used": "TLS_1_3",
+      "is_tls_version_supported": true,
+      "accepted_cipher_suites": [
+       {
+        "cipher_suite": {
+         "name": "TLS_CHACHA20_POLY1305_SHA256",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "TLS_CHACHA20_POLY1305_SHA256"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 253,
+         "public_bytes": "q/tDeLK3etfaZGbvD0od0E1oK9hi1MKjUeLq7M08MAQ=",
+         "curve_name": "X25519",
+         "x": null,
+         "y": null,
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_AES_256_GCM_SHA384",
+         "is_anonymous": false,
+         "key_size": 256,
+         "openssl_name": "TLS_AES_256_GCM_SHA384"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 253,
+         "public_bytes": "yDU9deCoBW4vNBuHz3qI/fnYdt4G69Oof8hjf1+nB08=",
+         "curve_name": "X25519",
+         "x": null,
+         "y": null,
+         "prime": null,
+         "generator": null
+        }
+       },
+       {
+        "cipher_suite": {
+         "name": "TLS_AES_128_GCM_SHA256",
+         "is_anonymous": false,
+         "key_size": 128,
+         "openssl_name": "TLS_AES_128_GCM_SHA256"
+        },
+        "ephemeral_key": {
+         "type_name": "ECDH",
+         "size": 253,
+         "public_bytes": "J+hXitqZIcVujA8DWrDGArf5uoT8atTblmE3Iqjm+zY=",
+         "curve_name": "X25519",
+         "x": null,
+         "y": null,
+         "prime": null,
+         "generator": null
+        }
+       }
+      ]
+     }
+    },
+    "tls_compression": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "supports_compression": false
+     }
+    },
+    "tls_1_3_early_data": {
+     "status": "NOT_SCHEDULED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": null
+    },
+    "openssl_ccs_injection": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "is_vulnerable_to_ccs_injection": false
+     }
+    },
+    "tls_fallback_scsv": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "supports_fallback_scsv": true
+     }
+    },
+    "heartbleed": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "is_vulnerable_to_heartbleed": false
+     }
+    },
+    "robot": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "robot_result": "NOT_VULNERABLE_NO_ORACLE"
+     }
+    },
+    "session_renegotiation": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "supports_secure_renegotiation": true,
+      "is_vulnerable_to_client_renegotiation_dos": false,
+      "client_renegotiations_success_count": 0
+     }
+    },
+    "session_resumption": {
+     "status": "NOT_SCHEDULED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": null
+    },
+    "elliptic_curves": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "supports_ecdh_key_exchange": true,
+      "supported_curves": [
+       {
+        "name": "X25519",
+        "openssl_nid": 1034
+       },
+       {
+        "name": "X448",
+        "openssl_nid": 1035
+       },
+       {
+        "name": "secp256r1",
+        "openssl_nid": 415
+       },
+       {
+        "name": "secp384r1",
+        "openssl_nid": 715
+       },
+       {
+        "name": "secp521r1",
+        "openssl_nid": 716
+       }
+      ],
+      "rejected_curves": [
+       {
+        "name": "brainpoolP256r1",
+        "openssl_nid": 927
+       },
+       {
+        "name": "brainpoolP384r1",
+        "openssl_nid": 931
+       },
+       {
+        "name": "brainpoolP512r1",
+        "openssl_nid": 933
+       },
+       {
+        "name": "secp160k1",
+        "openssl_nid": 708
+       },
+       {
+        "name": "secp160r1",
+        "openssl_nid": 709
+       },
+       {
+        "name": "secp160r2",
+        "openssl_nid": 710
+       },
+       {
+        "name": "secp192k1",
+        "openssl_nid": 711
+       },
+       {
+        "name": "secp192r1",
+        "openssl_nid": 409
+       },
+       {
+        "name": "secp224k1",
+        "openssl_nid": 712
+       },
+       {
+        "name": "secp224r1",
+        "openssl_nid": 713
+       },
+       {
+        "name": "secp256k1",
+        "openssl_nid": 714
+       },
+       {
+        "name": "sect163k1",
+        "openssl_nid": 721
+       },
+       {
+        "name": "sect163r1",
+        "openssl_nid": 722
+       },
+       {
+        "name": "sect163r2",
+        "openssl_nid": 723
+       },
+       {
+        "name": "sect193r1",
+        "openssl_nid": 724
+       },
+       {
+        "name": "sect193r2",
+        "openssl_nid": 725
+       },
+       {
+        "name": "sect233k1",
+        "openssl_nid": 726
+       },
+       {
+        "name": "sect233r1",
+        "openssl_nid": 727
+       },
+       {
+        "name": "sect239k1",
+        "openssl_nid": 728
+       },
+       {
+        "name": "sect283k1",
+        "openssl_nid": 729
+       },
+       {
+        "name": "sect283r1",
+        "openssl_nid": 730
+       },
+       {
+        "name": "sect409k1",
+        "openssl_nid": 731
+       },
+       {
+        "name": "sect409r1",
+        "openssl_nid": 732
+       },
+       {
+        "name": "sect571k1",
+        "openssl_nid": 733
+       },
+       {
+        "name": "sect571r1",
+        "openssl_nid": 734
+       }
+      ]
+     }
+    },
+    "http_headers": {
+     "status": "NOT_SCHEDULED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": null
+    },
+    "tls_extended_master_secret": {
+     "status": "COMPLETED",
+     "error_reason": null,
+     "error_trace": null,
+     "result": {
+      "supports_ems_extension": true
+     }
+    }
+   }
+  }
+ ],
+ "date_scans_started": "2026-11-28T18:38:28.847295Z",
+ "date_scans_completed": "2026-11-28T18:38:30.169856Z",
+ "sslyze_version": "6.3.1",
+ "sslyze_url": "https://github.com/nabla-c0d3/sslyze"
+}

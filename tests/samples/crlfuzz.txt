@@ -1,0 +1,1 @@
+[VLN] http://example.com/redir?next=%0d%0aSet-Cookie:crlf=injected

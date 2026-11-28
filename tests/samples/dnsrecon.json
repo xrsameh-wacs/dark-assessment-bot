@@ -1,0 +1,56 @@
+[
+ {
+  "arguments": "dnsrecon -d example.com -t std,axfr -j dnsrecon.json",
+  "date": "2026-11-28 00:00:00",
+  "type": "ScanInfo"
+ },
+ {
+  "name": "example.com",
+  "type": "SOA",
+  "mname": "a.iana-servers.net",
+  "address": "199.43.135.53"
+ },
+ {
+  "name": "example.com",
+  "type": "NS",
+  "target": "a.iana-servers.net",
+  "address": "199.43.135.53"
+ },
+ {
+  "name": "example.com",
+  "type": "NS",
+  "target": "b.iana-servers.net",
+  "address": "199.43.133.53"
+ },
+ {
+  "name": "example.com",
+  "type": "A",
+  "address": "93.184.216.34"
+ },
+ {
+  "name": "www.example.com",
+  "type": "A",
+  "address": "93.184.216.34"
+ },
+ {
+  "name": "example.com",
+  "type": "MX",
+  "exchange": "mail.example.com",
+  "address": "93.184.216.35"
+ },
+ {
+  "name": "example.com",
+  "type": "TXT",
+  "strings": "v=spf1 -all"
+ },
+ {
+  "type": "info",
+  "zone_transfer": "success",
+  "ns_server": "a.iana-servers.net"
+ },
+ {
+  "type": "info",
+  "zone_transfer": "failed",
+  "ns_server": "b.iana-servers.net"
+ }
+]

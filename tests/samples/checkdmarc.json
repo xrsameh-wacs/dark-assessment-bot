@@ -1,0 +1,43 @@
+{
+  "domain": "example.com",
+  "base_domain": "example.com",
+  "dnssec": false,
+  "soa": {
+    "record": null,
+    "error": "All nameservers failed to answer the query example.com. IN SOA: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "ns": {
+    "hostnames": [],
+    "error": "All nameservers failed to answer the query example.com. IN NS: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "mx": {
+    "hosts": [],
+    "error": "All nameservers failed to answer the query example.com. IN MX: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "mta_sts": {
+    "valid": false,
+    "error": "All nameservers failed to answer the query _mta-sts.example.com. IN TXT: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "spf": {
+    "record": null,
+    "valid": false,
+    "void_dns_lookups": null,
+    "error": "All nameservers failed to answer the query example.com. IN TXT: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "dmarc": {
+    "record": null,
+    "location": null,
+    "valid": false,
+    "error": "All nameservers failed to answer the query _dmarc.example.com. IN TXT: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "smtp_tls_reporting": {
+    "valid": false,
+    "error": "All nameservers failed to answer the query _smtp._tls.example.com. IN TXT: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  },
+  "bimi": {
+    "record": null,
+    "valid": false,
+    "selector": "default",
+    "error": "All nameservers failed to answer the query default._bimi.example.com. IN TXT: Server Do53:198.19.0.1@53 answered [Errno 1] Operation not permitted; Server Do53:fd8b:4f84:7d32:99::1@53 answered [Errno 1] Operation not permitted"
+  }
+}

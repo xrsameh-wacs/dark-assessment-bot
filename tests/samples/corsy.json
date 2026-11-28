@@ -1,0 +1,10 @@
+{
+    "http://127.0.0.1:8899/": {
+        "class": "origin reflected",
+        "description": "This host allows any origin to make requests to it.",
+        "severity": "high",
+        "exploitation": "Make requests from any domain you control.",
+        "acao header": "http://example.com",
+        "acac header": "true"
+    }
+}

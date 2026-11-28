@@ -1,0 +1,22 @@
+
+##########################
+        cloud_enum
+   github.com/initstring
+##########################
+
+
+Keywords:    example
+Mutations:   /home/hatch/workspace/v3lab-work/tools/cloud_enum/enum_tools/fuzz.txt
+Brute-list:  /home/hatch/workspace/v3lab-work/tools/cloud_enum/enum_tools/fuzz.txt
+
+[+] Mutations list imported: 306 items
+[+] Mutated results: 1837 items
+
+++++++++++++++++++++++++++
+      amazon checks
+++++++++++++++++++++++++++
+
+[+] Checking for S3 buckets
+  [1m[33mProtected S3 Bucket: http://example.s3.amazonaws.com/[0m
+  [1m[33mProtected S3 Bucket: http://example-0.s3.amazonaws.com/[0m
+    5/1837 complete...

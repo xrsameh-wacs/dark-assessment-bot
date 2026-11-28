@@ -73,10 +73,19 @@ TOOLS = [
     ('httpx', '🌍 httpx — الخدمات الحية والتقنيات'),
     ('ffuf', '🗂️ ffuf — اكتشاف المسارات'),
     ('content', '🗂️ اكتشاف محتوى شامل (ffuf + feroxbuster + Gobuster + dirsearch)'),
+    ('dnsrecon', '📡 dnsrecon — سجلات DNS ومحاولة نقل المنطقة'),
+    ('harvester', '🌾 theHarvester — جمع OSINT سلبي (من غير مفاتيح)'),
+    ('cmseek', '🧩 CMSeeK — كشف نظام إدارة المحتوى وإصداره'),
+    ('sslyze', '🔐 sslyze — رأي تالت معمّق في TLS'),
+    ('corsy', '🔀 Corsy — أخطاء إعداد CORS'),
+    ('mailsec', '✉️ أمان البريد — SPF/DMARC/DKIM/MTA-STS'),
+    ('dnstwist', '🪤 dnstwist — دومينات شبيهة مسجلة (حماية العلامة)'),
+    ('jsdeep', '📜 تحليل JavaScript عميق (روابط + أنماط أسرار مقنّعة)'),
+    ('cloud', '☁️ أصول سحابية (S3 + cloud_enum — فحص أذونات بس)'),
 ]
 TOOL_NAMES = {k: v for k, v in TOOLS}
-TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js)'
-TIMEOUTS = {'full': 5400, 'code': 3600, 'content': 2400}  # ثواني — الافتراضي تحت
+TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck)'
+TIMEOUTS = {'full': 7200, 'code': 5400, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -132,7 +141,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/scan — بدء فحص جديد (اختار الأداة وبعدين الدومين)\n'
         '/scan <أداة> <دومين> — فحص مباشر، مثال: /scan zap example.com\n'
         '/fullscan <دومين> — فحص شامل منسّق بكل الأدوات المناسبة لنوع الموقع\n'
-        '/code <owner/repo> — فحص كود ريبو عام بتاعك (Semgrep + Gitleaks + Trivy + OSV + Retire.js)\n'
+        '/code <owner/repo> — فحص كود ريبو عام بتاعك (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
         '/history — سجل فحوصاتك اللي فاتت\n'
@@ -141,7 +150,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/cancel <رقم> — إلغاء فحص شغال\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
         '/menu — القائمة الرئيسية\n\n'
-        'الأدوات: full, recon, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, httpx, ffuf, content\n'
+        'الأدوات: full, recon, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
