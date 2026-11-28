@@ -1,0 +1,120 @@
+name: platform-monitor
+# مراقبة مجدولة من غير سيرفر (بديل نوبتي عن changedetection.io وخدمات الـ uptime
+# والتنبيه بالشهادات ومراقبة تسريب الأسرار في ريبووات المالك):
+# urlwatch لتغيّر صفحات الويب + مراقبة شهادات CT + فحوص uptime + Gitleaks watch.
+# الحالة بتتحفظ في actions/cache بين التشغيلات، والتنبيهات بتتبعت عند التغيّر بس.
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: monitor (manual runs only)
+        required: false
+      domain:
+        description: unused placeholder for the signed-dispatch shape
+        required: false
+      chat:
+        description: telegram chat id to send results to
+        required: false
+      ts:
+        description: signed timestamp from the bot
+        required: false
+      sig:
+        description: HMAC signature from the bot
+        required: false
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TOOL: ${{ inputs.tool }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify signature on manual runs
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$TOOL" ]; then
+            [ "$TOOL" = "monitor" ] || { echo "tool غير مسموح"; exit 1; }
+            [[ "$TS" =~ ^[0-9]{10}$ ]] || { echo "ts غير صالح"; exit 1; }
+            age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then echo "التوقيع منتهي"; exit 1; fi
+            exp=$(printf '%s' "${TOOL}||${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+            if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then echo "طلب مش موقّع من البوت"; exit 1; fi
+            echo "signed manual monitor run"
+          else
+            echo "scheduled run — no signature needed"
+          fi
+      - name: Restore monitor state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: monitor-state-${{ github.run_id }}
+          restore-keys: |
+            monitor-state-
+      - name: Run the monitoring engines
+        run: |
+          mkdir -p state out
+          : > out/alerts.txt
+          if [ ! -f monitor/watchlist.json ]; then
+            echo "monitor/watchlist.json مش موجود — انسخ monitor/watchlist.example.json وعدّله (شوف SETUP.md)" > out/alerts.txt
+            exit 0
+          fi
+          # 1) تغيّر صفحات الويب — urlwatch (محرك changedetection الخفيف)
+          if jq -e '.web_watch | length > 0' monitor/watchlist.json >/dev/null; then
+            pip install -q urlwatch || true
+            jq -r '.web_watch[] | "- name: \(.name)\n  url: \(.url)"' monitor/watchlist.json > state/urls.yaml
+            urlwatch --urls state/urls.yaml --cache state/urlwatch.db --config state/urlwatch.yaml > out/urlwatch.txt 2>&1 || true
+            if grep -qiE 'changed|error' out/urlwatch.txt; then
+              { echo "🌐 تغيّرات صفحات الويب:"; head -40 out/urlwatch.txt; } >> out/alerts.txt
+            fi
+          fi
+          # 2) شهادات CT + أسماء شبيهة بالبراند
+          jq -r '.domains[]? | "\(.domain) \(.brand // "")"' monitor/watchlist.json | while read -r DOM BRAND; do
+            [ -n "$DOM" ] || continue
+            python3 platform/monitor.py ct --state-dir state --domain "$DOM" ${BRAND:+--brand "$BRAND"} | jq -r '.text' >> out/alerts.txt || true
+          done
+          # 3) uptime — تنبيه عند تغيّر الحالة بس
+          if jq -e '.urls | length > 0' monitor/watchlist.json >/dev/null; then
+            jq -r '.urls[]' monitor/watchlist.json > state/urls.txt
+            python3 platform/monitor.py uptime --state-dir state --urls-file state/urls.txt | jq -r '.text' >> out/alerts.txt || true
+          fi
+          # 4) مراقبة أسرار ريبووات المالك — Gitleaks (أسماء قواعد وملفات بس)
+          if jq -e '.repos | length > 0' monitor/watchlist.json >/dev/null; then
+            curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" | tar -xz -C /tmp gitleaks 2>/dev/null || echo "gitleaks download failed"
+            jq -r '.repos[]' monitor/watchlist.json | while read -r R; do
+              [ -n "$R" ] || continue
+              rm -rf /tmp/repo-scan
+              if git clone -q --depth 200 "https://github.com/${R}.git" /tmp/repo-scan 2>/dev/null; then
+                /tmp/gitleaks git /tmp/repo-scan --report-format json --report-path out/gitleaks.json --no-banner -q 2>/dev/null || true
+                [ -s out/gitleaks.json ] || echo "[]" > out/gitleaks.json
+                python3 platform/monitor.py repowatch --state-dir state --repo "$R" --report out/gitleaks.json | jq -r '.text' >> out/alerts.txt || true
+              fi
+            done
+          fi
+          echo "alerts:"; cat out/alerts.txt
+      - name: Save monitor state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: monitor-state-${{ github.run_id }}
+      - name: Send alerts to Telegram (only on change, or always on manual runs)
+        if: always()
+        run: |
+          DEST="${CHAT:-$OWNER_CHAT}"
+          if [ -z "$DEST" ]; then echo "no telegram destination — skipping"; exit 0; fi
+          if [ -s out/alerts.txt ]; then
+            MSG=$(printf '📡 تقرير المراقبة (%s)\n\n%s' "$(date -u +%Y-%m-%d' '%H:%M' UTC')" "$(head -c 3500 out/alerts.txt)")
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${DEST}" --data-urlencode "text=${MSG}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${DEST}" --data-urlencode "text=📡 المراقبة اتعملت — مفيش تغيّرات ولا تنبيهات المرة دي."
+          else
+            echo "no changes — staying silent (scheduled run)"
+          fi

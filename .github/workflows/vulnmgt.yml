@@ -1,0 +1,255 @@
+name: platform-vulnmgt
+# إدارة ثغرات نوبتية (تجريبية): DefectDojo و DependencyTrack بيشتغلوا جوه
+# شغلانة Actions، حالتهم بتتحفظ (pg_dump / مجلد بيانات H2) في actions/cache
+# بين التشغيلات. البدء بطيء بالطبيعة (تهيئة أول مرة + استعادة حالة) —
+# دي أدوات تقارير دورية، مش منصات حية.
+# الإدخال: domain = dojo | dtrack
+on:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: vulnmgt
+        required: true
+      domain:
+        description: mode — dojo or dtrack
+        required: true
+      chat:
+        description: telegram chat id to send results to
+        required: true
+      ts:
+        description: signed timestamp from the bot
+        required: true
+      sig:
+        description: HMAC signature from the bot
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vulnmgt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate input and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ "$TOOL" = "vulnmgt" ] || { say "رفضت التشغيل: أداة غير مسموحة هنا"; exit 1; }
+          case "$DOMAIN" in dojo|dtrack) ;; *) say "رفضت التشغيل: وضع غير معروف (dojo/dtrack بس)"; exit 1;; esac
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت التشغيل: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت التشغيل: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت التشغيل: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed vulnmgt request, mode=${DOMAIN}"
+      - name: Restore DefectDojo state
+        if: env.DOMAIN == 'dojo'
+        uses: actions/cache/restore@v4
+        with:
+          path: dojo-state
+          key: dojo-state-${{ github.run_id }}
+          restore-keys: |
+            dojo-state-
+      - name: Restore DependencyTrack state
+        if: env.DOMAIN == 'dtrack'
+        uses: actions/cache/restore@v4
+        with:
+          path: dtrack-data
+          key: dtrack-state-${{ github.run_id }}
+          restore-keys: |
+            dtrack-state-
+      - name: DefectDojo — import the latest scan findings
+        if: env.DOMAIN == 'dojo'
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST="$PWD/tools-manifest.jsonl"; : > "$MANIFEST"
+          mtool() { jq -nc --arg t "$1" --arg v "${2:-}" --arg s "$3" --arg r "${4:-}" --argjson d "${5:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          say "🗂 وضع DefectDojo: بيجهّز المنصة وبيستورد أحدث نتائج فحص (البدء بياخد دقايق)"
+          # أحدث findings.json من آخر تشغيلة scan.yml ناجحة
+          st=$(date +%s)
+          RUN_ID=$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/actions/workflows/scan.yml/runs?status=completed&per_page=5" | jq -r '.workflow_runs[0].id // empty')
+          GOT=0
+          if [ -n "$RUN_ID" ]; then
+            ART_ID=$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/actions/runs/${RUN_ID}/artifacts" | jq -r '.artifacts[0].id // empty')
+            if [ -n "$ART_ID" ]; then
+              curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/actions/artifacts/${ART_ID}/zip" -o art.zip && unzip -q -o art.zip -d art && [ -s art/findings.json ] && GOT=1
+            fi
+          fi
+          if [ $GOT -ne 1 ]; then mtool import "" FAILED "مفيش findings.json في أحدث Artifact — شغّل فحص الأول" $(( $(date +%s) - st )); say "⚠️ DefectDojo وقف: مفيش نتائج فحص حديثة للاستيراد."; touch sec-vulnmgt.findings.txt sec-vulnmgt.counts.json; exit 0; fi
+          python3 ../platform/convert.py dojo-generic art/findings.json dojo-import.json
+          mtool import "" SUCCESS "من تشغيلة $RUN_ID" $(( $(date +%s) - st ))
+          # تشغيل DefectDojo بالصور الرسمية
+          cd "$GITHUB_WORKSPACE"
+          git clone -q --depth 1 https://github.com/DefectDojo/django-DefectDojo.git dojo-src || { mtool dojo "" FAILED "تعذر جلب مصدر DefectDojo" 0; exit 0; }
+          cd dojo-src
+          DD_ADMIN_PASSWORD=$(openssl rand -hex 12)
+          export DD_ADMIN_USER=admin DD_ADMIN_PASSWORD
+          export DD_SECRET_KEY=$(openssl rand -hex 32) DD_CREDENTIAL_AES_256_KEY=$(openssl rand -hex 32)
+          st=$(date +%s)
+          docker compose up -d >/dev/null 2>&1
+          ok=0
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/login/ 2>/dev/null || echo 000)
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 10
+          done
+          if [ $ok -ne 1 ]; then
+            mtool dojo "DefectDojo (compose)" FAILED "المنصة مجهزتش في 15 دقيقة — سجل الحاويات في التقرير" $(( $(date +%s) - st ))
+            docker compose logs --tail 40 > ../out/dojo-logs.txt 2>&1 || true
+          else
+            # استعادة الحالة السابقة لو موجودة
+            if [ -s ../dojo-state/dojo.sql.gz ]; then
+              gunzip -c ../dojo-state/dojo.sql.gz | docker compose exec -T postgres psql -U defectdojo defectdojo >/dev/null 2>&1 || echo "state restore failed — continuing fresh"
+            fi
+            TOKEN=$(docker compose exec -T uwsgi python manage.py shell -c "from django.contrib.auth.models import User; from rest_framework.authtoken.models import Token; u=User.objects.filter(username='admin').first() or User.objects.first(); t,_=Token.objects.get_or_create(user=u); print(t.key)" 2>/dev/null | tail -1)
+            if [ -z "$TOKEN" ]; then
+              mtool dojo "DefectDojo (compose)" FAILED "تعذر استخراج توكن الـ API" $(( $(date +%s) - st ))
+            else
+              AUTH="Authorization: Token ${TOKEN}"
+              PID=$(curl -s -X POST http://127.0.0.1:8080/api/v2/products/ -H "$AUTH" -H 'Content-Type: application/json' -d '{"name":"dark-assessment-bot","prod_type":1}' | jq -r '.id // empty')
+              [ -z "$PID" ] && PID=$(curl -s "http://127.0.0.1:8080/api/v2/products/?name=dark-assessment-bot" -H "$AUTH" | jq -r '.results[0].id // empty')
+              TODAY=$(date -u +%F)
+              EID=$(curl -s -X POST http://127.0.0.1:8080/api/v2/engagements/ -H "$AUTH" -H 'Content-Type: application/json' -d "{\"name\":\"import ${TODAY} run ${RUN_ID}\",\"product\":${PID},\"target_start\":\"${TODAY}\",\"target_end\":\"${TODAY}\",\"status\":\"In Progress\"}" | jq -r '.id // empty')
+              if [ -n "$EID" ]; then
+                curl -s -X POST http://127.0.0.1:8080/api/v2/import-scan/ -H "$AUTH" -F "scan_type=Generic Findings Import" -F "file=@../out/dojo-import.json" -F "engagement=${EID}" -F "active=true" -F "verified=false" -F "scan_date=${TODAY}" > import-result.json
+                TOTAL=$(curl -s "http://127.0.0.1:8080/api/v2/findings/?test__engagement=${EID}&limit=1" -H "$AUTH" | jq -r '.count // 0')
+                { echo "🗂 DefectDojo: تم استيراد نتائج أحدث فحص — إجمالي نتائج الـ engagement: ${TOTAL}"
+                  for S in Critical High Medium Low Info; do
+                    C=$(curl -s "http://127.0.0.1:8080/api/v2/findings/?test__engagement=${EID}&severity=${S}&limit=1" -H "$AUTH" | jq -r '.count // 0')
+                    echo "• ${S}: ${C}"
+                  done
+                  echo "ملحوظة: دي لقطة نوبتية — الحالة بتتحفظ وبتتراكم في التشغيلات الجاية، ومفيش داشبورد دائم من غير سيرفر."
+                } > ../out/sec-vulnmgt.findings.txt
+                mtool dojo "DefectDojo (compose)" SUCCESS "engagement ${EID} — ${TOTAL} نتيجة" $(( $(date +%s) - st ))
+              else
+                mtool dojo "DefectDojo (compose)" FAILED "تعذر إنشاء engagement" $(( $(date +%s) - st ))
+              fi
+            fi
+            # حفظ الحالة للتشغيلة الجاية
+            mkdir -p ../dojo-state
+            docker compose exec -T postgres pg_dump -U defectdojo defectdojo 2>/dev/null | gzip > ../dojo-state/dojo.sql.gz || echo "state export failed"
+            docker compose down >/dev/null 2>&1 || true
+          fi
+          cd ../out
+          touch sec-vulnmgt.findings.txt sec-vulnmgt.counts.json
+      - name: Save DefectDojo state
+        if: always() && env.DOMAIN == 'dojo'
+        uses: actions/cache/save@v4
+        with:
+          path: dojo-state
+          key: dojo-state-${{ github.run_id }}
+      - name: DependencyTrack — SBOM tracking for the configured repo
+        if: env.DOMAIN == 'dtrack'
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out dtrack-data; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { jq -nc --arg t "$1" --arg v "${2:-}" --arg s "$3" --arg r "${4:-}" --argjson d "${5:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          TARGET_REPO="${REPO}"
+          if [ -f ../monitor/watchlist.json ]; then
+            CFG=$(jq -r '.sbom_repo // empty' ../monitor/watchlist.json)
+            [ -n "$CFG" ] && TARGET_REPO="$CFG"
+          fi
+          say "📦 وضع DependencyTrack: بيبني SBOM لـ ${TARGET_REPO} وبيحدّث تتبّع الثغرات (البدء بياخد دقايق)"
+          st=$(date +%s)
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v0.67.2/trivy_0.67.2_Linux-64bit.tar.gz" | tar -xz -C /tmp trivy 2>/dev/null || true
+          if /tmp/trivy repo --format cyclonedx --output bom.json "https://github.com/${TARGET_REPO}" --timeout 10m >/dev/null 2>&1 && [ -s bom.json ]; then
+            mtool sbom "Trivy (cyclonedx)" SUCCESS "" $(( $(date +%s) - st ))
+          else
+            mtool sbom "Trivy (cyclonedx)" FAILED "تعذر بناء SBOM" $(( $(date +%s) - st ))
+            say "⚠️ DependencyTrack وقف: تعذر بناء SBOM للريبو ${TARGET_REPO}."
+            touch sec-vulnmgt.findings.txt sec-vulnmgt.counts.json; exit 0
+          fi
+          st=$(date +%s)
+          docker run -d --name dtrack -p 127.0.0.1:8081:8080 -v "$GITHUB_WORKSPACE/dtrack-data:/data" dependencytrack/apiserver:4.13.4 >/dev/null
+          ok=0
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/version 2>/dev/null || echo 000)
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 10
+          done
+          if [ $ok -ne 1 ]; then
+            mtool dtrack "DependencyTrack 4.x (H2)" FAILED "الخادم مجهزش في 10 دقايق" $(( $(date +%s) - st ))
+            docker logs --tail 40 dtrack > dtrack-logs.txt 2>&1 || true
+          else
+            PW_FILE="$GITHUB_WORKSPACE/dtrack-data/admin-password.txt"
+            CUR="admin"
+            [ -s "$PW_FILE" ] && CUR=$(cat "$PW_FILE")
+            JWT=$(curl -s -X POST http://127.0.0.1:8081/api/v1/user/login -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "username=admin" --data-urlencode "password=${CUR}")
+            if [ "$(printf '%s' "$JWT" | cut -c1)" = "e" ] || [ ${#JWT} -gt 100 ]; then :; else JWT=""; fi
+            if [ -z "$JWT" ] && [ "$CUR" = "admin" ]; then
+              # أول تشغيلة خالص: الدخول الافتراضي شغال — غيّر كلمة السر وخزّنها في الحالة المحفوظة
+              JWT=$(curl -s -X POST http://127.0.0.1:8081/api/v1/user/login -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "username=admin" --data-urlencode "password=admin")
+            fi
+            if [ -z "$JWT" ]; then
+              mtool dtrack "DependencyTrack 4.x (H2)" FAILED "تعذر تسجيل الدخول" $(( $(date +%s) - st ))
+            else
+              if [ "$CUR" = "admin" ]; then
+                NEWPW=$(openssl rand -hex 16)
+                curl -s -X PUT "http://127.0.0.1:8081/api/v1/user/admin/password" -H "Authorization: Bearer ${JWT}" -H 'Content-Type: application/json' -d "{\"currentPassword\":\"admin\",\"newPassword\":\"${NEWPW}\",\"confirmPassword\":\"${NEWPW}\"}" > /dev/null
+                printf '%s' "$NEWPW" > "$PW_FILE"
+                JWT=$(curl -s -X POST http://127.0.0.1:8081/api/v1/user/login -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "username=admin" --data-urlencode "password=${NEWPW}")
+              fi
+              AUTH="Authorization: Bearer ${JWT}"
+              PNAME=$(printf '%s' "$TARGET_REPO" | tr '/' '-')
+              UUID=$(curl -s "http://127.0.0.1:8081/api/v1/project/lookup?name=${PNAME}&version=latest" -H "$AUTH" | jq -r '.uuid // empty')
+              if [ -z "$UUID" ]; then
+                UUID=$(curl -s -X POST http://127.0.0.1:8081/api/v1/project -H "$AUTH" -H 'Content-Type: application/json' -d "{\"name\":\"${PNAME}\",\"version\":\"latest\",\"active\":true}" | jq -r '.uuid // empty')
+              fi
+              B64=$(base64 -w0 bom.json)
+              TOKEN=$(curl -s -X PUT http://127.0.0.1:8081/api/v1/bom -H "$AUTH" -H 'Content-Type: application/json' -d "{\"project\":\"${UUID}\",\"bom\":\"${B64}\"}" | jq -r '.token // empty')
+              for i in $(seq 1 60); do
+                PROC=$(curl -s "http://127.0.0.1:8081/api/v1/bom/token/${TOKEN}" -H "$AUTH" | jq -r '.processing // true')
+                [ "$PROC" = "false" ] && break
+                sleep 10
+              done
+              curl -s "http://127.0.0.1:8081/api/v1/metrics/project/${UUID}/latest" -H "$AUTH" > metrics.json
+              curl -s "http://127.0.0.1:8081/api/v1/component/project/${UUID}" -H "$AUTH" > components.json
+              python3 ../platform/convert.py dtrack metrics.json components.json sec-vulnmgt || true
+              mtool dtrack "DependencyTrack 4.x (H2)" SUCCESS "مشروع ${PNAME}" $(( $(date +%s) - st ))
+            fi
+          fi
+          docker rm -f dtrack >/dev/null 2>&1 || true
+          touch sec-vulnmgt.findings.txt sec-vulnmgt.counts.json
+      - name: Save DependencyTrack state
+        if: always() && env.DOMAIN == 'dtrack'
+        uses: actions/cache/save@v4
+        with:
+          path: dtrack-data
+          key: dtrack-state-${{ github.run_id }}
+      - name: Build summary and report
+        if: always()
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch sec-vulnmgt.findings.txt
+          python3 ../platform/send_summary.py --title "🗂 إدارة الثغرات النوبتية — وضع $DOMAIN (لقطة دورية، مش منصة حية)" --findings sec-vulnmgt.findings.txt --counts sec-vulnmgt.counts.json || true
+          { echo "vulnmgt mode=$DOMAIN"; echo; cat sec-vulnmgt.findings.txt; echo; echo "== manifest =="; cat tools-manifest.jsonl 2>/dev/null; echo; cat dojo-logs.txt dtrack-logs.txt 2>/dev/null; } > report.txt
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+      - name: Send result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --arg rs "rs:${TOOL}:${DOMAIN}" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⚠️ تشغيلة إدارة الثغرات ($DOMAIN) خلصت من غير ملخص — راجع سجل الشغلانة."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=vulnmgt-${DOMAIN}.txt"

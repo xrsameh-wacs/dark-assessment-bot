@@ -1,0 +1,139 @@
+name: platform-mobsf
+# تحليل ثابت لتطبيق موبايل (APK/IPA) بـ MobSF جوه شغلانة Actions نوبتية.
+# البوت بيرفع الملف على برانش tool-uploads، والشغلانة بتنزّله، تشغّل MobSF
+# في حاوية، تعمل upload/scan/report_json عبر REST API، وبعدين تمسح الرفع.
+# تحليل ثابت بس — التحليل الديناميكي محتاج جهاز/محاكي روت ومش في النطاق.
+on:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: mobsf
+        required: true
+      domain:
+        description: uploads path on the tool-uploads branch (uploads/<chat>/<file>)
+        required: true
+      chat:
+        description: telegram chat id to send results to
+        required: true
+      ts:
+        description: signed timestamp from the bot
+        required: true
+      sig:
+        description: HMAC signature from the bot
+        required: true
+permissions:
+  contents: write
+jobs:
+  mobsf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate input and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ "$TOOL" = "mobsf" ] || { say "رفضت التحليل: أداة غير مسموحة هنا"; exit 1; }
+          [[ "$DOMAIN" =~ ^uploads/[0-9]+/[A-Za-z0-9._-]+$ ]] || { say "رفضت التحليل: مسار ملف غير صالح"; exit 1; }
+          [[ "$DOMAIN" == *".."* ]] && { say "رفضت التحليل: مسار ملف غير صالح"; exit 1; }
+          case "$DOMAIN" in *.apk|*.ipa|*.zip|*.xapk|*.appx) ;; *) say "رفضت التحليل: امتداد غير مدعوم (apk/ipa/zip/xapk/appx)"; exit 1;; esac
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت التحليل: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت التحليل: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت التحليل: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed mobsf request for ${DOMAIN}"
+      - name: Download the uploaded app and run MobSF
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { jq -nc --arg t "$1" --arg v "${2:-}" --arg s "$3" --arg r "${4:-}" --argjson d "${5:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          APP="app.bin"
+          st=$(date +%s)
+          if curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "https://raw.githubusercontent.com/${REPO}/tool-uploads/${DOMAIN}" -o "$APP"; then
+            mtool download "" SUCCESS "" $(( $(date +%s) - st ))
+          else
+            mtool download "" FAILED "تعذر تنزيل الملف من برانش الرفع" $(( $(date +%s) - st ))
+            say "⚠️ تحليل MobSF وقف: مقدرتش أنزّل الملف المرفوع."
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$APP"); echo "file size: $SIZE"
+          if [ "$SIZE" -gt 62914560 ]; then mtool download "" FAILED "الملف أكبر من 60MB"; say "⚠️ تحليل MobSF وقف: الملف أكبر من 60MB."; exit 1; fi
+          sha256sum "$APP" | awk '{print "sha256:", $1}'
+          say "📱 بدأ تحليل MobSF الثابت للملف المرفوع — تشغيل الحاوية والفحص بياخد دقايق"
+          st=$(date +%s)
+          docker run -d --name mobsf -p 127.0.0.1:8000:8000 opensecurity/mobile-security-framework-mobsf:latest >/dev/null
+          ok=0
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/ 2>/dev/null || echo 000)
+            if [ "$code" = "200" ] || [ "$code" = "302" ]; then ok=1; break; fi
+            sleep 10
+          done
+          if [ $ok -ne 1 ]; then
+            mtool mobsf "MobSF (docker)" FAILED "الحاوية مجهزتش في 10 دقايق" $(( $(date +%s) - st ))
+            docker logs --tail 40 mobsf > mobsf-logs.txt 2>&1 || true
+            say "⚠️ تحليل MobSF وقف: الحاوية مجهزتش. التفاصيل في التقرير."
+          else
+            APIKEY=$(docker logs mobsf 2>&1 | grep -ioE 'api[-_ ]?key[^A-Za-z0-9]{0,4}[A-Za-z0-9]{32,}' | grep -oE '[A-Za-z0-9]{32,}$' | head -1)
+            if [ -z "$APIKEY" ]; then APIKEY=$(docker logs mobsf 2>&1 | grep -oE '[a-f0-9]{40,64}' | head -1); fi
+            HASH=""
+            if [ -n "$APIKEY" ]; then
+              UP=$(curl -s -F "file=@${APP}" -H "Authorization: ${APIKEY}" http://127.0.0.1:8000/api/v1/upload)
+              HASH=$(printf '%s' "$UP" | jq -r '.hash // empty')
+            fi
+            if [ -z "$HASH" ]; then
+              mtool mobsf "MobSF (docker)" FAILED "تعذر استخراج مفتاح API أو رفع الملف — شوف سجل الحاوية في التقرير" $(( $(date +%s) - st ))
+              docker logs --tail 40 mobsf > mobsf-logs.txt 2>&1 || true
+            else
+              curl -s -X POST --data-urlencode "hash=${HASH}" -H "Authorization: ${APIKEY}" http://127.0.0.1:8000/api/v1/scan > /dev/null
+              curl -s -X POST --data-urlencode "hash=${HASH}" -H "Authorization: ${APIKEY}" http://127.0.0.1:8000/api/v1/report_json > report.json
+              curl -s -X POST --data-urlencode "hash=${HASH}" -H "Authorization: ${APIKEY}" http://127.0.0.1:8000/api/v1/download_pdf > report.pdf || true
+              mtool mobsf "MobSF (docker)" SUCCESS "" $(( $(date +%s) - st ))
+              [ -s report.json ] && python3 ../platform/convert.py mobsf report.json sec-mobsf || true
+            fi
+          fi
+          touch sec-mobsf.findings.txt sec-mobsf.counts.json
+      - name: Build summary and report
+        if: always()
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch sec-mobsf.findings.txt
+          python3 ../platform/send_summary.py --title "📱 تحليل MobSF الثابت — $DOMAIN (أذونات/مانيفست/كود/شهادة/أسرار بعدّ بس)" --findings sec-mobsf.findings.txt --counts sec-mobsf.counts.json || true
+          { echo "MobSF — $DOMAIN"; echo; cat sec-mobsf.findings.txt; echo; echo "== manifest =="; cat tools-manifest.jsonl 2>/dev/null; echo; cat mobsf-logs.txt 2>/dev/null; } > report.txt
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+      - name: Send result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --arg rs "rs:${TOOL}:${DOMAIN}" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⚠️ تحليل MobSF خلص من غير ملخص — راجع سجل الشغلانة."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=mobsf-report.txt"
+          if [ -s report.pdf ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.pdf;filename=mobsf-report.pdf"; fi
+      - name: Delete the uploaded file from the tool-uploads branch
+        if: always()
+        run: |
+          SHA=$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/contents/${DOMAIN}?ref=tool-uploads" | jq -r '.sha // empty')
+          if [ -n "$SHA" ]; then
+            curl -s -X DELETE -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/contents/${DOMAIN}" \
+              --data "{\"message\":\"cleanup upload after mobsf run\",\"sha\":\"${SHA}\",\"branch\":\"tool-uploads\"}" -o /dev/null && echo "upload cleaned" || echo "cleanup failed — bot purges stale uploads anyway"
+          fi
