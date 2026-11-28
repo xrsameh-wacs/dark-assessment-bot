@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: dark-assessment-bot
+    runtime: python
+    buildCommand: "echo 'no dependencies - python stdlib only'"
+    startCommand: "MODE=webhook SET_WEBHOOK=1 python3 bot/bot.py"
+    healthCheckPath: /
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: SCAN_KEY
+        sync: false
+      - key: GH_ACTIONS_TOKEN
+        sync: false
+      - key: GH_REPO
+        sync: false
+      - key: WEBHOOK_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
