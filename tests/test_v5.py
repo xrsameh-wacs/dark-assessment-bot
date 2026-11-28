@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+اختبارات v5 لبوت dark-assessment-bot — نظام التشغيل بالقوائم (مرآة البوت التاني).
+
+التغطية:
+- القائمة الرئيسية: 12 قسم بنفس صيغة البوت التاني (زر لكل قسم، s:قسم).
+- تغطية البطاقات: كل وضع في TOOL_NAMES ليه بطاقة كاملة بكل عناصر صيغة §4.
+- سلامة SEC_ACT: كل عنصر نوعه سليم وهدفه موجود (وضع/قسم/منصة).
+- مفيش أزرار ميتة: كل callback_data في كل لوحات المفاتيح المولّدة ليه معالج
+  فعلي (محاكاة ضغط على كل زر) وطوله ≤ 64 بايت (حد تيليجرام).
+- التدفق الموجه الكامل لكل وضع (29): قسم ← بطاقة ← تشغيل ← إدخال ← تأكيد ←
+  استدعاء دالة البدء الصحيحة بالهدف الصحيح.
+- إدخال غلط بيترفض وبيفضل مستني، والإلغاء بينضّف الجلسة.
+- التنقل: رجوع للقسم / الرئيسية / أزرار لوحة المفاتيح اللي تحت.
+- التدفقات القديمة لسه شغالة (m: و tool: و rs: و pg:) والأزرار الموحدة في
+  result_kb وصفحة التصفح.
+- عزل الجلسات: حالة كل مستخدم منفصلة في قاموس الجلسات.
+
+التشغيل:  python3 tests/test_v5.py
+"""
+import importlib.util
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FAIL = []
+
+
+def check(name, cond, extra=''):
+    print(('✅' if cond else '❌') + ' ' + name + ((' — ' + str(extra)) if extra else ''))
+    if not cond:
+        FAIL.append(name)
+
+
+def load(mod_name, rel):
+    spec = importlib.util.spec_from_file_location(mod_name, os.path.join(ROOT, rel))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+os.environ.setdefault('TELEGRAM_TOKEN', 'test-token')
+os.environ['OWNER_ID'] = '123'
+
+with tempfile.TemporaryDirectory() as td:
+    os.environ['DB_PATH'] = os.path.join(td, 'b.db')
+    B = load('botmod5', 'bot/bot.py')
+    OWNER = 123
+    CHAT = 555
+
+    # ---------------------------------------------------------- مسجّلات --
+    sent, edited, answered, started = [], [], [], []
+
+    def rec_send(chat_id, text, kb=None):
+        sent.append((chat_id, text, kb))
+
+    def rec_edit(chat_id, msg_id, text, kb=None):
+        edited.append((chat_id, msg_id, text, kb))
+
+    def rec_answer(cb_id, text=''):
+        answered.append((cb_id, text))
+
+    B.send, B.edit, B.answer_cb = rec_send, rec_edit, rec_answer
+    B.start_scan = lambda c, u, tool, target: started.append(('scan', tool, target))
+    B.start_code_scan = lambda c, u, slug: started.append(('code', 'code', slug))
+    B.start_identity_scan = lambda c, u, tgt: started.append(('identity', 'identity', tgt))
+
+    def reset():
+        sent.clear(); edited.clear(); answered.clear(); started.clear()
+        B.sessions.clear()
+
+    def tap(data, user=OWNER):
+        cb = {'id': 'cbq', 'data': data, 'from': {'id': user},
+              'message': {'chat': {'id': CHAT}, 'message_id': 42}}
+        B.handle_callback(cb)
+
+    def all_callbacks(kbmarkup):
+        out = []
+        for row in (kbmarkup or {}).get('inline_keyboard', []):
+            for b in row:
+                if 'callback_data' in b:
+                    out.append(b['callback_data'])
+        return out
+
+    # ------------------------------------------------- القائمة والأقسام --
+    check('عدد الأقسام 12 زي البوت التاني', len(B.SECTIONS) == 12, len(B.SECTIONS))
+    mk = B.menu_kb()
+    rows = mk['inline_keyboard']
+    check('القائمة الرئيسية: صف لكل قسم وزر واحد في الصف',
+          len(rows) == 12 and all(len(r) == 1 for r in rows))
+    check('كولباكات القائمة بصيغة s:قسم',
+          [r[0]['callback_data'] for r in rows] == ['s:' + s for s, _ in B.SECTIONS])
+    check('main_menu_kb بترجع نفس القائمة الجديدة', B.main_menu_kb() == mk)
+    for sid, _label in B.SECTIONS:
+        check('القسم %s ليه نص وعناصر' % sid, sid in B.SEC_TEXT and sid in B.SEC_ACT)
+        sk = B.sec_kb(sid)
+        cbs = all_callbacks(sk)
+        expect = ['s:t:%s:%d' % (sid, i) for i in range(len(B.SEC_ACT[sid]))] + ['s:home']
+        check('شبكة قسم %s: كولباكات s:t + رئيسية' % sid, cbs == expect)
+    check('نص الترحيب بنفس روح البوت التاني', 'DARK ASSESSMENT' in B.WELCOME and 'اختار القسم' in B.WELCOME)
+
+    # ------------------------------------------------------- البطاقات --
+    markers = ['📌 بتعمل إيه؟', '📥 البيانات المطلوبة:', '📤 النتيجة المتوقعة:',
+               '📍 التشغيل:', '🔑 API Key:', '🛡 تصريح:', '▶️']
+    for mode in sorted(B.TOOL_NAMES):
+        txt = B.tool_card_text(mode)
+        check('بطاقة %s كاملة بصيغة §4' % mode,
+              mode in B.MODE_CARD and all(m in txt for m in markers))
+        check('الوضع %s مربوط بقسم سليم' % mode,
+              B.MODE_SECTION.get(mode) in dict(B.SECTIONS))
+    for sid, items in B.SEC_ACT.items():
+        for label, (kind, val) in items:
+            ok = ((kind == 'tool' and val in B.TOOL_NAMES) or
+                  (kind == 'cmd' and val.startswith('/')) or
+                  (kind == 'hint' and len(val) > 5) or
+                  (kind == 'sec' and val in B.SEC_TEXT) or
+                  (kind == 'info' and val in B.PLATFORM_INFO))
+            check('عنصر قسم %s «%s» سليم' % (sid, label[:18]), ok)
+    allsec_modes = [v for _l, (k, v) in B.SEC_ACT['all'] if k == 'tool']
+    check('قسم «كل الأوضاع» بيغطي كل الأوضاع', set(allsec_modes) == set(B.TOOL_NAMES),
+          '%d/%d' % (len(allsec_modes), len(B.TOOL_NAMES)))
+
+    # ------------------------------------------- مفيش أزرار ميتة + الطول --
+    keyboards = {'menu': B.menu_kb(), 'tools': B.tools_kb(), 'input': B.input_kb()}
+    for sid, _ in B.SECTIONS:
+        keyboards['sec:' + sid] = B.sec_kb(sid)
+        keyboards['backhome:' + sid] = B.back_home_kb(sid)
+    for mode in B.TOOL_NAMES:
+        keyboards['card:' + mode] = B.card_kb(mode)
+        keyboards['confirm:' + mode] = B.confirm_kb(mode)
+        keyboards['result:' + mode] = B.result_kb(mode, 'example.com')
+    all_cbs = set()
+    for name, k in keyboards.items():
+        for cbdata in all_callbacks(k):
+            all_cbs.add(cbdata)
+            check('طول كولباك %s (%s) ≤ 64 بايت' % (cbdata, name),
+                  len(cbdata.encode('utf-8')) <= 64)
+    reset()
+    dead = []
+    for cbdata in sorted(all_cbs):
+        reset()
+        try:
+            tap(cbdata)
+            if not (sent or edited or answered):
+                dead.append(cbdata + ' (no effect)')
+        except Exception as e:
+            dead.append('%s (%s)' % (cbdata, type(e).__name__))
+    check('مفيش أزرار ميتة — كل كولباك اتعالج من غير استثناء', not dead, dead[:5])
+
+    # --------------------------------------------- التدفق الموجه الكامل --
+    all_idx = {v: i for i, (_l, (k, v)) in enumerate(B.SEC_ACT['all']) if k == 'tool'}
+    inputs = {}
+    for m in B.TOOL_NAMES:
+        inputs[m] = ('myuser/myrepo' if m == 'code' else
+                     'someuser' if m == 'identity' else 'example.com')
+    for mode in sorted(B.TOOL_NAMES):
+        reset()
+        tap('s:t:all:%d' % all_idx[mode])
+        ok_card = bool(edited) and edited[-1][2] == B.tool_card_text(mode) \
+            and ('run:' + mode) in all_callbacks(edited[-1][3])
+        tap('run:' + mode)
+        ok_prompt = B.sessions.get(OWNER, {}).get('await') == 'input' \
+            and B.sessions[OWNER].get('mode') == mode
+        B.handle_message(CHAT, OWNER, inputs[mode])
+        ok_conf = B.sessions.get(OWNER, {}).get('await') == 'confirm' \
+            and B.sessions[OWNER].get('target') == inputs[mode] \
+            and any('تأكيد التشغيل' in s[1] for s in sent)
+        tap('cfm')
+        want = ('code' if mode == 'code' else 'identity' if mode == 'identity' else 'scan')
+        ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
+        check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
+              ok_card and ok_prompt and ok_conf and ok_go,
+              'card=%s prompt=%s conf=%s go=%s' % (ok_card, ok_prompt, ok_conf, ok_go))
+
+    # ------------------------------------------------ إدخال غلط وإلغاء --
+    reset()
+    tap('run:zap')
+    B.handle_message(CHAT, OWNER, 'ده مش دومين!!')
+    check('إدخال غلط بيترفض والجلسة لسه مستنية إدخال',
+          B.sessions.get(OWNER, {}).get('await') == 'input' and bool(sent))
+    tap('cx')
+    check('الإلغاء بينضّف الجلسة وبيعرض القائمة',
+          OWNER not in B.sessions and bool(edited) and 'اتلغى' in edited[-1][2]
+          and edited[-1][3] == B.menu_kb())
+    # حالة التأكيد: كلام عشوائي مبيشغّلش حاجة وبيفكّر المستخدم
+    reset()
+    tap('run:nmap')
+    B.handle_message(CHAT, OWNER, 'example.com')
+    B.handle_message(CHAT, OWNER, 'كلام عشوائي')
+    check('أثناء انتظار التأكيد: مفيش تشغيل وبييجي تذكير بالأزرار',
+          not started and B.sessions.get(OWNER, {}).get('await') == 'confirm')
+
+    # -------------------------------------------------------- التنقل --
+    reset()
+    tap('s:web')
+    check('ضغطة قسم بتفتح نصه وشبكته',
+          edited and edited[-1][2] == B.SEC_TEXT['web']
+          and 's:t:web:0' in all_callbacks(edited[-1][3]))
+    tap('s:t:web:0')
+    tap('s:web')
+    check('زر رجوع من البطاقة بيرجع لنفس القسم', edited[-1][2] == B.SEC_TEXT['web'])
+    tap('s:home')
+    check('زر الرئيسية بيرجع للترحيب والقائمة وينضّف الجلسة',
+          edited[-1][2] == B.WELCOME and edited[-1][3] == B.menu_kb() and OWNER not in B.sessions)
+    reset()
+    B.handle_message(CHAT, OWNER, '🌐 فحص الويب والتطبيقات')
+    check('زر لوحة المفاتيح اللي تحت بيفتح قسمه',
+          bool(sent) and sent[-1][1] == B.SEC_TEXT['web'])
+    check('لوحة المفاتيح فيها الـ 12 قسم', len(B.KB_LABELS) == 12
+          and sum(len(r) for r in B.KB['keyboard']) == 12)
+
+    # ------------------------------------------- تدفقات قديمة وأزرار نتائج --
+    reset()
+    tap('m:tools')
+    check('التدفق القديم m:tools لسه شغال', bool(edited) and 'tool:zap' in all_callbacks(edited[-1][3]))
+    reset()
+    tap('tool:zap')
+    check('التدفق القديم tool: بيطلب الدومين',
+          B.sessions.get(OWNER, {}).get('await') == 'domain')
+    B.handle_message(CHAT, OWNER, 'example.com')
+    check('التدفق القديم tool: بيشغّل بعد إدخال الدومين', started == [('scan', 'zap', 'example.com')])
+    reset()
+    tap('rs:zap:example.com')
+    check('زر rs: القديم لسه بيعيد الفحص', started == [('scan', 'zap', 'example.com')])
+    reset()
+    tap('pgn:')
+    check('زر pgn: بيرد بتنبيه الصفحة', bool(answered))
+    rk = B.result_kb('zap', 'example.com')
+    rcbs = all_callbacks(rk)
+    check('أزرار النتيجة الموحدة: إعادة فحص + تقرير + رجوع للقسم + رئيسية',
+          'rs:zap:example.com' in rcbs and 'm:report' in rcbs
+          and 's:web' in rcbs and 's:home' in rcbs, rcbs)
+    reset()
+    B.handle_command(CHAT, OWNER, '/start')
+    check('/start بيعرض الترحيب + قائمة الـ 12 قسم',
+          bool(sent) and sent[-1][1] == B.WELCOME and sent[-1][2] == B.menu_kb())
+    reset()
+    B.handle_command(CHAT, OWNER, '/buttons')
+    check('/buttons بيرجع لوحة المفاتيح اللي تحت', bool(sent) and sent[-1][2] == B.KB)
+
+    # --------------------------------------------------- عزل الجلسات --
+    reset()
+    tap('run:zap')
+    B.handle_message(CHAT, 999, 'example.com')
+    check('جلسة مستخدم تاني مستقلة ومبتأثرش على جلسة المالك',
+          B.sessions.get(OWNER, {}).get('await') == 'input'
+          and B.sessions.get(999, {}).get('await') != 'confirm')
+
+print()
+if FAIL:
+    print('النتيجة: %d فشل: %s' % (len(FAIL), FAIL))
+    sys.exit(1)
+print('اختبارات v5: كلها عدّت ✅')

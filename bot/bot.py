@@ -140,9 +140,10 @@ def guard_block_reason(domain):
                     'الداخلية (SSRF). الفحص بيتم على أهداف عامة معتمدة بس.' % bad[0])
     return None
 
-WELCOME = ('أهلاً بيك في منصة تقييم الأمان 👋\n'
-           'دي أدوات فحص وكشف وتقارير للمواقع اللي انت مالكها ومعتمدها بس.\n'
-           'اختار اللي محتاجه من القائمة.')
+WELCOME = ('🛡 DARK ASSESSMENT\n\n'
+           'أهلاً بيك في Dark Assessment 👋\n'
+           'منصتك لتقييم أمان مواقعك: فحص وكشف وتقارير بشرح مصري لكل نتيجة.\n'
+           'اختار القسم اللي محتاجه من القائمة.')
 HELP = ('📖 الأوامر المتاحة:\n'
         '/scan — بدء فحص جديد (اختار الأداة وبعدين الدومين)\n'
         '/scan <أداة> <دومين> — فحص مباشر، مثال: /scan zap example.com\n'
@@ -158,10 +159,147 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/rescan — إعادة آخر فحص زي ما هو (أو /rescan <أداة> <دومين>)\n'
         '/cancel <رقم> — إلغاء فحص شغال\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
-        '/menu — القائمة الرئيسية\n\n'
+        '/menu — القائمة الرئيسية (12 قسم بأزرار)\n'
+        '/buttons — إظهار أزرار الأقسام اللي تحت الشات\n\n'
         'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, watch\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
+
+# ------------------------------------------- نظام التشغيل بالقوائم (v5) --
+# مرآة لنظام تشغيل البوت التاني (Dark OSINT Hub) بنفس الأزرار والتدفق:
+# قائمة رئيسية بأقسام (s:قسم)، شبكة أوضاع جوه كل قسم (s:t:قسم:رقم)،
+# بطاقة موحدة لكل وضع، أزرار موحدة: تشغيل (run:) / تأكيد (cfm) / إلغاء (cx) /
+# رجوع للقسم (s:قسم) / الرئيسية (s:home) / إعادة فحص (rs:) / تصفح (pg:).
+SECTIONS = [('full', '🚀 الفحص الشامل'),
+            ('recon', '🔍 الاستطلاع والنطاقات الفرعية'),
+            ('web', '🌐 فحص الويب والتطبيقات'),
+            ('net', '🔌 الشبكات والبورتات والتشفير'),
+            ('code', '🧬 فحص الكود'),
+            ('identity', '🪪 بحث الهوية OSINT'),
+            ('watch', '👁️ المراقبة والتغييرات'),
+            ('platform', '🖥 طبقة المنصات'),
+            ('all', '🧰 كل الأوضاع'),
+            ('reports', '📊 التقارير والنتائج'),
+            ('settings', '⚙️ الإعدادات'),
+            ('help', '📖 شرح استخدام البوت')]
+SEC_TEXT = {
+ 'full': '🚀 الفحص الشامل\nفحص منسّق واحد بيشغّل كل الأوضاع المناسبة لنوع موقعك بالتوازي على GitHub Actions، وبيجمع كل النتائج في تقرير عربي واحد من 18 قسم.\n\n• بيحتاج دومين معتمد بس، وبياخد وقت أطول من الأوضاع المنفردة.\n• النتائج بتوصل هنا رسايل بصفحات + ملف التقرير الكامل.',
+ 'recon': '🔍 الاستطلاع والنطاقات الفرعية\nجمع صورة خارجية كاملة عن الدومين من غير فحص ثغرات: نطاقات فرعية وسجلات DNS وبورتات وخدمات حية وروابط مؤرشفة وبيانات بريد وشهادات.\n\nاختار وضع الاستطلاع اللي محتاجه:',
+ 'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
+ 'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\nاختار الوضع اللي محتاجه:',
+ 'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.',
+ 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.',
+ 'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.',
+ 'platform': '🖥 طبقة المنصات\nالمنصات التقيلة بتشتغل نوبتياً (Episodic) على GitHub Actions — بتقوم جوه تشغيلة عند الطلب أو على جدول، تخلص شغلها وتبعت النتيجة هنا، من غير سيرفر دائم.\n\nاختار منصة عشان تشوف بطاقتها وحالتها:',
+ 'all': '🧰 كل الأوضاع\nكل أوضاع الفحص والكشف في قائمة واحدة — اختار أي وضع عشان تشوف بطاقته وتشغّله.',
+ 'reports': '📊 التقارير والنتائج\nنتائج فحوصك وتقاريرك المحفوظة وسجل التشغيلات.\n\nاختار اللي محتاجه:',
+ 'settings': '⚙️ الإعدادات\nإدارة أهدافك المعتمدة وحالة البوت.\n\n• الاعتماد: الفحوص بتشتغل على أهدافك المعتمدة بس.\n• الأسرار والمفاتيح بتتظبط من Render وGitHub، مش من جوه البوت.',
+ 'help': '📖 شرح استخدام البوت\n🛡 Dark Assessment منصة تقييم أمان شغالة كلها من جوه تيليجرام.\n\n• القائمة الرئيسية فيها 12 قسم، وكل قسم مستقل وبيعرض أوضاعه بس.\n• أي وضع: اختاره من قسمه، شوف بطاقته، دوس «تشغيل»، ابعت الهدف، وأكّد — الفحص بيتنفذ على GitHub Actions والنتيجة بتيجي هنا.\n• الفحوص بتشتغل بس على دومينات انت معتمدها بـ /approve أو من أزرار الاعتماد في التدفق.\n• البوت ده لحساب المالك بس، وكل عملية بتتسجل.'}
+# بطاقة كل وضع بنفس صيغة بطاقات البوت التاني (§4):
+# (الوصف، بتعمل إيه، البيانات المطلوبة، النتيجة المتوقعة، التشغيل، API Key، تصريح، إرشاد الإدخال)
+_WHERE = 'على GitHub Actions (بياخد دقايق)'
+_PERM = 'لازم الدومين يكون معتمد بـ /approve'
+MODE_CARD = {
+ 'full': ('فحص شامل منسّق بكل الأدوات المناسبة لنوع موقعك', 'بيشغّل كل أوضاع الفحص المناسبة للدومين في تشغيلة واحدة منسّقة وبيجمع النتائج في تقرير واحد', 'دومين معتمد (مثال: example.com)', 'تقرير عربي من 18 قسم: كل النتائج بشرحها ودرجة خطورتها وخطوات إصلاحها + ملف التقرير الكامل', _WHERE, 'مش محتاج (WPSCAN_API_TOKEN اختياري وبيحسّن فحص ووردبريس)', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'recon': ('استطلاع خارجي: نطاقات فرعية وبورتات وروابط وخدمات حية', 'بيجمع النطاقات الفرعية وبيحلّل DNS وبيكشف البورتات المفتوحة والخدمات الحية والروابط المؤرشفة من غير فحص ثغرات', 'دومين معتمد', 'قوائم النطاقات الفرعية والبورتات والخدمات والروابط + شرح كل بند', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'reconx': ('استطلاع عميق موسّع: توليد نطاقات + تحقق DNS + كشف استيلاء + ASN', 'بيولّد نطاقات فرعية محتملة وبيتحقق منها بسجلات DNS، وبيكشف النطاقات الفرعية المعرضة للاستيلاء، وبيجيب بيانات ASN والبنية', 'دومين معتمد', 'نطاقات فرعية مؤكدة + تنبيهات استيلاء محتملة + بيانات ASN', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'nmap': ('فاحص البورتات والخدمات الأشهر', 'بيكشف البورتات المفتوحة والخدمات اللي شغالة عليها ونسخها', 'دومين معتمد', 'قائمة البورتات المفتوحة والخدمات ونسخها + تقييم خطورة التعرض', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'rustscan': ('مسح بورتات سريع جداً', 'بيمسح البورتات بسرعة عالية وبعده بيكشف الخدمات على البورتات المفتوحة', 'دومين معتمد', 'البورتات المفتوحة والخدمات المكتشفة عليها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'masscan': ('مسح بورتات واسع وسريع', 'بيمسح نطاقات بورتات واسعة بسرعة (بيكرر RustScan جوه الفحص الشامل — متاح منفصل من هنا)', 'دومين معتمد', 'البورتات المفتوحة المكتشفة في المسح الواسع', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'nuclei': ('ماسح ثغرات بقوالب كشف جاهزة وآمنة', 'بيشغّل قوالب كشف معروفة على الموقع: إعدادات خطرة وثغرات منشورة ومعلومات مكشوفة', 'دومين معتمد', 'النتائج المكتشفة بدرجات خطورتها وشرح كل نتيجة وطريقة إصلاحها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'zap': ('ماسح تطبيقات الويب OWASP ZAP', 'بيفحص تطبيق الويب: خط أساس (Baseline) + كشف نشط محدود على صفحات الموقع', 'دومين معتمد', 'تنبيهات ZAP مصنفة بالخطورة مع شرح كل تنبيه', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'nikto': ('ماسح ملاحظات سيرفر الويب', 'بيدوّر على ملفات وإعدادات خطرة ومعلومات سيرفر الويب المكشوفة', 'دومين معتمد', 'ملاحظات السيرفر والملفات الخطرة المكتشفة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'wapiti': ('فاحص ويب بوحدات كشف بس', 'بيفحص تطبيق الويب بوحدات كشف (من غير أي وحدات استغلال)', 'دومين معتمد', 'نتائج الكشف مصنفة مع الشرح', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'wpscan': ('فحص ووردبريس دفاعي', 'بيكشف إصدار ووردبريس والإضافات والقوالب والمستخدمين الظاهرين وثغراتهم المعروفة', 'دومين معتمد عليه ووردبريس', 'تقرير ووردبريس: الإصدارات والثغرات المعروفة المرتبطة بيها', _WHERE, 'اختياري: WPSCAN_API_TOKEN بيزوّد بيانات الثغرات', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'testssl': ('فحص تشفير TLS/SSL شامل (testssl.sh)', 'بيفحص الشهادة والبروتوكولات والشفرات وثغرات التشفير المعروفة', 'دومين معتمد', 'درجة التشفير + ملاحظات الشهادة والبروتوكولات والشفرات الضعيفة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'sslscan': ('فحص TLS/SSL — رأي تاني', 'بيعيد فحص التشفير بأداة تانية للمقارنة والتأكيد', 'دومين معتمد', 'قائمة البروتوكولات والشفرات المدعومة ودرجة الشهادة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'sslyze': ('فحص TLS معمّق — رأي تالت', 'بيفحص التشفير بعمق: الشهادة والبروتوكولات وثغرات روبوت وهارتبليد وغيرها', 'دومين معتمد', 'تقرير تشفير معمّق بكل الملاحظات', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'httpx': ('كشف الخدمات الحية والتقنيات', 'بيكشف الخدمات الحية على الدومين ونطاقاته وتقنياتها وعناوين الصفحات', 'دومين معتمد', 'قائمة الخدمات الحية والتقنيات المستخدمة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'ffuf': ('اكتشاف المسارات والملفات المخفية', 'بيجرّب قاموس مسارات على الموقع عشان يكشف صفحات وملفات مش مربوطة', 'دومين معتمد', 'المسارات المكتشفة وحالتها (مع تصفية نتائج الـ SPA الوهمية)', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'content': ('اكتشاف محتوى شامل بأربع أدوات', 'بيشغّل ffuf وferoxbuster وGobuster وdirsearch ويدمج نتائجهم من غير تكرار', 'دومين معتمد', 'قائمة موحدة بالمسارات والمحتوى المكتشف', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'dnsrecon': ('سجلات DNS ومحاولة نقل المنطقة', 'بيجمع سجلات DNS الكاملة وبيجرّب نقل المنطقة (AXFR) ككشف بس', 'دومين معتمد', 'كل سجلات DNS + نتيجة محاولة نقل المنطقة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'harvester': ('جمع OSINT سلبي من مصادر عامة (theHarvester)', 'بيجمع إيميلات ونطاقات فرعية ومضيفين من مصادر عامة من غير أي اتصال مباشر بالموقع', 'دومين معتمد', 'الإيميلات والنطاقات والمضيفين العلنيين المرتبطين بالدومين', _WHERE, 'مش محتاج (مصادر من غير مفاتيح بس)', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'cmseek': ('كشف نظام إدارة المحتوى (CMSeeK)', 'بيكشف نظام إدارة المحتوى (ووردبريس/جوملا/دروبال وغيرها) وإصداره', 'دومين معتمد', 'نظام إدارة المحتوى وإصداره وملاحظاته المعروفة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'corsy': ('كشف أخطاء إعداد CORS', 'بيفحص ترويسات CORS ويدوّر على إعدادات ممكن تسمح لمواقع تانية تقرا بيانات موقعك', 'دومين معتمد', 'أخطاء إعداد CORS المكتشفة وخطورتها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'mailsec': ('فحص أمان بريد الدومين', 'بيفحص سجلات SPF وDMARC وDKIM وMTA-STS وبيقيّم حماية بريد الدومين من الانتحال', 'دومين معتمد', 'تقييم سجلات البريد + فجوات الحماية وخطوات إصلاحها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'dnstwist': ('كشف الدومينات الشبيهة المسجلة', 'بيولّد دومينات شبيهة بدومينك ويدوّر على المسجل منها فعلاً (حماية من التصيّد وانتحال العلامة)', 'دومين معتمد', 'الدومينات الشبيهة المسجلة + بياناتها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'jsdeep': ('تحليل JavaScript عميق', 'بيحلّل ملفات JavaScript بتاعة الموقع: روابط داخلية وأنماط أسرار (القيم مقنّعة — النوع والملف والعدد بس)', 'دومين معتمد', 'الروابط المكتشفة + أنماط الأسرار المحتملة من غير قيمها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'cloud': ('فحص أصول سحابية مشتقة من الدومين', 'بيدوّر على حاويات S3 وأصول سحابية بأسماء مشتقة من الدومين وبيفحص أذوناتها بس — من غير تنزيل أي ملف', 'دومين معتمد', 'الأصول السحابية المكتشفة وحالة أذوناتها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'code': ('فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات + بنية)', 'بيشغّل عشرات أدوات فحص الكود في تشغيلة واحدة: تحليل ثابت وكشف أسرار وفحص اعتماديات وSBOM وIaC وK8s وIAM', 'ريبو عام بصيغة owner/repo', 'نتائج كل الأدوات مجمعة بشرح مصري — قيم الأسرار مش بتظهر أبداً، أسماء القواعد والعدّ بس', _WHERE, 'مش محتاج', 'ريبهاتك العامة بس — اعتماد بإقرار الملكية قبل التشغيل', 'ابعت الريبو بصيغة owner/repo (مثال: myuser/myrepo)'),
+ 'identity': ('بحث هوية OSINT في البيانات العلنية', 'بيدوّر على حسابات عامة بنفس اسم المستخدم (Sherlock وMaigret وSocial-Analyzer) أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط)', 'اسم مستخدم أو رقم هاتف دولي (+...)', 'الحسابات العلنية اللي بنفس الاسم + روابطها، أو بيانات الرقم العلنية', _WHERE, 'مش محتاج', 'اسمك/رقمك انت أو بتصريح صريح من صاحبه — اعتماد بالإقرار قبل التشغيل', 'ابعت اسم المستخدم أو الرقم الدولي (مثال: +2010xxxxxxxx)'),
+ 'watch': ('مراقبة تغييرات الصفحة الرئيسية', 'بياخد لقطة لمحتوى الصفحة الرئيسية وبيقارنها بآخر لقطة وبيبلغك بأي تغيير', 'دومين معتمد', 'تقرير التغييرات بين اللقطتين (أو تأكيد إن مفيش تغيير)', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+}
+MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'watch': 'watch'}
+for _k in ('recon', 'reconx', 'dnsrecon', 'harvester', 'httpx', 'dnstwist'):
+    MODE_SECTION[_k] = 'recon'
+for _k in ('nuclei', 'zap', 'nikto', 'wapiti', 'wpscan', 'cmseek', 'ffuf', 'content', 'corsy', 'jsdeep', 'cloud'):
+    MODE_SECTION[_k] = 'web'
+for _k in ('nmap', 'rustscan', 'masscan', 'testssl', 'sslscan', 'sslyze', 'mailsec'):
+    MODE_SECTION[_k] = 'net'
+# بطاقات منصات الطبقة النوبية — معلومات وحالة بس (تشغيلها من workflows منفصلة)
+PLATFORM_INFO = {
+ 'greenbone': '🟢 Greenbone / OpenVAS\nماسح ثغرات شامل بيقوم نوبتياً على GitHub Actions، وخلاصة الثغرات بتتحفظ في الكاش بين التشغيلات عشان البداية تبقى أسرع.\n\n📍 التشغيل: workflow منفصل (greenbone.yml) عند الطلب أو بجدول — النتيجة بتوصل هنا بنفس صيغة النتائج.\n🛡 الحالة: مبني وجاهز في الريبو — أول تشغيل حي هو الإثبات النهائي.',
+ 'mobsf': '📱 MobSF — تحليل تطبيقات الموبايل\nتحليل ثابت كامل لملفات تطبيقات (APK/IPA) بتترفع للتشغيلة النوبية على GitHub Actions.\n\n📍 التشغيل: workflow منفصل (mobsf.yml) عند الطلب.\n🛡 الحالة: مبني وجاهز في الريبو — أول تشغيل حي هو الإثبات النهائي.',
+ 'vulnmgt': '🗂 إدارة الثغرات — DefectDojo + DependencyTrack\nتجميع نتائج الفحوص وتتبع الثغرات عبر الزمن، بحالة متراكمة بتتحفظ في الكاش بين التشغيلات.\n\n📍 التشغيل: workflow منفصل (vulnmgt.yml).\n🛡 الحالة: مبني (تجريبي — بدايته أبطأ من باقي الأوضاع).',
+ 'intel': '🧬 مزامنة استخبارات التهديدات\nبديل عملي لـ MISP/OpenCTI من غير سيرفر: مزامنة خلاصات مجانية لقاعدة SQLite + حزمة STIX على برانش بيانات (intel-data).\n\n📍 التشغيل: workflow منفصل (intel-sync.yml) بجدول دوري.\n🛡 الحالة: مبني وجاهز في الريبو.',
+ 'monitor': '📡 المراقبة المجدولة\nمراقبة دورية خفيفة: تغييرات الصفحات (urlwatch) وشهادات CT والأسماء الشبيهة وحالة الإتاحة (uptime) وتنبيهات الأسرار.\n\n📍 التشغيل: workflow منفصل (monitor.yml) بجدول — التنبيهات بتوصل هنا.\n🛡 الحالة: مبني وجاهز في الريبو.',
+ 'logcheck': '📜 فحص اللوجات وحركة الشبكة\nالبديل المبني لـ Wazuh/SIEM الدائم: تحليل لوجات وملفات PCAP عند الطلب بـ Zeek وSuricata وقواعد Sigma (Chainsaw).\n\n📍 التشغيل: workflow منفصل (logcheck.yml) عند الطلب بملف مرفوع.\n🛡 الحالة: مبني وجاهز في الريبو.',
+}
+# عناصر كل قسم: (العنوان، (النوع، القيمة)) — tool=بطاقة وضع / cmd=أمر / hint=نص ثابت / sec=قسم تاني / info=بطاقة منصة
+SEC_ACT = {
+ 'full': [('🚀 بطاقة الفحص الشامل', ('tool', 'full')),
+          ('📊 حالة آخر فحص', ('cmd', '/status')),
+          ('⏱ بياخد وقت قد ايه؟', ('hint', '⏱ الفحص الشامل بياخد غالباً من 10 لـ 30 دقيقة حسب حجم الموقع وعدد الأوضاع المناسبة ليه، عشان بيشتغل بالتوازي على GitHub Actions. تابع الحالة بـ /status.'))],
+ 'recon': [('🌐 استطلاع', ('tool', 'recon')), ('🔭 استطلاع عميق موسّع', ('tool', 'reconx')),
+           ('📡 سجلات DNS', ('tool', 'dnsrecon')), ('🌾 جمع OSINT سلبي', ('tool', 'harvester')),
+           ('🌍 الخدمات الحية والتقنيات', ('tool', 'httpx')), ('🪤 دومينات شبيهة', ('tool', 'dnstwist'))],
+ 'web': [('🎯 Nuclei', ('tool', 'nuclei')), ('🕷️ ZAP', ('tool', 'zap')), ('🔎 Nikto', ('tool', 'nikto')),
+         ('🕸️ Wapiti', ('tool', 'wapiti')), ('🛡️ WPScan', ('tool', 'wpscan')), ('🧩 كشف CMS', ('tool', 'cmseek')),
+         ('🗂️ ffuf — مسارات', ('tool', 'ffuf')), ('🗂️ اكتشاف محتوى شامل', ('tool', 'content')),
+         ('🔀 أخطاء CORS', ('tool', 'corsy')), ('📜 تحليل JavaScript', ('tool', 'jsdeep')),
+         ('☁️ أصول سحابية', ('tool', 'cloud'))],
+ 'net': [('🔌 Nmap', ('tool', 'nmap')), ('⚡ RustScan', ('tool', 'rustscan')), ('⚡ Masscan', ('tool', 'masscan')),
+         ('🔐 testssl', ('tool', 'testssl')), ('🔐 sslscan', ('tool', 'sslscan')), ('🔐 sslyze', ('tool', 'sslyze')),
+         ('✉️ أمان البريد', ('tool', 'mailsec'))],
+ 'code': [('🧬 بطاقة فحص الكود', ('tool', 'code')),
+          ('💡 الأدوات اللي جوه الوضع', ('hint', '🧬 وضع فحص الكود بيشغّل في تشغيلة واحدة: Semgrep وCodeQL وOpengrep وBandit وGosec وFlawfinder (تحليل ثابت)، وGitleaks وTruffleHog وKingfisher وTitus وBetterleaks وWhispers (أسرار — من غير عرض القيم)، وTrivy وOSV-Scanner وGrype وSyft وgovulncheck وcargo-audit وScorecard (اعتماديات وSBOM)، وCheckov وHadolint وShellCheck وTerrascan وKubescape وConftest وPolaris وkubeaudit وcfn-guard (بنية وIaC)، وParliament وCloudsplaining (IAM)، وZizmor (GitHub Actions)، وRetire.js وpip-audit.'))],
+ 'identity': [('🪪 بطاقة فحص الهوية', ('tool', 'identity')),
+              ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.'))],
+ 'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')), ('📊 حالة آخر فحص', ('cmd', '/status'))],
+ 'platform': [('🟢 Greenbone / OpenVAS', ('info', 'greenbone')), ('📱 MobSF — تحليل تطبيقات', ('info', 'mobsf')),
+              ('🗂 إدارة الثغرات', ('info', 'vulnmgt')), ('🧬 مزامنة استخبارات', ('info', 'intel')),
+              ('📡 مراقبة مجدولة', ('info', 'monitor')), ('📜 فحص اللوجات', ('info', 'logcheck'))],
+ 'reports': [('📄 آخر تقرير كامل', ('cmd', '/report')), ('📜 سجل الفحوصات', ('cmd', '/history')),
+             ('📋 حالة فحوصاتي', ('cmd', '/jobs')), ('📊 حالة الفحص الحالي', ('cmd', '/status')),
+             ('🔄 إعادة آخر فحص', ('cmd', '/rescan'))],
+ 'settings': [('🎯 اعتماد دومين', ('hint', '🎯 الاستخدام: /approve example.com\nهتقر إنك تملك الدومين أو معاك تصريح كتابي بفحصه، وبعد التأكيد الدومين بيبقى معتمد وكل الفحوص هتشتغل عليه.')),
+              ('🛑 إلغاء فحص شغال', ('hint', '🛑 الاستخدام: /cancel رقم\nالرقم بيظهر في /jobs. الإلغاء بيعلّم الشغلانة ملغية وبيطلب من GitHub يوقف التشغيلة.')),
+              ('⌨️ أزرار لوحة المفاتيح', ('cmd', '/buttons')),
+              ('📊 حالة البوت وآخر فحص', ('cmd', '/status'))],
+ 'help': [('❓ نص المساعدة الكامل', ('cmd', '/help')),
+          ('🧰 كل الأوضاع', ('sec', 'all')),
+          ('💡 إزاي الفحص بيشتغل؟', ('hint', '💡 التدفق: اختار قسم ← اختار وضع ← شوف بطاقته (بتعمل إيه وبتحتاج إيه) ← دوس «تشغيل» ← ابعت الهدف ← أكّد التشغيل. الفحص بيتنفذ على GitHub Actions، والنتيجة بتوصل هنا رسايل بصفحات مع أزرار موحدة (إعادة فحص / التقرير الكامل / رجوع للقسم / الرئيسية).'))],
+}
+SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity']]
+# لوحة مفاتيح سفلية بنفس أسلوب البوت التاني: أزرار أقسام بتفضل تحت الشات
+KB_LABELS = {label: sid for sid, label in SECTIONS}
+KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
+KB = {'keyboard': [[{'text': t} for t in r] for r in KBROWS], 'resize_keyboard': True,
+      'is_persistent': False, 'one_time_keyboard': False,
+      'input_field_placeholder': 'اختار قسم أو اكتب الهدف'}
+
+
+def tool_card_text(mode):
+    """بطاقة الوضع بنفس صيغة بطاقات البوت التاني (§4)."""
+    label = TOOL_NAMES.get(mode, mode)
+    c = MODE_CARD.get(mode)
+    if not c:
+        return '🔧 %s' % label
+    desc, what, inp, res, where, key, perm, prompt = c
+    return ('🔧 %s\n%s\n\n📌 بتعمل إيه؟ %s\n📥 البيانات المطلوبة: %s\n📤 النتيجة المتوقعة: %s\n'
+            '📍 التشغيل: %s\n🔑 API Key: %s\n🛡 تصريح: %s\n\n▶️ %s'
+            % (label, desc, what, inp, res, where, key, perm, prompt))
+
 
 # ------------------------------------------------------------- قاعدة البيانات --
 _db_lock = threading.Lock()
@@ -312,26 +450,70 @@ def btn(text, data):
     return {'text': text, 'callback_data': data}
 
 
+def menu_kb():
+    """القائمة الرئيسية بنظام البوت التاني: زر لكل قسم، callback بصيغة s:قسم."""
+    return kb([[btn(t, 's:' + i)] for i, t in SECTIONS])
+
+
 def main_menu_kb():
-    return kb([
-        [btn('🔍 فحص جديد', 'm:tools')],
-        [btn('📋 فحوصاتي', 'm:jobs'), btn('📊 آخر تقرير', 'm:report')],
-        [btn('❓ مساعدة', 'm:help')],
-    ])
+    return menu_kb()
+
+
+def sec_kb(sid):
+    """شبكة أوضاع القسم (زرين في الصف) + صف الرجوع للرئيسية — نفس sec_kb بتاعة البوت التاني."""
+    rows = []
+    items = SEC_ACT[sid]
+    for i in range(0, len(items), 2):
+        rows.append([btn(items[j][0], 's:t:%s:%d' % (sid, j))
+                     for j in range(i, min(i + 2, len(items)))])
+    rows.append([btn('🏠 القائمة الرئيسية', 's:home')])
+    return kb(rows)
+
+
+def card_kb(mode):
+    """أزرار بطاقة الوضع: تشغيل / رجوع / الرئيسية."""
+    sid = MODE_SECTION.get(mode, 'all')
+    return kb([[btn('▶️ تشغيل', 'run:' + mode)],
+               [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
+
+
+def input_kb():
+    """أزرار وقت انتظار الإدخال — نفس TOOL_KB بتاعة البوت التاني."""
+    return kb([[btn('❌ إلغاء', 'cx')], [btn('🏠 القائمة الرئيسية', 's:home')]])
+
+
+def confirm_kb(mode):
+    sid = MODE_SECTION.get(mode, 'all')
+    return kb([[btn('✅ تأكيد التشغيل', 'cfm'), btn('❌ إلغاء', 'cx')],
+               [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
+
+
+def back_home_kb(sid):
+    return kb([[btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
+
+
+def show_section(chat_id, user_id, sid, msg_id=None):
+    """عرض قسم: نص القسم + شبكة أوضاعه. التنقل بين الأقسام بيلغي أي إدخال معلّق."""
+    sessions[user_id] = {'sec': sid}
+    if msg_id:
+        edit(chat_id, msg_id, SEC_TEXT[sid], sec_kb(sid))
+    else:
+        send(chat_id, SEC_TEXT[sid], sec_kb(sid))
 
 
 def tools_kb():
     rows = [[btn(label, 'tool:' + key)] for key, label in TOOLS]
-    rows.append([btn('⬅️ رجوع', 'm:home'), btn('❌ إلغاء', 'cx')])
+    rows.append([btn('🏠 القائمة الرئيسية', 's:home'), btn('❌ إلغاء', 'cx')])
     return kb(rows)
 
 
 def result_kb(tool, domain):
-    return kb([[
-        btn('🔄 إعادة فحص', 'rs:%s:%s' % (tool, domain)),
-        btn('⬅️ الأقسام', 'm:tools'),
-        btn('🏠 رئيسية', 'm:home'),
-    ]])
+    """أزرار النتيجة الموحدة بنظام البوت التاني: إعادة فحص / التقرير / رجوع للقسم / الرئيسية."""
+    sid = MODE_SECTION.get(tool, 'all')
+    return kb([
+        [btn('🔄 إعادة فحص', 'rs:%s:%s' % (tool, domain)), btn('📄 التقرير الكامل', 'm:report')],
+        [btn('⬅️ رجوع للقسم', 's:' + sid), btn('🏠 القائمة الرئيسية', 's:home')],
+    ])
 
 
 # -------------------------------------------------------------------- GitHub --
@@ -579,6 +761,8 @@ def handle_command(chat_id, user_id, text):
         send(chat_id, WELCOME, main_menu_kb())
     elif cmd == '/help':
         send(chat_id, HELP, main_menu_kb())
+    elif cmd == '/buttons':
+        send(chat_id, '⌨️ الأزرار رجعت تحت. اضغط على أي قسم.', KB)
     elif cmd == '/scan':
         if len(args) >= 2 and args[0] in TOOL_NAMES:
             d = clean_domain(args[1])
@@ -766,7 +950,68 @@ def handle_callback(cb):
         sessions.pop(user_id, None)
         answer_cb(cb['id'], 'اتلغى')
         if msg_id:
-            edit(chat_id, msg_id, '🛑 اتلغى. القائمة الرئيسية:', main_menu_kb())
+            edit(chat_id, msg_id, '❌ اتلغى — اختار اللي محتاجه من القائمة.', menu_kb())
+        return
+    if data == 's:home':
+        sessions.pop(user_id, None)
+        answer_cb(cb['id'])
+        if msg_id:
+            edit(chat_id, msg_id, WELCOME, menu_kb())
+        return
+    if data.startswith('s:t:'):
+        parts = data.split(':')
+        answer_cb(cb['id'])
+        if (len(parts) == 4 and parts[2] in SEC_ACT and parts[3].isdigit()
+                and int(parts[3]) < len(SEC_ACT[parts[2]])):
+            sid = parts[2]
+            kind, val = SEC_ACT[sid][int(parts[3])][1]
+            if kind == 'tool':
+                sessions[user_id] = {'sec': sid, 'mode': val}
+                if msg_id:
+                    edit(chat_id, msg_id, tool_card_text(val), card_kb(val))
+            elif kind == 'cmd':
+                handle_command(chat_id, user_id, val)
+            elif kind == 'sec':
+                show_section(chat_id, user_id, val, msg_id)
+            elif kind == 'info':
+                if msg_id:
+                    edit(chat_id, msg_id, PLATFORM_INFO[val], back_home_kb(sid))
+            else:  # hint
+                if msg_id:
+                    edit(chat_id, msg_id, val, sec_kb(sid))
+        return
+    if data.startswith('s:') and data[2:] in SEC_TEXT:
+        answer_cb(cb['id'])
+        show_section(chat_id, user_id, data[2:], msg_id)
+        return
+    if data.startswith('run:'):
+        mode = data[4:]
+        if mode in TOOL_NAMES:
+            sess = sessions.get(user_id, {})
+            sessions[user_id] = {'sec': sess.get('sec', MODE_SECTION.get(mode, 'all')),
+                                  'mode': mode, 'await': 'input'}
+            answer_cb(cb['id'])
+            if msg_id:
+                edit(chat_id, msg_id,
+                     '▶️ %s\n\n%s\nابعت الإدخال دلوقتي، أو دوس إلغاء.'
+                     % (TOOL_NAMES[mode], MODE_CARD[mode][7]), input_kb())
+        else:
+            answer_cb(cb['id'], 'الوضع ده مش معروف.')
+        return
+    if data == 'cfm':
+        sess = sessions.get(user_id, {})
+        if sess.get('await') == 'confirm' and sess.get('mode') and sess.get('target'):
+            mode, target = sess['mode'], sess['target']
+            sessions.pop(user_id, None)
+            answer_cb(cb['id'], 'بيتشغل…')
+            if mode == 'code':
+                start_code_scan(chat_id, user_id, target)
+            elif mode == 'identity':
+                start_identity_scan(chat_id, user_id, target)
+            else:
+                start_scan(chat_id, user_id, mode, target)
+        else:
+            answer_cb(cb['id'], 'مفيش تشغيل مستني تأكيد.')
         return
     if data.startswith('pgn:'):
         answer_cb(cb['id'], 'دي الصفحة الحالية 📄')
@@ -860,7 +1105,8 @@ def show_page(cb, chat_id, msg_id, run_id, page):
         conn.close()
     if j:
         extra = [btn('🔄 إعادة فحص', 'rs:%s:%s' % (j[0], j[1])),
-                 btn('🏠 رئيسية', 'm:home')]
+                 btn('📄 التقرير الكامل', 'm:report'),
+                 btn('🏠 القائمة الرئيسية', 's:home')]
     rows = [row] + ([extra] if extra else [])
     answer_cb(cb['id'])
     if msg_id:
@@ -868,7 +1114,41 @@ def show_page(cb, chat_id, msg_id, run_id, page):
 
 
 def handle_message(chat_id, user_id, text):
+    t = (text or '').strip()
+    # أزرار لوحة المفاتيح اللي تحت: ضغطة على اسم قسم بتفتح القسم وبتلغي أي إدخال معلّق
+    if t in KB_LABELS:
+        sessions.pop(user_id, None)
+        show_section(chat_id, user_id, KB_LABELS[t])
+        return
     sess = sessions.get(user_id)
+    # تدفق القائمة الموجه: الوضع مستني إدخال الهدف
+    if sess and sess.get('await') == 'input' and sess.get('mode'):
+        mode = sess['mode']
+        if mode == 'code':
+            target = clean_repo(t)
+            err = 'صيغة الريبو مش سليمة — اكتبها owner/repo. أو دوس إلغاء.'
+        elif mode == 'identity':
+            target = clean_identity_target(t)
+            err = 'الهدف مش سليم — اسم مستخدم أو رقم دولي بصيغة +20xxxxxxxxxx. أو دوس إلغاء.'
+        else:
+            target = clean_domain(t)
+            err = 'الدومين ده مش سليم — اكتبه بصيغة example.com من غير http ومن غير مسارات. أو دوس إلغاء.'
+        if not target:
+            send(chat_id, err, input_kb())
+            return
+        sess['target'] = target
+        sess['await'] = 'confirm'
+        sessions[user_id] = sess
+        send(chat_id, ('✅ تأكيد التشغيل؟\n🔧 الوضع: %s\n🎯 الهدف: %s\n\n'
+                       'الفحص كشف وتقييم بس، وبيشتغل على GitHub Actions والنتيجة هتوصلك هنا.'
+                       % (TOOL_NAMES.get(mode, mode), target)), confirm_kb(mode))
+        return
+    # تدفق القائمة الموجه: التشغيل مستني التأكيد بالأزرار
+    if sess and sess.get('await') == 'confirm':
+        send(chat_id, 'في تشغيل مستني تأكيدك — دوس «✅ تأكيد التشغيل» أو «❌ إلغاء».',
+             confirm_kb(sess.get('mode', '')))
+        return
+    # التدفق القديم بتاع /scan و tool: (لسه شغال زي ما هو)
     if sess and sess.get('await') == 'domain' and sess.get('tool'):
         d = clean_domain(text)
         if not d:
@@ -878,7 +1158,7 @@ def handle_message(chat_id, user_id, text):
         sessions.pop(user_id, None)
         start_scan(chat_id, user_id, tool, d)
         return
-    send(chat_id, 'استخدم /scan لبدء فحص، أو /help لكل الأوامر.', main_menu_kb())
+    send(chat_id, 'استخدم /scan لبدء فحص، أو اختار قسم من القائمة، أو /help لكل الأوامر.', menu_kb())
 
 
 def process_update(upd):
