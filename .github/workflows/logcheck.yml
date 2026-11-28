@@ -1,0 +1,145 @@
+name: platform-logcheck
+# البديل الصادق عن Wazuh من غير سيرفر: تحليل سجلات/حركة شبكة عند الطلب
+# (Zeek + Suricata على pcaps، وChainsaw بقواعد Sigma على سجلات EVTX/JSON،
+# وإحصاءات أمنية على السجلات النصية). ده تحليل ملفات — مش SIEM حي ولا وكلاء.
+on:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: logcheck
+        required: true
+      domain:
+        description: uploads path on the tool-uploads branch (uploads/<chat>/<file>)
+        required: true
+      chat:
+        description: telegram chat id to send results to
+        required: true
+      ts:
+        description: signed timestamp from the bot
+        required: true
+      sig:
+        description: HMAC signature from the bot
+        required: true
+permissions:
+  contents: write
+jobs:
+  logcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate input and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ "$TOOL" = "logcheck" ] || { say "رفضت التحليل: أداة غير مسموحة هنا"; exit 1; }
+          [[ "$DOMAIN" =~ ^uploads/[0-9]+/[A-Za-z0-9._-]+$ ]] || { say "رفضت التحليل: مسار ملف غير صالح"; exit 1; }
+          [[ "$DOMAIN" == *".."* ]] && { say "رفضت التحليل: مسار ملف غير صالح"; exit 1; }
+          case "$DOMAIN" in *.pcap|*.pcapng|*.evtx|*.json|*.log|*.txt) ;; *) say "رفضت التحليل: امتداد غير مدعوم (pcap/pcapng/evtx/json/log/txt)"; exit 1;; esac
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت التحليل: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت التحليل: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت التحليل: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed logcheck request for ${DOMAIN}"
+      - name: Download the file and analyze it
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { jq -nc --arg t "$1" --arg v "${2:-}" --arg s "$3" --arg r "${4:-}" --argjson d "${5:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" "" SUCCESS "" "$dur"; else mtool "$name" "" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          F="input.bin"
+          st=$(date +%s)
+          if curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "https://raw.githubusercontent.com/${REPO}/tool-uploads/${DOMAIN}" -o "$F"; then
+            mtool download "" SUCCESS "" $(( $(date +%s) - st ))
+          else
+            mtool download "" FAILED "تعذر تنزيل الملف من برانش الرفع" $(( $(date +%s) - st ))
+            say "⚠️ تحليل السجلات وقف: مقدرتش أنزّل الملف المرفوع."
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$F"); if [ "$SIZE" -gt 104857600 ]; then mtool download "" FAILED "الملف أكبر من 100MB"; say "⚠️ تحليل السجلات وقف: الملف أكبر من 100MB."; exit 1; fi
+          EXT="${DOMAIN##*.}"
+          say "📄 بدأ تحليل الملف المرفوع ($EXT) — رصد وتحليل بس، مفيش أي تنفيذ للملف"
+          sudo apt-get update -qq >/dev/null 2>&1 || true
+          case "$EXT" in
+            pcap|pcapng)
+              run_tool zeek 1200 '
+                sudo apt-get install -y zeek >/dev/null 2>&1 || exit 1
+                mkdir -p zeekout && cd zeekout && zeek -r ../input.bin > /dev/null 2>&1 || true
+                cd .. && python3 ../platform/convert.py zeek zeekout sec-zeek
+              '
+              run_tool suricata 1200 '
+                sudo apt-get install -y suricata >/dev/null 2>&1 || exit 1
+                mkdir -p suriout && suricata -r input.bin -l suriout > /dev/null 2>&1 || true
+                python3 ../platform/convert.py suricata suriout/eve.json sec-suricata
+              '
+              cat sec-zeek.findings.txt sec-suricata.findings.txt 2>/dev/null > sec-all.findings.txt
+              ;;
+            evtx|json)
+              run_tool chainsaw 1800 '
+                W="$PWD"
+                cd /tmp && rm -rf csx && mkdir csx && cd csx || exit 1
+                curl -fsSL -o chainsaw.zip "https://github.com/WithSecureLabs/chainsaw/releases/download/v2.14.0/chainsaw_x86_64-unknown-linux-gnu.zip" || exit 1
+                unzip -q chainsaw.zip
+                CS=$(find . -name chainsaw -type f | head -1); chmod +x "$CS"
+                curl -fsSL -o sigma.zip "https://github.com/SigmaHQ/sigma/releases/download/r2025-08-19%2Bgit-20250819-7eccd8b/sigma_core.zip" || exit 1
+                unzip -q sigma.zip -d sigma-rules
+                MAP=$(find . -path "*mappings/sigma-event-logs-all.yml" | head -1)
+                if [ -n "$MAP" ]; then
+                  "$CS" hunt "$W/input.bin" --sigma sigma-rules --mapping "$MAP" > "$W/chainsaw.txt" 2>&1 || true
+                else
+                  "$CS" hunt "$W/input.bin" --sigma sigma-rules > "$W/chainsaw.txt" 2>&1 || true
+                fi
+                test -s "$W/chainsaw.txt"
+              '
+              { echo "🔍 صيد Chainsaw (قواعد Sigma) — سطور النتائج الأولى:"; head -60 chainsaw.txt 2>/dev/null || echo "مفيش نتائج صيد"; } > sec-all.findings.txt
+              ;;
+            *)
+              run_tool textlog 600 'python3 ../platform/convert.py textlog input.bin sec-textlog'
+              cat sec-textlog.findings.txt 2>/dev/null > sec-all.findings.txt
+              ;;
+          esac
+          touch sec-all.findings.txt sec-all.counts.json
+      - name: Build summary and report
+        if: always()
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch sec-all.findings.txt
+          python3 ../platform/send_summary.py --title "📄 تحليل سجلات/حركة — $DOMAIN (بديل تحليلي عن SIEM — رصد بس)" --findings sec-all.findings.txt --counts sec-all.counts.json || true
+          { echo "logcheck — $DOMAIN"; echo; cat sec-all.findings.txt; echo; head -100 chainsaw.txt 2>/dev/null; echo; echo "== manifest =="; cat tools-manifest.jsonl 2>/dev/null; } > report.txt
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+      - name: Send result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --arg rs "rs:${TOOL}:${DOMAIN}" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⚠️ تحليل السجلات خلص من غير ملخص — راجع سجل الشغلانة."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=logcheck-report.txt"
+      - name: Delete the uploaded file from the tool-uploads branch
+        if: always()
+        run: |
+          SHA=$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/contents/${DOMAIN}?ref=tool-uploads" | jq -r '.sha // empty')
+          if [ -n "$SHA" ]; then
+            curl -s -X DELETE -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/contents/${DOMAIN}" \
+              --data "{\"message\":\"cleanup upload after logcheck run\",\"sha\":\"${SHA}\",\"branch\":\"tool-uploads\"}" -o /dev/null && echo "upload cleaned" || echo "cleanup failed — bot purges stale uploads anyway"
+          fi
