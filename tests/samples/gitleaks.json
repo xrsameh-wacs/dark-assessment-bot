@@ -1,0 +1,1 @@
+[{"RuleID": "aws-access-token", "File": "config/settings.py", "StartLine": 12}, {"RuleID": "generic-api-key", "File": "src/util.js", "StartLine": 3}, {"RuleID": "generic-api-key", "File": "src/other.js", "StartLine": 9}]

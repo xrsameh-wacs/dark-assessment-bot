@@ -1,0 +1,23 @@
+== subfinder ==
+www.example.com
+api.example.com
+== assetfinder ==
+dev.example.com
+== findomain ==
+blog.example.com
+== dnsx ==
+www.example.com [A] [93.184.216.34]
+api.example.com [A] [93.184.216.34]
+== naabu ==
+example.com:443
+example.com:80
+== katana ==
+https://example.com/item?id=3
+https://example.com/search?q=x
+== gau ==
+https://example.com/old-page
+== waybackurls ==
+https://example.com/legacy
+https://example.com/item?id=3
+== whatweb ==
+https://example.com [200 OK] Apache[2.4.52] WordPress[6.4.2] PHP[8.1.2] Country[UNITED STATES][US]

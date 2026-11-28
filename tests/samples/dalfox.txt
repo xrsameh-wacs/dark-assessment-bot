@@ -1,0 +1,4 @@
+[*] Start Dalfox scanning...
+[POC][G][GET] https://example.com/search?q=<script>alert(1)</script>
+[V][GET] https://example.com/search?q="><svg onload=alert(1)>
+[P][GET] https://example.com/page?x=1

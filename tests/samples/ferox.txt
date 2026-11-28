@@ -1,0 +1,3 @@
+200      GET       42l      180w    3241c https://example.com/admin
+403      GET        9l       20w     150c https://example.com/.env
+301      GET        0l        0w       0c https://example.com/old

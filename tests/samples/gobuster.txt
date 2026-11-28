@@ -1,0 +1,2 @@
+/admin               (Status: 200) [Size: 3241]
+/backup.zip          (Status: 403) [Size: 150]
