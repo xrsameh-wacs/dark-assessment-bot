@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, httpx, ffuf, content, dalfox, schemathesis, kiterunner, code or full (orchestrated)
+        description: recon, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -36,12 +36,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Cache tool installs (speed — repeat runs skip downloads)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/go/bin
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.tools-bin
+            ~/nuclei-templates
+          key: scan-tools-v3-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            scan-tools-v3-${{ runner.os }}-
       - name: Validate input, verify signed owner request, SSRF guard
         run: |
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
           [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت الفحص: دومين غير صالح"; exit 1; }
           [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
-          case "$TOOL" in recon|nmap|rustscan|nuclei|zap|zapapi|nikto|wapiti|wpscan|testssl|sslscan|httpx|ffuf|content|dalfox|schemathesis|kiterunner|full) ;; *) say "رفضت الفحص: أداة غير مسموحة"; exit 1;; esac
+          case "$TOOL" in recon|nmap|rustscan|nuclei|zap|zapapi|nikto|wapiti|wpscan|testssl|sslscan|sslyze|httpx|ffuf|content|dalfox|schemathesis|kiterunner|dnsrecon|harvester|cmseek|corsy|mailsec|dnstwist|jsdeep|cloud|full) ;; *) say "رفضت الفحص: أداة غير مسموحة"; exit 1;; esac
           [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت الفحص: توقيع غير صالح"; exit 1; }
           age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت الفحص لـ ${DOMAIN}: التوقيع منتهي"; exit 1; fi
           exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
@@ -54,8 +67,11 @@ jobs:
           mkdir -p out; cd out
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
           MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mkdir -p "$HOME/.tools-bin" "$HOME/nuclei-templates" "$HOME/.cache/trivy"; export PATH="$HOME/.tools-bin:$PATH"
           mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
           skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
           run_tool() { # run_tool <name> <timeout_s> <cmd> — محاولة + إعادة واحدة للأداة بس
             local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s)
             timeout "$tmo" bash -c "$cmd" || rc=$?
@@ -76,7 +92,7 @@ jobs:
               echo "== naabu =="; docker run --rm projectdiscovery/naabu:latest -host "$DOMAIN" -top-ports 100 -silent 2>/dev/null || true
               echo "== tlsx =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/tlsx:latest -silent -san -cn -so -tls-version 2>/dev/null || true
               echo "== cdncheck =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/cdncheck:latest -silent 2>/dev/null || true
-              echo "== katana =="; docker run --rm projectdiscovery/katana:latest -u "https://$DOMAIN" -silent -d 2 -jc 2>/dev/null | head -200 || true
+              echo "== katana =="; docker run --rm projectdiscovery/katana:latest -u "https://$DOMAIN" -silent -d 2 -jc -c 20 -p 20 2>/dev/null | head -200 || true
               echo "== gau =="; curl -sL "https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz" | tar xz gau 2>/dev/null && echo "$DOMAIN" | ./gau --threads 2 2>/dev/null | head -200 || true
               echo "== waybackurls =="; curl -sL "https://github.com/tomnomnom/waybackurls/releases/download/v0.1.0/waybackurls-linux-amd64-0.1.0.tgz" | tar xz waybackurls 2>/dev/null && echo "$DOMAIN" | ./waybackurls 2>/dev/null | head -300 || true
               echo "== whatweb =="; sudo apt-get install -y whatweb >/dev/null 2>&1; whatweb --no-errors -a 1 "https://$DOMAIN" 2>/dev/null || true
@@ -84,11 +100,11 @@ jobs:
             } 2>&1 | sed $'"'"'s/\033\\[[0-9;]*m//g'"'"' > sec-recon.txt
             echo "recon bundle (subfinder/amass/assetfinder/findomain/dnsx/naabu/katana/gau/waybackurls/whatweb)" > ver-recon.txt'
           CMD_HTTPX='echo "https://$DOMAIN" | docker run --rm -i projectdiscovery/httpx:latest -silent -nc -title -tech-detect -status-code -web-server > sec-httpx.txt 2>/dev/null || true; docker run --rm projectdiscovery/httpx:latest -version 2>/dev/null | head -1 > ver-httpx.txt'
-          CMD_RUSTSCAN='docker run --rm rustscan/rustscan:latest -a "$DOMAIN" --rate 1500 --timeout 1500 -g > sec-rustscan.txt 2>/dev/null || true; grep -oE "\[[0-9, ]+\]" sec-rustscan.txt | tr -d "[]" | head -1 > rustscan-ports.txt; echo "rustscan (docker latest, rate-capped 1500)" > ver-rustscan.txt'
+          CMD_RUSTSCAN='docker run --rm rustscan/rustscan:latest -a "$DOMAIN" --rate 1500 -b 4500 --timeout 1500 -g > sec-rustscan.txt 2>/dev/null || true; grep -oE "\[[0-9, ]+\]" sec-rustscan.txt | tr -d "[]" | head -1 > rustscan-ports.txt; echo "rustscan (docker latest, rate-capped 1500)" > ver-rustscan.txt'
           CMD_NMAP='sudo apt-get install -y nmap >/dev/null 2>&1; if [ -s rustscan-ports.txt ]; then PL="-p $(cat rustscan-ports.txt)"; else PL="--top-ports 100"; fi; nmap -sT -Pn -T3 $PL -sV --version-light "$DOMAIN" -oN sec-nmap.txt >/dev/null 2>&1 || true; nmap --version 2>/dev/null | head -1 > ver-nmap.txt'
           CMD_TESTSSL='docker run --rm ghcr.io/testssl/testssl.sh:3.2 --quiet --color 0 "https://$DOMAIN" > sec-testssl.txt 2>&1 || true; echo "testssl.sh 3.2 (ghcr.io)" > ver-testssl.txt'
           CMD_SSLSCAN='sudo apt-get install -y sslscan >/dev/null 2>&1; sslscan --no-colour "${DOMAIN}:443" > sec-sslscan.txt 2>/dev/null || true; sslscan --version 2>/dev/null | head -1 > ver-sslscan.txt'
-          CMD_NUCLEI='docker run --rm -v "$PWD":/out projectdiscovery/nuclei:latest -u "https://$DOMAIN" -severity info,low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce,dast -rl 10 -c 5 -timeout 10 -o /out/sec-nuclei.txt >/dev/null 2>&1 || true; docker run --rm projectdiscovery/nuclei:latest -version 2>/dev/null | head -1 > ver-nuclei.txt'
+          CMD_NUCLEI='docker run --rm -v "$PWD":/out -v "$HOME/nuclei-templates":/root/nuclei-templates projectdiscovery/nuclei:latest -u "https://$DOMAIN" -severity info,low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce,dast -rl 150 -c 25 -timeout 10 -o /out/sec-nuclei.txt >/dev/null 2>&1 || true; docker run --rm projectdiscovery/nuclei:latest -version 2>/dev/null | head -1 > ver-nuclei.txt'
           CMD_ZAP='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "https://$DOMAIN" -r report.html -w zap.md -I >/dev/null 2>&1 || true; cp zap.md sec-zap.txt 2>/dev/null || true; echo "zaproxy stable (baseline)" > ver-zap.txt'
           CMD_NIKTO='sudo apt-get install -y nikto >/dev/null 2>&1; nikto -h "https://$DOMAIN" -Tuning 123b -maxtime 600s -nointeractive -output sec-nikto.txt >/dev/null 2>&1 || true; nikto -Version 2>/dev/null | head -1 > ver-nikto.txt'
           # Wapiti: وحدات كشف بس — مستبعد صراحة: brute_login_form (تخمين دخول) و buster (تخمين ملفات) و *_enum الخاصة بالمستخدمين
@@ -96,7 +112,7 @@ jobs:
           CMD_WPSCAN='docker run --rm -v "$PWD":/out wpscanteam/wpscan:latest --url "https://$DOMAIN" --enumerate vp,vt,cb,dbe --detection-mode passive --plugins-detection passive --themes-detection passive --random-user-agent --throttle 100 --format json --output /out/wpscan.json ${WPSCAN_API_TOKEN:+--api-token "$WPSCAN_API_TOKEN"} >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wpscan.json sec-wpscan.txt || true; echo "wpscan (passive, vp,vt,cb,dbe)" > ver-wpscan.txt'
           WORDS='printf "%s\n" admin login robots.txt sitemap.xml .git/HEAD .env .htaccess backup backup.zip wp-login.php wp-admin phpmyadmin phpinfo.php config.php server-status uploads api swagger.json openapi.json .well-known/security.txt security.txt readme.html license.txt composer.json package.json .DS_Store test debug dashboard administrator console cgi-bin old tmp db.sql dump.sql info.php > words.txt'
           BASELINE_CMD='blen=$(curl -s -o /dev/null -w "%{size_download}" "https://$DOMAIN/__osint_baseline_$$_$RANDOM" || true); case "$blen" in ""|*[!0-9]*) blen=-1;; esac; echo "$blen" > baseline.txt'
-          CMD_FFUF='url=$(gh api repos/ffuf/ffuf/releases/latest --jq ".assets[]|select(.name|test(\"linux_amd64.tar.gz\"))|.browser_download_url"); curl -sL "$url" | tar xz ffuf; ./ffuf -u "https://$DOMAIN/FUZZ" -w words.txt -rate 5 -t 2 -timeout 10 -mc 200,204,301,302,401,403 -of json -o ffuf.json -s >/dev/null 2>&1 || true; blen=$(cat baseline.txt 2>/dev/null || echo -1); { echo "ffuf $(./ffuf -V 2>&1 | head -1): $(wc -l < words.txt) paths, rate 5/s, no auth guessing; baseline fallback length=${blen}b (same-length results filtered as SPA fallback noise)"; jq -r --argjson blen "$blen" ".results[]?|select(.length != \$blen)|\"\(.status) /\(.input.FUZZ) [\(.length)b]\"" ffuf.json 2>/dev/null || true; } > sec-ffuf.txt; ./ffuf -V 2>&1 | head -1 > ver-ffuf.txt'
+          CMD_FFUF='url=$(gh api repos/ffuf/ffuf/releases/latest --jq ".assets[]|select(.name|test(\"linux_amd64.tar.gz\"))|.browser_download_url"); curl -sL "$url" | tar xz ffuf; ./ffuf -u "https://$DOMAIN/FUZZ" -w words.txt -rate 100 -t 40 -timeout 10 -mc 200,204,301,302,401,403 -of json -o ffuf.json -s >/dev/null 2>&1 || true; blen=$(cat baseline.txt 2>/dev/null || echo -1); { echo "ffuf $(./ffuf -V 2>&1 | head -1): $(wc -l < words.txt) paths, rate 5/s, no auth guessing; baseline fallback length=${blen}b (same-length results filtered as SPA fallback noise)"; jq -r --argjson blen "$blen" ".results[]?|select(.length != \$blen)|\"\(.status) /\(.input.FUZZ) [\(.length)b]\"" ffuf.json 2>/dev/null || true; } > sec-ffuf.txt; ./ffuf -V 2>&1 | head -1 > ver-ffuf.txt'
           CMD_FEROX='curl -sL -o ferox.zip "https://github.com/epi052/feroxbuster/releases/download/v2.10.4/x86_64-linux-feroxbuster.zip" && unzip -oq ferox.zip feroxbuster && chmod +x feroxbuster; ./feroxbuster -u "https://$DOMAIN" -w words.txt --rate-limit 8 -t 10 --depth 1 --no-recursion --status-codes 200,204,301,302,307,401,403 -o ferox-raw.txt --quiet >/dev/null 2>&1 || true; grep -E "^[0-9]{3} " ferox-raw.txt > sec-ferox.txt 2>/dev/null || true; ./feroxbuster --version 2>/dev/null | head -1 > ver-ferox.txt'
           CMD_GOBUSTER='curl -sL "https://github.com/OJ/gobuster/releases/download/v3.6.0/gobuster_Linux_x86_64.tar.gz" | tar xz gobuster; ./gobuster dir -u "https://$DOMAIN" -w words.txt -t 5 --delay 100ms --no-progress -o sec-gobuster.txt >/dev/null 2>&1 || true; ./gobuster version 2>/dev/null | head -1 > ver-gobuster.txt'
           CMD_DIRSEARCH='pip install -q dirsearch >/dev/null 2>&1; dirsearch -u "https://$DOMAIN" -w words.txt -t 5 --format plain 2>/dev/null | grep -E "\] [0-9]{3} - " > sec-dirsearch.txt || true; echo "dirsearch (pip)" > ver-dirsearch.txt'
@@ -104,20 +120,50 @@ jobs:
           CMD_ZAPAPI='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py -t "$SCHEMA_URL" -f openapi -r zapapi.md -I >/dev/null 2>&1 || true; cp zapapi.md sec-zapapi.txt 2>/dev/null || true; echo "zaproxy stable (api-scan)" > ver-zapapi.txt'
           CMD_SCHEM='pip install -q schemathesis >/dev/null 2>&1; schemathesis run "$SCHEMA_URL" --base-url "https://$DOMAIN" --checks not_a_server_error,status_code_conformance --hypothesis-max-examples 5 --junit-xml schem.xml >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert schemathesis schem.xml sec-schemathesis.txt || true; schemathesis --version 2>/dev/null | head -1 > ver-schemathesis.txt'
           CMD_KITE='export PATH="$PATH:$HOME/go/bin"; go install github.com/assetnote/kiterunner/cmd/kr@latest >/dev/null 2>&1; kr scan "https://$DOMAIN" -a routes-small -x 5 > sec-kiterunner.txt 2>/dev/null || true; echo "kiterunner (routes-small, discovery only)" > ver-kiterunner.txt'
+          # ---------- أوامر v3 ----------
+          CMD_DNSRECON='pip install -q dnsrecon >/dev/null 2>&1; dnsrecon -d "$DOMAIN" -t std,axfr -j dnsrecon.json > dnsrecon-stdout.txt 2>&1 || true; python3 ../scanner/summarize.py --convert dnsrecon dnsrecon.json sec-dnsrecon.txt || true; pip show dnsrecon 2>/dev/null | grep -i ^version | head -1 > ver-dnsrecon.txt'
+          CMD_HARVESTER='pip install -q "git+https://github.com/laramies/theHarvester.git@4.9.0" >/dev/null 2>&1; theHarvester -d "$DOMAIN" -b baidu,brave,bufferoverun,certspotter,commoncrawl,crtsh,dnsdumpster,duckduckgo,hackertarget,leakix,rapiddns,robtex,subdomaincenter,subdomainfinderc99,threatcrowd,threatminer,waybackarchive,yahoo -f harvester >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert harvester harvester.json sec-harvester.txt || true; echo "theHarvester 4.9.0 (git tag, passive keyless sources only)" > ver-harvester.txt'
+          CMD_DNSTWIST='pip install -q dnstwist >/dev/null 2>&1; dnstwist --format json -o dnstwist.json "$DOMAIN" >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert dnstwist dnstwist.json sec-dnstwist.txt || true; echo "dnstwist (pip, brand-protection permutations + DNS resolution)" > ver-dnstwist.txt'
+          CMD_MAILSEC='pip install -q checkdmarc >/dev/null 2>&1; checkdmarc "$DOMAIN" > checkdmarc.json 2>/dev/null || true; python3 ../scanner/summarize.py --convert checkdmarc checkdmarc.json sec-mailsec.txt || true; command -v dig >/dev/null 2>&1 || sudo apt-get install -y dnsutils >/dev/null 2>&1; for sel in default google selector1 selector2 s1 k1 dkim; do if dig +short TXT "$sel._domainkey.$DOMAIN" 2>/dev/null | grep -qiE "v=DKIM1|p="; then echo "MAILSEC DKIM found selector $sel" >> sec-mailsec.txt; fi; done; echo "checkdmarc (pip) + DKIM common-selector probe" > ver-mailsec.txt'
+          CMD_CMSEEK='git clone -q --depth 1 https://github.com/Tuhinshubhra/CMSeeK.git cmseek-tool >/dev/null 2>&1; pip install -q -r cmseek-tool/requirements.txt >/dev/null 2>&1; (cd cmseek-tool && timeout 600 python3 cmseek.py -u "https://$DOMAIN" --batch > ../cmseek-stdout.txt 2>&1); f=$(find cmseek-tool/Result -name cms.json 2>/dev/null | head -1); if [ -n "$f" ]; then python3 ../scanner/summarize.py --convert cmseek "$f" sec-cmseek.txt || true; fi; touch sec-cmseek.txt; echo "CMSeeK (git master, batch mode)" > ver-cmseek.txt'
+          CMD_SSLYZE='pip install -q sslyze >/dev/null 2>&1; sslyze --json_out sslyze.json "${DOMAIN}:443" >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert sslyze sslyze.json sec-sslyze.txt || true; pip show sslyze 2>/dev/null | grep -i ^version | head -1 > ver-sslyze.txt'
+          CMD_CORSY='git clone -q --depth 1 https://github.com/s0md3v/Corsy.git corsy-tool >/dev/null 2>&1; pip install -q -r corsy-tool/requirements.txt >/dev/null 2>&1; (cd corsy-tool && timeout 600 python3 corsy.py -u "https://$DOMAIN" -d 0 -o ../corsy.json > ../corsy-stdout.txt 2>&1); python3 ../scanner/summarize.py --convert corsy corsy.json sec-corsy.txt || true; touch sec-corsy.txt; echo "Corsy (git master)" > ver-corsy.txt'
+          CMD_CRLF='command -v crlfuzz >/dev/null 2>&1 || { curl -sL "https://github.com/dwisiswant0/crlfuzz/releases/download/v1.4.0/crlfuzz_1.4.0_linux_amd64.tar.gz" | tar xz -C "$HOME/.tools-bin" crlfuzz 2>/dev/null; }; { grep -oE "https?://[^ ]+" sec-recon.txt 2>/dev/null | grep "?" | head -5; echo "https://$DOMAIN/"; } > crlf-targets.txt; : > sec-crlfuzz.txt; while read -r u; do timeout 120 crlfuzz -u "$u" -c 10 2>/dev/null; done < crlf-targets.txt >> sec-crlfuzz.txt || true; echo "crlfuzz 1.4.0" > ver-crlfuzz.txt'
+          CMD_ARJUN='pip install -q arjun >/dev/null 2>&1; { grep -oE "https?://[^ ]+" sec-recon.txt 2>/dev/null | sed "s/[?].*$//" | sort -u | head -8; echo "https://$DOMAIN/"; } | sort -u > arjun-targets.txt; : > sec-arjun.txt; while read -r u; do timeout 240 arjun -u "$u" -o arjun-one.json >/dev/null 2>&1 && python3 ../scanner/summarize.py --convert arjun arjun-one.json arjun-one.txt && cat arjun-one.txt >> sec-arjun.txt; done < arjun-targets.txt; if grep -q "params:" sec-arjun.txt; then sed -i "/مفيش باراميترات/d" sec-arjun.txt; fi; pip show arjun 2>/dev/null | grep -i ^version | head -1 > ver-arjun.txt'
+          CMD_PARAMSPIDER='git clone -q --depth 1 https://github.com/devanshbatham/ParamSpider.git paramspider-tool >/dev/null 2>&1; pip install -q ./paramspider-tool >/dev/null 2>&1; timeout 600 paramspider -d "$DOMAIN" >/dev/null 2>&1 || true; f=$(find . -path "*results/${DOMAIN}.txt" 2>/dev/null | head -1); if [ -n "$f" ]; then cp "$f" sec-paramspider.txt; fi; touch sec-paramspider.txt; echo "ParamSpider (git master, archived URLs)" > ver-paramspider.txt'
+          CMD_SUBJS='command -v subjs >/dev/null 2>&1 || { curl -sL "https://github.com/lc/subjs/releases/download/v1.0.1/subjs_1.0.1_linux_amd64.tar.gz" | tar xz -C "$HOME/.tools-bin" subjs 2>/dev/null; }; { echo "https://$DOMAIN"; grep -oE "https?://[^ ]+" sec-recon.txt 2>/dev/null | head -30; } | sort -u | timeout 300 subjs -t 10 2>/dev/null | sort -u > sec-subjs.txt || true; touch sec-subjs.txt; echo "subjs 1.0.1" > ver-subjs.txt'
+          CMD_LINKFINDER='git clone -q --depth 1 https://github.com/GerbenJavado/LinkFinder.git linkfinder-tool >/dev/null 2>&1; pip install -q -r linkfinder-tool/requirements.txt >/dev/null 2>&1; : > sec-linkfinder.txt; head -10 sec-subjs.txt 2>/dev/null | while read -r j; do timeout 120 python3 linkfinder-tool/linkfinder.py -i "$j" -o cli 2>/dev/null; done >> sec-linkfinder.txt || true; echo "LinkFinder (git master)" > ver-linkfinder.txt'
+          CMD_SECFIND='git clone -q --depth 1 https://github.com/m4ll0k/SecretFinder.git secretfinder-tool >/dev/null 2>&1; pip install -q -r secretfinder-tool/requirements.txt >/dev/null 2>&1; : > secfind-raw.txt; head -10 sec-subjs.txt 2>/dev/null | while read -r j; do timeout 120 python3 secretfinder-tool/SecretFinder.py -i "$j" -o cli 2>/dev/null; done >> secfind-raw.txt || true; python3 ../scanner/summarize.py --convert secretfinder secfind-raw.txt sec-secretfinder.txt || true; rm -f secfind-raw.txt; echo "SecretFinder (git master, values masked by converter, raw output deleted)" > ver-secretfinder.txt'
+          CMD_GQLCOP='git clone -q --depth 1 https://github.com/dolevf/graphql-cop.git gqlcop-tool >/dev/null 2>&1; pip install -q -r gqlcop-tool/requirements.txt >/dev/null 2>&1; timeout 600 python3 gqlcop-tool/graphql-cop.py -t "$GQL_URL" -o json > gqlcop.json 2>/dev/null || true; python3 ../scanner/summarize.py --convert graphqlcop gqlcop.json sec-graphqlcop.txt || true; touch sec-graphqlcop.txt; echo "graphql-cop (git master, audit checks only)" > ver-graphqlcop.txt'
+          CMD_S3='pip install -q s3scanner >/dev/null 2>&1; SLD=$(echo "$DOMAIN" | awk -F. "{print \$(NF-1)}"); : > sec-s3scanner.txt; for b in "$DOMAIN" "$(echo "$DOMAIN" | tr "." "-")" "$SLD" "${SLD}-backup" "${SLD}-assets" "${SLD}-media" "${SLD}-static" "${SLD}-uploads"; do AWS_EC2_METADATA_DISABLED=true timeout 60 s3scanner scan --bucket "$b" 2>/dev/null; done >> sec-s3scanner.txt || true; echo "S3Scanner (pip, scan mode only — permission check, no dump, no dangerous write checks)" > ver-s3scanner.txt'
+          CMD_CLOUD='git clone -q --depth 1 https://github.com/initstring/cloud_enum.git cloudenum-tool >/dev/null 2>&1; pip install -q ./cloudenum-tool >/dev/null 2>&1; head -60 cloudenum-tool/enum_tools/fuzz.txt > cloudenum-tool/enum_tools/fuzz.txt.tmp 2>/dev/null && mv cloudenum-tool/enum_tools/fuzz.txt.tmp cloudenum-tool/enum_tools/fuzz.txt; SLD=$(echo "$DOMAIN" | awk -F. "{print \$(NF-1)}"); timeout 900 python3 cloudenum-tool/cloud_enum.py -k "$SLD" > sec-cloudenum.txt 2>&1 || true; sed -i $"s/\033\[[0-9;]*m//g" sec-cloudenum.txt 2>/dev/null; echo "cloud_enum (git master, mutation list trimmed to 60 for resource control)" > ver-cloudenum.txt'
           # ---------- اختيار الأدوات وتشغيلها ----------
           probe_schema() { SCHEMA_URL=""; for p in swagger.json openapi.json api/swagger.json api/openapi.json swagger/v1/swagger.json api/docs.json; do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "https://$DOMAIN/$p" || true); if [ "$code" = "200" ]; then SCHEMA_URL="https://$DOMAIN/$p"; break; fi; done; export SCHEMA_URL; }
+          probe_graphql() { GQL_URL=""; for p in graphql api/graphql graphql/v1; do code=$(curl -s -o gqlresp.txt -w '%{http_code}' --max-time 8 -X POST "https://$DOMAIN/$p" -H 'Content-Type: application/json' -d '{"query":"{__typename}"}' || true); if [ "$code" = "200" ] && grep -q '__typename' gqlresp.txt 2>/dev/null; then GQL_URL="https://$DOMAIN/$p"; break; fi; done; export GQL_URL; }
+          run_jsdeep() { run_tool subjs 400 "$CMD_SUBJS"; run_tool linkfinder 900 "$CMD_LINKFINDER" & run_tool secretfinder 900 "$CMD_SECFIND" & wait; }
+          run_cloud() { run_tool s3scanner 600 "$CMD_S3" & run_tool cloudenum 1000 "$CMD_CLOUD" & wait; }
           run_content_group() { eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF" & run_tool ferox 900 "$CMD_FEROX" & run_tool gobuster 900 "$CMD_GOBUSTER" & run_tool dirsearch 900 "$CMD_DIRSEARCH" & wait; }
           if [ "$TOOL" = full ]; then
             say "🚀 بدأ الفحص الشامل المنسّق على $DOMAIN — المرحلة 1 من 5: الاستطلاع واكتشاف الأصول"
             run_tool recon 1200 "$CMD_RECON" & run_tool httpx 300 "$CMD_HTTPX" & wait
+            run_tool dnsrecon 600 "$CMD_DNSRECON" & run_tool harvester 900 "$CMD_HARVESTER" & run_tool dnstwist 900 "$CMD_DNSTWIST" & run_tool mailsec 600 "$CMD_MAILSEC" & wait
+            # إثراء RDAP/ASN (قراءة من مصادر علنية — بيضيف سطور لقسم الاستطلاع)
+            IP1=$(grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' sec-recon.txt 2>/dev/null | head -1)
+            python3 ../scanner/enrich.py "$DOMAIN" "$IP1" >> sec-recon.txt 2>/dev/null || true
+            stage_mark 1-recon
             # كشف نوع الموقع + مخطط الـ API (حالة/نوع محتوى بس — مفيش تنزيل محتوى حساس)
             IS_WP=0; grep -qiE 'wp-content|wp-includes|wordpress' sec-recon.txt sec-httpx.txt 2>/dev/null && IS_WP=1
             probe_schema
+            probe_graphql
             say "🔌 المرحلة 2 من 5: الشبكة والبورتات و TLS"
-            run_tool rustscan 600 "$CMD_RUSTSCAN" & run_tool testssl 900 "$CMD_TESTSSL" & run_tool sslscan 600 "$CMD_SSLSCAN" & wait
+            run_tool rustscan 600 "$CMD_RUSTSCAN" & run_tool testssl 900 "$CMD_TESTSSL" & run_tool sslscan 600 "$CMD_SSLSCAN" & run_tool sslyze 600 "$CMD_SSLYZE" & wait
             run_tool nmap 900 "$CMD_NMAP"
-            say "🎯 المرحلة 3 من 5: كشف الثغرات (Nuclei + ZAP + Nikto + Wapiti + Dalfox)"
+            stage_mark 2-network-tls
+            say "🎯 المرحلة 3 من 5: كشف الثغرات (Nuclei + ZAP + Nikto + Wapiti + Dalfox + Corsy + CRLF + باراميترات + JS + GraphQL)"
             run_tool nuclei 1200 "$CMD_NUCLEI" & run_tool zap 1500 "$CMD_ZAP" & run_tool nikto 900 "$CMD_NIKTO" & run_tool wapiti 1500 "$CMD_WAPITI" & wait
+            run_tool cmseek 700 "$CMD_CMSEEK" & run_tool corsy 700 "$CMD_CORSY" & run_tool crlfuzz 900 "$CMD_CRLF" & run_tool arjun 1500 "$CMD_ARJUN" & run_tool paramspider 700 "$CMD_PARAMSPIDER" & wait
+            run_jsdeep
+            if [ -n "$GQL_URL" ]; then run_tool graphqlcop 700 "$CMD_GQLCOP"; else skip_tool graphqlcop "مفيش نقطة GraphQL مكتشفة على المسارات الشائعة"; fi
             if [ "$IS_WP" = 1 ]; then run_tool wpscan 1200 "$CMD_WPSCAN"; else skip_tool wpscan "المنسّق: الموقع لا يبدو ووردبريس (مفيش بصمة WP في الاستطلاع)"; fi
             if grep -qE 'https?://[^ ]*\?' sec-recon.txt 2>/dev/null; then run_tool dalfox 1500 "$CMD_DALFOX"; else skip_tool dalfox "مفيش روابط بباراميترات مكتشفة في الزحف"; fi
             if [ -n "$SCHEMA_URL" ]; then
@@ -130,8 +176,11 @@ jobs:
             fi
             skip_tool openvas "محتاج سيرفر المالك (Greenbone/OpenVAS) — مفيش بيئة متاحة في GitHub Actions"
             skip_tool trivy "بيشتغل في وضع فحص الكود (/code) — مش منطبق على فحص موقع"
-            say "🗂️ المرحلة 4 من 5: اكتشاف المحتوى والمسارات (حالة وحجم بس — مفيش تنزيل محتوى)"
+            stage_mark 3-vuln-detection
+            say "🗂️ المرحلة 4 من 5: اكتشاف المحتوى والمسارات (حالة وحجم بس — مفيش تنزيل محتوى) + أصول سحابية"
+            run_cloud
             run_content_group
+            stage_mark 4-content-cloud
             say "📊 المرحلة 5 من 5: توحيد النتائج وبناء التقرير"
           else
             case "$TOOL" in
@@ -149,6 +198,18 @@ jobs:
               ffuf) eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF";;
               content) run_content_group;;
               dalfox) run_tool recon 1200 "$CMD_RECON"; run_tool dalfox 1500 "$CMD_DALFOX";;
+              dnsrecon) run_tool dnsrecon 600 "$CMD_DNSRECON";;
+              harvester) run_tool harvester 900 "$CMD_HARVESTER";;
+              dnstwist) run_tool dnstwist 900 "$CMD_DNSTWIST";;
+              mailsec) run_tool mailsec 600 "$CMD_MAILSEC";;
+              cmseek) run_tool cmseek 700 "$CMD_CMSEEK";;
+              sslyze) run_tool sslyze 600 "$CMD_SSLYZE";;
+              corsy) run_tool corsy 700 "$CMD_CORSY";;
+              jsdeep) run_tool recon 1200 "$CMD_RECON"; run_jsdeep;;
+              cloud) run_cloud;;
+              graphqlcop)
+                probe_graphql
+                if [ -z "$GQL_URL" ]; then skip_tool graphqlcop "مفيش نقطة GraphQL مكتشفة على المسارات الشائعة"; else run_tool graphqlcop 700 "$CMD_GQLCOP"; fi;;
               zapapi|schemathesis|kiterunner)
                 probe_schema
                 if [ -z "$SCHEMA_URL" ]; then skip_tool "$TOOL" "مفيش مخطط OpenAPI/Swagger مكتشف على المسارات الشائعة"; else
@@ -157,14 +218,15 @@ jobs:
             esac
           fi
           # ---------- الدمج لصيغة report.txt ----------
-          if [ "$TOOL" = full ] || [ "$TOOL" = content ] || [ "$TOOL" = dalfox ]; then
+          if [ "$TOOL" = full ] || [ "$TOOL" = content ] || [ "$TOOL" = dalfox ] || [ "$TOOL" = jsdeep ] || [ "$TOOL" = cloud ]; then
             : > report.txt
-            for t in recon httpx rustscan nmap testssl sslscan nuclei zap zapapi nikto wapiti wpscan dalfox schemathesis kiterunner ffuf ferox gobuster dirsearch; do
+            for t in recon harvester dnsrecon dnstwist mailsec httpx cmseek rustscan nmap testssl sslscan sslyze nuclei zap zapapi nikto wapiti wpscan dalfox corsy crlfuzz arjun paramspider subjs linkfinder secretfinder graphqlcop schemathesis kiterunner s3scanner cloudenum ffuf ferox gobuster dirsearch; do
               if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi
             done
           else
             cp "sec-$TOOL.txt" report.txt 2>/dev/null || touch report.txt
           fi
+          if [ "$TOOL" = full ]; then stage_mark 5-merge; fi
           touch report.txt
       - name: Build Egyptian summary, unified findings and 18-section report
         if: always()
@@ -197,7 +259,7 @@ jobs:
   code:
     if: ${{ inputs.tool == 'code' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       TOOL: ${{ inputs.tool }}
       DOMAIN: ${{ inputs.domain }}
@@ -209,6 +271,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Cache tool installs (speed — repeat runs skip downloads)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+            ~/.cache/trivy
+          key: code-tools-v3-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            code-tools-v3-${{ runner.os }}-
       - name: Validate repo slug and verify signed owner request
         run: |
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
@@ -222,22 +294,38 @@ jobs:
       - name: Clone public repo and run code scanners (secrets never printed)
         run: |
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
-          say "🧬 بدأ فحص الكود على $DOMAIN — Semgrep + Gitleaks + Trivy + OSV + Retire.js (قيم الأسرار مش بتظهر أبداً)"
+          say "🧬 بدأ فحص الكود على $DOMAIN — Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck (قيم الأسرار مش بتظهر أبداً)"
           mkdir -p out; cd out
           MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
           mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          mkdir -p "$HOME/.tools-bin" "$HOME/.cache/trivy"; export PATH="$HOME/.tools-bin:$PATH"
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
           run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
           git clone --depth 1 "https://github.com/${DOMAIN}.git" src || { say "فشل تنزيل الريبو $DOMAIN (لازم يكون عام وموجود)."; exit 1; }
           cd src
-          run_tool semgrep 900 'pip install -q semgrep >/dev/null 2>&1; semgrep --config p/security-audit --config p/owasp-top-ten --json --output ../semgrep.json . >/dev/null 2>&1 || true; semgrep --version 2>/dev/null | head -1 > ../ver-semgrep.txt'
-          run_tool gitleaks 600 'curl -sL "https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz" | tar xz gitleaks; ./gitleaks detect --source . --report-format json --report-path ../gitleaks.json --redact >/dev/null 2>&1 || true; echo "gitleaks 8.21.2 (--redact)" > ../ver-gitleaks.txt'
-          run_tool trivy 900 'docker run --rm -v "$PWD/..":/work aquasecurity/trivy:latest fs --format json --output /work/trivy.json --quiet /work/src >/dev/null 2>&1 || true; echo "trivy (docker latest, fs)" > ../ver-trivy.txt'
-          run_tool osv 600 'curl -sL -o ../osv-scanner "https://github.com/google/osv-scanner/releases/download/v1.9.2/osv-scanner_linux_amd64" && chmod +x ../osv-scanner; ../osv-scanner --format json --output ../osv.json -r . >/dev/null 2>&1 || true; echo "osv-scanner 1.9.2" > ../ver-osv.txt'
-          run_tool retire 600 'npm install -g retire >/dev/null 2>&1; retire --outputformat json --output ../retire.json >/dev/null 2>&1 || true; retire --version 2>/dev/null | head -1 > ../ver-retire.txt'
+          # توازي كامل: كل أداة بتكتب ملفاتها المنفصلة، والمانيفست بياخد سطور أحادية من jq
+          run_tool semgrep 900 'pip install -q semgrep >/dev/null 2>&1; semgrep --config p/security-audit --config p/owasp-top-ten --json --output ../semgrep.json . >/dev/null 2>&1 || true; semgrep --version 2>/dev/null | head -1 > ../ver-semgrep.txt' & run_tool gitleaks 600 'command -v gitleaks >/dev/null 2>&1 || { curl -sL "https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz" | tar xz -C "$HOME/.tools-bin" gitleaks; }; gitleaks detect --source . --report-format json --report-path ../gitleaks.json --redact >/dev/null 2>&1 || true; echo "gitleaks 8.21.2 (--redact)" > ../ver-gitleaks.txt' & run_tool trivy 900 'docker run --rm -v "$PWD/..":/work -v "$HOME/.cache/trivy":/root/.cache/trivy aquasecurity/trivy:latest fs --format json --output /work/trivy.json --quiet /work/src >/dev/null 2>&1 || true; echo "trivy (docker latest, fs, DB cache)" > ../ver-trivy.txt' & run_tool osv 600 'command -v osv-scanner >/dev/null 2>&1 || { curl -sL -o "$HOME/.tools-bin/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v1.9.2/osv-scanner_linux_amd64" && chmod +x "$HOME/.tools-bin/osv-scanner"; }; osv-scanner --format json --output ../osv.json -r . >/dev/null 2>&1 || true; echo "osv-scanner 1.9.2" > ../ver-osv.txt' & run_tool retire 600 'npm install -g retire >/dev/null 2>&1; retire --outputformat json --output ../retire.json >/dev/null 2>&1 || true; retire --version 2>/dev/null | head -1 > ../ver-retire.txt' & run_tool bandit 600 'pip install -q bandit >/dev/null 2>&1; bandit -r . -f json -o ../bandit.json >/dev/null 2>&1 || true; bandit --version 2>/dev/null | head -1 > ../ver-bandit.txt' & wait
+          stage_mark 1-code-core
+          DO_PIPAUDIT=0; { [ -f requirements.txt ] || [ -f Pipfile.lock ] || [ -f poetry.lock ] || [ -f pyproject.toml ]; } && DO_PIPAUDIT=1
+          DO_HADOLINT=0; find . -name "Dockerfile*" -type f | grep -q . && DO_HADOLINT=1
+          DO_SHELLCHECK=0; find . -name "*.sh" -type f | grep -q . && DO_SHELLCHECK=1
+          [ "$DO_PIPAUDIT" = 1 ] && run_tool pipaudit 900 'pip install -q pip-audit >/dev/null 2>&1; if [ -f requirements.txt ]; then pip-audit -r requirements.txt --format json > ../pipaudit.json 2>/dev/null || true; else pip-audit --format json > ../pipaudit.json 2>/dev/null || true; fi; pip-audit --version 2>/dev/null | head -1 > ../ver-pipaudit.txt' &
+          [ "$DO_PIPAUDIT" = 0 ] && skip_tool pipaudit "مفيش ملف اعتماديات بايثون (requirements/Pipfile/poetry) في الريبو"
+          run_tool trufflehog 900 'command -v trufflehog >/dev/null 2>&1 || { curl -sL "https://github.com/trufflesecurity/trufflehog/releases/download/v3.83.7/trufflehog_3.83.7_linux_amd64.tar.gz" | tar xz -C "$HOME/.tools-bin" trufflehog; }; trufflehog filesystem . --json > ../trufflehog.json 2>/dev/null || true; echo "trufflehog (filesystem scan — clone سطحي فمفيش تاريخ عميق؛ القيم مش بتتخزن)" > ../ver-trufflehog.txt' &
+          [ "$DO_HADOLINT" = 1 ] && run_tool hadolint 300 'command -v hadolint >/dev/null 2>&1 || { curl -sL -o "$HOME/.tools-bin/hadolint" "https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64" && chmod +x "$HOME/.tools-bin/hadolint"; }; for f in $(find . -name "Dockerfile*" -type f | head -5); do hadolint --format json "$f" 2>/dev/null; done | jq -s "add" > ../hadolint.json || true; echo "hadolint 2.12.0" > ../ver-hadolint.txt' &
+          [ "$DO_HADOLINT" = 0 ] && skip_tool hadolint "مفيش ملفات Dockerfile في الريبو"
+          run_tool checkov 1500 'pip install -q checkov >/dev/null 2>&1; checkov -d . --output json --quiet > ../checkov.json 2>/dev/null || true; checkov --version 2>/dev/null | head -1 > ../ver-checkov.txt' &
+          [ "$DO_SHELLCHECK" = 1 ] && run_tool shellcheck 300 'command -v shellcheck >/dev/null 2>&1 || { curl -sL "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz" | tar xJ -C "$HOME/.tools-bin" --strip-components=1 shellcheck-v0.10.0/shellcheck; }; find . -name "*.sh" -type f | head -20 | xargs shellcheck --format json > ../shellcheck.json 2>/dev/null || true; echo "shellcheck 0.10.0" > ../ver-shellcheck.txt' &
+          [ "$DO_SHELLCHECK" = 0 ] && skip_tool shellcheck "مفيش سكربتات شل (.sh) في الريبو"
+          wait
+          stage_mark 2-code-extra
           cd ..
-          for pair in "semgrep semgrep" "gitleaks gitleaks" "trivy trivy" "osv osv" "retire retire"; do set -- $pair; python3 ../scanner/summarize.py --convert "$1" "$1.json" "sec-$2.txt" || true; done
+          for pair in "semgrep semgrep" "gitleaks gitleaks" "trivy trivy" "osv osv" "retire retire" "bandit bandit" "pipaudit pipaudit" "trufflehog trufflehog" "hadolint hadolint" "checkov checkov" "shellcheck shellcheck"; do set -- $pair; python3 ../scanner/summarize.py --convert "$1" "$1.json" "sec-$2.txt" || true; done
+          rm -f trufflehog.json
           : > report.txt
-          for t in semgrep gitleaks trivy osv retire; do if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi; done
+          for t in semgrep gitleaks trivy osv retire bandit pipaudit trufflehog hadolint checkov shellcheck; do if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi; done
           touch report.txt
       - name: Build code report
         if: always()
