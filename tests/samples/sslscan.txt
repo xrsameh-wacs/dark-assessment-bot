@@ -1,0 +1,19 @@
+Testing SSL server example.com on port 443 using SNI name example.com
+
+  SSL/TLS Protocols:
+SSLv2     disabled
+SSLv3     disabled
+TLSv1.0   enabled
+TLSv1.1   disabled
+TLSv1.2   enabled
+TLSv1.3   enabled
+
+  Heartbleed:
+TLSv1.2 not vulnerable to heartbleed
+TLSv1.3 not vulnerable to heartbleed
+
+  SSL Certificate:
+    Issuer: /C=US/O=Lets Encrypt/CN=R3
+    Not valid before: Oct 11 00:00:00 2026 GMT
+    Not valid after: Jan  9 00:00:00 2027 GMT
+    Subject: /CN=example.com

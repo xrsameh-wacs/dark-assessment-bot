@@ -1,0 +1,1 @@
+{"data": [{"file": "/app/static/jquery.js", "results": [{"component": "jquery", "version": "1.8.0", "vulnerabilities": [{"severity": "medium", "identifiers": {"summary": "jQuery XSS via location.hash"}}]}]}]}

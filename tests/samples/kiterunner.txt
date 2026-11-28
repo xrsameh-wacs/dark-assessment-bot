@@ -1,0 +1,2 @@
+https://example.com/api/v1/users 200 GET 1234
+https://example.com/api/v1/admin 403 GET 210

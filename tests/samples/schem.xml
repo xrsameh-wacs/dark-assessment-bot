@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites><testsuite name="schemathesis" tests="3" failures="1">
+<testcase classname="schemathesis" name="[GET] /users" time="0.1"/>
+<testcase classname="schemathesis" name="[GET] /items" time="0.2">
+<failure message="Server error: 500 INTERNAL SERVER ERROR" type="failure">details</failure>
+</testcase>
+<testcase classname="schemathesis" name="[POST] /login" time="0.1"/>
+</testsuite></testsuites>

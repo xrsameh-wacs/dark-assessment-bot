@@ -27,9 +27,11 @@ dark-assessment-bot — بوت تيليجرام لتقييم أمان الموا
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import os
 import re
+import socket
 import sqlite3
 import sys
 import threading
@@ -65,14 +67,63 @@ TOOLS = [
     ('nikto', '🔎 Nikto — ملاحظات سيرفر الويب'),
     ('wpscan', '🛡️ WPScan — ووردبريس (كشف دفاعي بس)'),
     ('testssl', '🔐 testssl — تشفير TLS/SSL'),
+    ('sslscan', '🔐 sslscan — رأي تاني في TLS'),
+    ('rustscan', '⚡ RustScan — مسح بورتات سريع'),
+    ('wapiti', '🕸️ Wapiti — فحص ويب (وحدات كشف بس)'),
     ('httpx', '🌍 httpx — الخدمات الحية والتقنيات'),
     ('ffuf', '🗂️ ffuf — اكتشاف المسارات'),
+    ('content', '🗂️ اكتشاف محتوى شامل (ffuf + feroxbuster + Gobuster + dirsearch)'),
 ]
 TOOL_NAMES = {k: v for k, v in TOOLS}
-TIMEOUTS = {'full': 2700}  # ثواني — الافتراضي تحت
+TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js)'
+TIMEOUTS = {'full': 5400, 'code': 3600, 'content': 2400}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+REPO_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+LOCAL_NAMES = {'localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'}
+
+
+def _ip_blocked(ip_text):
+    try:
+        ip = ipaddress.ip_address(ip_text)
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+                or getattr(ip, "is_site_local", False))
+
+
+def guard_block_reason(domain):
+    """حماية SSRF/DNS-Rebinding مدمجة في البوت (مرآة scanner/guard.py):
+    بنحل الدومين مرتين، ولو أي تحليل رجّع IP خاص/محلي/محجوز بنرفض قبل
+    الإرسال أصلاً. يرجع سبب الحظر بالمصري أو None لو آمن."""
+    d = (domain or '').lower()
+    if d in LOCAL_NAMES or d.endswith('.localhost') or d.endswith('.local') or d.endswith('.internal'):
+        return 'الدومين ده اسم محلي (localhost/شبكة داخلية) — الفحص على دومينات عامة بس.'
+    try:
+        ipaddress.ip_address(d)
+        is_ip = True
+    except ValueError:
+        is_ip = False
+    if is_ip:
+        if _ip_blocked(d):
+            return 'الهدف ده عنوان IP غير عام — الفحص على أهداف عامة بس.'
+        return None  # IP عام صريح
+    for _attempt in range(2):  # تحليل مزدوج ضد إعادة الربط
+        try:
+            ips = {info[4][0] for info in socket.getaddrinfo(d, None)}
+        except Exception:
+            return 'الدومين مش بيتحل في DNS عندي — اتأكد من كتابته وحاول تاني.'
+        if not ips:
+            return 'الدومين مش بيتحل في DNS عندي — اتأكد من كتابته وحاول تاني.'
+        bad = [ip for ip in ips if _ip_blocked(ip)]
+        if bad:
+            return ('الدومين ده بيحل لعنوان غير عام (%s) — ده ممنوع لحماية الشبكات '
+                    'الداخلية (SSRF). الفحص بيتم على أهداف عامة معتمدة بس.' % bad[0])
+    return None
 
 WELCOME = ('أهلاً بيك في منصة تقييم الأمان 👋\n'
            'دي أدوات فحص وكشف وتقارير للمواقع اللي انت مالكها ومعتمدها بس.\n'
@@ -80,14 +131,19 @@ WELCOME = ('أهلاً بيك في منصة تقييم الأمان 👋\n'
 HELP = ('📖 الأوامر المتاحة:\n'
         '/scan — بدء فحص جديد (اختار الأداة وبعدين الدومين)\n'
         '/scan <أداة> <دومين> — فحص مباشر، مثال: /scan zap example.com\n'
-        '/fullscan <دومين> — فحص شامل بكل الأدوات\n'
+        '/fullscan <دومين> — فحص شامل منسّق بكل الأدوات المناسبة لنوع الموقع\n'
+        '/code <owner/repo> — فحص كود ريبو عام بتاعك (Semgrep + Gitleaks + Trivy + OSV + Retire.js)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
-        '/jobs — حالة آخر فحوصاتك\n'
+        '/status — حالة الفحص الحالي وآخر فحص\n'
+        '/history — سجل فحوصاتك اللي فاتت\n'
+        '/jobs — حالة آخر فحوصاتك (مختصر)\n'
+        '/rescan — إعادة آخر فحص زي ما هو (أو /rescan <أداة> <دومين>)\n'
         '/cancel <رقم> — إلغاء فحص شغال\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
         '/menu — القائمة الرئيسية\n\n'
-        'الأدوات: full, recon, nmap, nuclei, zap, nikto, wpscan, testssl, httpx, ffuf\n'
-        'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع.')
+        'الأدوات: full, recon, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, httpx, ffuf, content\n'
+        'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
+        'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
 # ------------------------------------------------------------- قاعدة البيانات --
 _db_lock = threading.Lock()
@@ -379,10 +435,48 @@ def clean_domain(raw):
     return d
 
 
+def clean_repo(raw):
+    s = (raw or '').strip()
+    s = re.sub(r'^https?://github\.com/', '', s)
+    s = s.rstrip('/')
+    if s.endswith('.git'):
+        s = s[:-4]
+    return s if REPO_RE.match(s) else None
+
+
+def start_code_scan(chat_id, user_id, slug):
+    """فحص كود ريبو عام بتاع المالك — اعتماد بالإقرار الأول وبعدين تشغيل."""
+    if not is_approved(slug):
+        kb_att = kb([[btn('✅ أيوه، ده ريبو بتاعي وأنا مسؤول عن فحصه', 'attest:' + slug)],
+                     [btn('❌ إلغاء', 'cx')]])
+        send(chat_id, ('الريبو %s مش معتمد لسه.\n'
+                       'فحص الكود بيتم على ريبهاتك العامة بس. لو ده بتاعك فعلاً، دوس تأكيد الملكية.' % slug), kb_att)
+        sessions[user_id] = {'tool': 'code', 'domain': slug, 'await': 'attest'}
+        return
+    jid, err = dispatch('code', slug, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        send(chat_id, ('🚀 اتشغل فحص الكود رقم %d على %s\n'
+                       'النتائج هتوصلك هنا أول ما تخلص. ملحوظة: قيم الأسرار مش بتظهر في أي تقرير — أسماء القواعد والعدّ بس.' % (jid, slug)),
+             result_kb('code', slug))
+
+
 def start_scan(chat_id, user_id, tool, domain):
-    """نقطة الدخول الموحدة: اعتماد الأول وبعدين تشغيل."""
+    """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
         send(chat_id, 'أداة مش معروفة. الأدوات: ' + ', '.join(TOOL_NAMES))
+        return
+    if tool == 'code':
+        slug = clean_repo(domain)
+        if slug:
+            start_code_scan(chat_id, user_id, slug)
+        else:
+            send(chat_id, 'فحص الكود بيحتاج ريبو بصيغة owner/repo — استخدم /code owner/repo')
+        return
+    reason = guard_block_reason(domain)
+    if reason:
+        send(chat_id, '🛡️ ' + reason)
         return
     if not is_approved(domain):
         kb_att = kb([[btn('✅ أيوه، ده موقعي وأنا مسؤول عن فحصه', 'attest:' + domain)],
@@ -479,6 +573,69 @@ def handle_command(chat_id, user_id, text):
             for j in rows:
                 out.append('#%d — %s على %s — %s' % (j[0], j[3], j[4], STATUS_AR.get(j[5], j[5])))
             send(chat_id, '\n'.join(out))
+    elif cmd == '/status':
+        rows = [sweep_job(j) for j in list_jobs(user_id, 10)]
+        if not rows:
+            send(chat_id, 'مفيش فحوصات لسه. ابدأ بـ /scan')
+        else:
+            running = [j for j in rows if j[5] == 'dispatched']
+            out = []
+            if running:
+                j = running[0]
+                out.append('⏳ الفحص الحالي: #%d — %s على %s (بدأ %s)' % (
+                    j[0], j[3], j[4], time.strftime('%H:%M', time.localtime(j[6]))))
+                rid = resolve_run(j)
+                if rid:
+                    st, concl = run_status(rid)
+                    if st:
+                        out.append('حالة GitHub Actions: %s%s' % (st, ('/' + concl) if concl else ''))
+            last = rows[0]
+            out.append('آخر فحص: #%d — %s على %s — %s' % (
+                last[0], last[3], last[4], STATUS_AR.get(last[5], last[5])))
+            out.append('إجمالي فحوصاتك المسجلة في الصفحة دي: %d' % len(rows))
+            send(chat_id, '\n'.join(out))
+    elif cmd == '/history':
+        rows = list_jobs(user_id, 15)
+        if not rows:
+            send(chat_id, 'مفيش سجل فحوصات لسه.')
+        else:
+            out = ['📜 سجل فحوصاتك:']
+            for j in rows:
+                out.append('#%d — %s — %s على %s — %s' % (
+                    j[0], time.strftime('%Y-%m-%d %H:%M', time.localtime(j[6])),
+                    j[3], j[4], STATUS_AR.get(j[5], j[5])))
+            send(chat_id, '\n'.join(out))
+    elif cmd == '/rescan':
+        if len(args) >= 2 and args[0] in TOOL_NAMES:
+            if args[0] == 'code':
+                slug = clean_repo(args[1])
+                if slug:
+                    start_code_scan(chat_id, user_id, slug)
+                else:
+                    send(chat_id, 'صيغة الريبو مش سليمة — owner/repo.')
+            else:
+                d = clean_domain(args[1])
+                if d:
+                    start_scan(chat_id, user_id, args[0], d)
+                else:
+                    send(chat_id, 'الدومين ده مش سليم.')
+        else:
+            j = latest_job(user_id)
+            if not j:
+                send(chat_id, 'مفيش فحص فات عشان يتعاد. ابدأ بـ /scan')
+            elif j[3] == 'code':
+                start_code_scan(chat_id, user_id, j[4])
+            else:
+                start_scan(chat_id, user_id, j[3], j[4])
+    elif cmd == '/code':
+        if len(args) >= 1:
+            slug = clean_repo(args[0])
+            if not slug:
+                send(chat_id, 'صيغة الريبو مش سليمة — اكتبها owner/repo زي: /code myuser/myrepo')
+            else:
+                start_code_scan(chat_id, user_id, slug)
+        else:
+            send(chat_id, 'استخدمها كده: /code owner/repo — فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات).')
     elif cmd == '/cancel':
         if len(args) >= 1 and args[0].isdigit():
             j = get_job(int(args[0]))
@@ -581,7 +738,9 @@ def handle_callback(cb):
         answer_cb(cb['id'], 'اتعتمد الدومين ✅')
         tool = sess.get('tool')
         sessions.pop(user_id, None)
-        if tool:
+        if tool == 'code':
+            start_code_scan(chat_id, user_id, domain)
+        elif tool:
             start_scan(chat_id, user_id, tool, domain)
         else:
             send(chat_id, '✅ اتعتمد الدومين %s. تقدر تبدأ فحص بـ /scan' % domain, main_menu_kb())
@@ -590,7 +749,10 @@ def handle_callback(cb):
         parts = data.split(':', 2)
         if len(parts) == 3:
             answer_cb(cb['id'], 'بيعيد الفحص…')
-            start_scan(chat_id, user_id, parts[1], parts[2])
+            if parts[1] == 'code':
+                start_code_scan(chat_id, user_id, parts[2])
+            else:
+                start_scan(chat_id, user_id, parts[1], parts[2])
         return
     answer_cb(cb['id'])
 
