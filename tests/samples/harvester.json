@@ -1,0 +1,19 @@
+{
+ "asns": [
+  "AS15133"
+ ],
+ "cmd": "-d example.com -b crtsh,rapiddns -f harvester",
+ "emails": [
+  "admin@example.com",
+  "support@example.com"
+ ],
+ "hosts": [
+  "www.example.com:93.184.216.34",
+  "mail.example.com:93.184.216.35",
+  "dev.example.com"
+ ],
+ "ips": [
+  "93.184.216.34"
+ ],
+ "shodan": []
+}

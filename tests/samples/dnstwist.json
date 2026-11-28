@@ -1,0 +1,80 @@
+[
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example.com",
+  "fuzzer": "*original"
+ },
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example0.com",
+  "fuzzer": "addition"
+ },
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example1.com",
+  "fuzzer": "addition"
+ },
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example2.com",
+  "fuzzer": "addition"
+ },
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example3.com",
+  "fuzzer": "addition"
+ },
+ {
+  "dns_a": [
+   "!ServFail"
+  ],
+  "dns_aaaa": [
+   "!ServFail"
+  ],
+  "dns_ns": [
+   "!ServFail"
+  ],
+  "domain": "example4.com",
+  "fuzzer": "addition"
+ }
+]

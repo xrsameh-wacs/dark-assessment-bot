@@ -1,0 +1,48 @@
+{
+ "domain": "example.com",
+ "base_domain": "example.com",
+ "dnssec": true,
+ "soa": {
+  "record": "a.iana-servers.net. root.iana-servers.net. 2024010101 7200 3600 1209600 3600"
+ },
+ "ns": {
+  "hostnames": [
+   "a.iana-servers.net",
+   "b.iana-servers.net"
+  ]
+ },
+ "mx": {
+  "hosts": [
+   {
+    "hostname": "mail.example.com",
+    "preference": 10
+   }
+  ]
+ },
+ "mta_sts": {
+  "valid": false
+ },
+ "spf": {
+  "record": "v=spf1 include:_spf.example.com -all",
+  "valid": true,
+  "void_dns_lookups": 1
+ },
+ "dmarc": {
+  "record": "v=DMARC1; p=none; rua=mailto:dmarc@example.com",
+  "location": "_dmarc.example.com",
+  "valid": true,
+  "tags": {
+   "p": {
+    "value": "none"
+   }
+  }
+ },
+ "smtp_tls_reporting": {
+  "valid": false
+ },
+ "bimi": {
+  "record": null,
+  "valid": false,
+  "selector": "default"
+ }
+}

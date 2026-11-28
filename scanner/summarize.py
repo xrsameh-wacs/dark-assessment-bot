@@ -280,6 +280,428 @@ def convert_retire(json_path, out_path):
     return True
 
 
+# ------------------------------------------------------- محولات v3 ---------
+def _wlines(out_path, L):
+    open(out_path, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
+    return True
+
+
+def _load_json(path):
+    try:
+        return json.load(open(path, encoding='utf-8'))
+    except Exception:
+        return None
+
+
+def convert_sslyze(json_path, out_path):
+    """sslyze --json_out: {server_scan_results: [{scan_result: {<plugin>:
+    {result: {...}}}}]} — بنقرأ الحقول الموثقة بس (بروتوكولات مدعومة،
+    Heartbleed، ROBOT، CCS، ضغط TLS، الشهادة)."""
+    j = _load_json(json_path)
+    if not j:
+        _wlines(out_path, ['SSLYZE مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for srv in (j.get('server_scan_results') or []):
+        sr = srv.get('scan_result') or {}
+
+        def res(name):
+            v = sr.get(name) or {}
+            return v.get('result') if isinstance(v, dict) else None
+
+        for key, label in (('ssl_2_0_cipher_suites', 'SSL 2.0'),
+                           ('ssl_3_0_cipher_suites', 'SSL 3.0'),
+                           ('tls_1_0_cipher_suites', 'TLS 1.0'),
+                           ('tls_1_1_cipher_suites', 'TLS 1.1')):
+            r = res(key)
+            if r and r.get('is_tls_version_supported'):
+                L.append('SSLYZE [MEDIUM] %s supported (%d cipher suites مقبولة)'
+                         % (label, len(r.get('accepted_cipher_suites') or [])))
+        modern = [lbl for key, lbl in (('tls_1_2_cipher_suites', 'TLS 1.2'),
+                                       ('tls_1_3_cipher_suites', 'TLS 1.3'))
+                  if (res(key) or {}).get('is_tls_version_supported')]
+        if (res('heartbleed') or {}).get('is_vulnerable_to_heartbleed'):
+            L.append('SSLYZE [HIGH] Heartbleed vulnerable')
+        rb = (res('robot') or {}).get('robot_result') or ''
+        # واعي بالنفي: NOT_VULNERABLE_* قيم سليمة — الخطر بس اللي بيبدأ بـ VULNERABLE_
+        if rb.startswith('VULNERABLE'):
+            L.append('SSLYZE [HIGH] ROBOT attack: %s' % rb)
+        if (res('openssl_ccs_injection') or {}).get('is_vulnerable_to_ccs_injection'):
+            L.append('SSLYZE [HIGH] OpenSSL CCS injection vulnerable')
+        if (res('tls_compression') or {}).get('supports_compression'):
+            L.append('SSLYZE [MEDIUM] TLS compression enabled (CRIME risk)')
+        ci = res('certificate_info') or {}
+        for dep in (ci.get('certificate_deployments') or [])[:1]:
+            chain = dep.get('received_certificate_chain') or []
+            if chain:
+                leaf = chain[0]
+                subj = ((leaf.get('subject') or {}).get('rfc4514_string') or '')[:80]
+                L.append('SSLYZE cert %s | صالحة لحد %s' % (subj, leaf.get('not_valid_after') or '?'))
+        if modern:
+            L.append('SSLYZE بروتوكولات حديثة مدعومة: %s' % ', '.join(modern))
+    if not L:
+        L.append('SSLYZE مفيش ملاحظات TLS إضافية')
+    return _wlines(out_path, L)
+
+
+def convert_corsy(json_path, out_path):
+    """Corsy -o JSON (موثق من مصدر الأداة): {url: {class, description,
+    severity, exploitation, 'acao header', 'acac header'}}"""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['CORSY مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for url in sorted(j):
+        info = j[url] or {}
+        sev = (info.get('severity') or 'info').lower()
+        L.append('CORSY [%s] %s on %s (ACAO: %s, credentials: %s)' % (
+            sev, info.get('class') or '', url,
+            info.get('acao header'), info.get('acac header')))
+    if not L:
+        L.append('CORSY مفيش إعدادات CORS غلط مكتشفة')
+    return _wlines(out_path, L)
+
+
+def convert_arjun(json_path, out_path):
+    """Arjun -o JSON: {url: {method, params: [...]}}"""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['ARJUN مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for url in sorted(j):
+        params = (j[url] or {}).get('params') or []
+        if params:
+            L.append('ARJUN %s params: %s' % (url, ', '.join(params[:20])))
+    if not L:
+        L.append('ARJUN مفيش باراميترات مخفية مكتشفة')
+    return _wlines(out_path, L)
+
+
+def convert_cmseek(json_path, out_path):
+    """CMSeeK cms.json: {cms_id, cms_name, cms_url, detection_param, url,
+    wp_version, ...}"""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['CMSEEK مفيش مخرجات JSON صالحة'])
+        return False
+    name = (j.get('cms_name') or '').strip()
+    L = []
+    if name and name.lower() not in ('unknown', 'none', ''):
+        ver = j.get('wp_version') or j.get('cms_version') or j.get('version') or ''
+        L.append('CMSEEK %s %s via %s' % (name, ver, j.get('detection_param') or 'fingerprint'))
+        if j.get('url'):
+            L.append('CMSEEK url %s' % j['url'])
+    else:
+        L.append('CMSEEK مفيش CMS معروف مكتشف')
+    return _wlines(out_path, L)
+
+
+def convert_graphqlcop(json_path, out_path):
+    """graphql-cop -o json: قائمة فحوصات تدقيق [{result, title, description,
+    impact, severity}] — result=true بس هي النتائج (اتأكد بتشغيل حقيقي)."""
+    j = _load_json(json_path)
+    if not isinstance(j, list):
+        _wlines(out_path, ['GQLCOP مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for e in j:
+        if isinstance(e, dict) and e.get('result') is True:
+            L.append('GQLCOP [%s] %s — %s' % (
+                (e.get('severity') or 'INFO'), e.get('title') or '',
+                (e.get('description') or '')[:110]))
+    if not L:
+        L.append('GQLCOP مفيش ملاحظات تدقيق GraphQL (كل الفحوصات سلبية)')
+    return _wlines(out_path, L)
+
+
+def convert_dnsrecon(json_path, out_path):
+    """dnsrecon -j: قائمة سجلات [{type, name, address/target/exchange/
+    strings/mname}] + {type: info, zone_transfer: success/failed} —
+    الصيغة موثقة من كود dnsrecon نفسه."""
+    j = _load_json(json_path)
+    if not isinstance(j, list):
+        _wlines(out_path, ['DNSREC مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    counts = {}
+    recs = []
+    for r in j:
+        if not isinstance(r, dict):
+            continue
+        t = r.get('type')
+        if t == 'info':
+            if r.get('zone_transfer') == 'success':
+                L.append('DNSREC AXFR-SUCCESS zone transfer ناجح من %s' % (r.get('ns_server') or ''))
+            continue
+        if not t or t == 'ScanInfo':
+            continue
+        counts[t] = counts.get(t, 0) + 1
+        detail = r.get('address') or r.get('target') or r.get('exchange') \
+            or r.get('strings') or r.get('mname') or ''
+        recs.append('DNSREC %s %s %s' % (t, r.get('name') or '', str(detail)[:80]))
+    if counts:
+        L.append('DNSREC counts ' + ' '.join('%s=%d' % (k, counts[k]) for k in sorted(counts)))
+    L += recs[:60]
+    if not L:
+        L.append('DNSREC مفيش سجلات DNS إضافية')
+    return _wlines(out_path, L)
+
+
+def convert_harvester(json_path, out_path):
+    """theHarvester -f JSON (موثق من كاتب JSON في المصدر): {hosts: [],
+    emails: [], ips: [], asns: [], ...}"""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['HARVEST مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for h in (j.get('hosts') or [])[:80]:
+        L.append('HARVEST host %s' % str(h).split(':')[0])
+    for e in (j.get('emails') or [])[:30]:
+        L.append('HARVEST email %s' % e)
+    for a in (j.get('asns') or [])[:10]:
+        L.append('HARVEST asn %s' % a)
+    if not L:
+        L.append('HARVEST مفيش نتائج من المصادر السلبية')
+    return _wlines(out_path, L)
+
+
+def convert_dnstwist(json_path, out_path):
+    """dnstwist --format json: [{domain, fuzzer, dns_a: [...]}] — القيمة اللي
+    بتبدأ بـ ! معناها فشل تحليل (مش مسجل فعلياً)."""
+    j = _load_json(json_path)
+    if not isinstance(j, list):
+        _wlines(out_path, ['TWIST مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    registered = []
+    for e in j:
+        if not isinstance(e, dict) or e.get('fuzzer') == '*original':
+            continue
+        ips = [x for x in (e.get('dns_a') or []) if x and not str(x).startswith('!')]
+        if ips:
+            registered.append('TWIST registered %s (%s) resolves %s'
+                              % (e.get('domain'), e.get('fuzzer'), ips[0]))
+    L.append('TWIST total %d permutations | registered %d' % (len(j), len(registered)))
+    L += registered[:40]
+    return _wlines(out_path, L)
+
+
+def convert_checkdmarc(json_path, out_path):
+    """checkdmarc (JSON افتراضي في v5): {spf: {record, valid, error},
+    dmarc: {record, valid, tags: {p: {value}}}, mta_sts, smtp_tls_reporting,
+    dnssec, mx} — بنفرق بين «مفيش سجل» و«الفحص اتعذر» بصراحة."""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['MAILSEC مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+
+    def sec(name):
+        return j.get(name) or {}
+
+    spf = sec('spf')
+    if spf.get('error'):
+        L.append('MAILSEC SPF check-error — الفحص اتعذر (DNS)')
+    elif spf.get('record'):
+        L.append('MAILSEC SPF valid: %s' % str(spf['record'])[:90])
+    else:
+        L.append('MAILSEC SPF missing')
+    dm = sec('dmarc')
+    if dm.get('error'):
+        L.append('MAILSEC DMARC check-error — الفحص اتعذر (DNS)')
+    elif dm.get('record'):
+        pol = ((dm.get('tags') or {}).get('p') or {}).get('value') or ''
+        if pol == 'none':
+            L.append('MAILSEC DMARC policy none (مراقبة بس — مش بيمنع الانتحال)')
+        else:
+            L.append('MAILSEC DMARC policy %s' % (pol or 'موجود'))
+    else:
+        L.append('MAILSEC DMARC missing')
+    mts = sec('mta_sts')
+    if mts.get('error'):
+        L.append('MAILSEC MTA-STS check-error — الفحص اتعذر (DNS)')
+    elif mts.get('valid'):
+        L.append('MAILSEC MTA-STS valid')
+    else:
+        L.append('MAILSEC MTA-STS missing')
+    tr = sec('smtp_tls_reporting')
+    if not tr.get('error') and not tr.get('valid'):
+        L.append('MAILSEC TLS-RPT missing')
+    L.append('MAILSEC DNSSEC %s' % ('on' if j.get('dnssec') else 'off'))
+    mxn = len((sec('mx').get('hosts') or []))
+    if mxn:
+        L.append('MAILSEC MX hosts: %d' % mxn)
+    return _wlines(out_path, L)
+
+
+def convert_bandit(json_path, out_path):
+    """Bandit -f json: {results: [{issue_severity, issue_confidence, test_id,
+    test_name, filename, line_number, issue_text}]}"""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['BANDIT مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for r in (j.get('results') or [])[:80]:
+        L.append('BANDIT %s %s %s | %s:%s | %s' % (
+            r.get('issue_severity') or '', r.get('test_id') or '',
+            r.get('test_name') or '', r.get('filename') or '',
+            r.get('line_number') or '', (r.get('issue_text') or '')[:90]))
+    if not L:
+        L.append('BANDIT مفيش ملاحظات كود بايثون')
+    return _wlines(out_path, L)
+
+
+def convert_pipaudit(json_path, out_path):
+    """pip-audit --format json: {dependencies: [{name, version, vulns:
+    [{id, fix_versions, description}]}]} — بندمج التكرار (نفس الثغرة بأسماء
+    بديلة بتتكرر في المخرجات)."""
+    j = _load_json(json_path)
+    if not isinstance(j, dict):
+        _wlines(out_path, ['PIPAUDIT مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    seen = set()
+    for d in (j.get('dependencies') or []):
+        for v in (d.get('vulns') or []):
+            key = (d.get('name'), v.get('id'))
+            if key in seen:
+                continue
+            seen.add(key)
+            L.append('PIPAUDIT %s %s | %s | fix %s' % (
+                d.get('name') or '', d.get('version') or '', v.get('id') or '',
+                ','.join(v.get('fix_versions') or []) or '-'))
+    if not L:
+        L.append('PIPAUDIT مفيش ثغرات معروفة في اعتماديات بايثون')
+    return _wlines(out_path, L[:80])
+
+
+def convert_trufflehog(jsonl_path, out_path):
+    """TruffleHog --json: سطر JSON لكل نتيجة {DetectorName, Verified,
+    SourceMetadata: {Data: {Git|Filesystem: {file}}}} — بنعد الأنواع والملفات
+    بس. حقل Raw مش بيتقري ولا بيعدي من هنا أبداً."""
+    counts = {}
+    files = {}
+    verified = {}
+    total = 0
+    try:
+        fh = open(jsonl_path, encoding='utf-8', errors='replace')
+    except Exception:
+        _wlines(out_path, ['TRUFFLE مفيش مخرجات صالحة'])
+        return False
+    for line in fh:
+        line = line.strip()
+        if not line.startswith('{'):
+            continue
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        det = j.get('DetectorName')
+        if not det:
+            continue
+        total += 1
+        counts[det] = counts.get(det, 0) + 1
+        data = ((j.get('SourceMetadata') or {}).get('Data') or {})
+        f = ''
+        for kind in ('Git', 'Filesystem'):
+            if isinstance(data.get(kind), dict):
+                f = data[kind].get('file') or ''
+        files.setdefault(det, set()).add(f)
+        if j.get('Verified'):
+            verified[det] = verified.get(det, 0) + 1
+    L = ['TRUFFLE total %d' % total]
+    for det in sorted(counts):
+        L.append('TRUFFLE %s x%d في %d ملف (verified %d)'
+                 % (det, counts[det], len(files[det]), verified.get(det, 0)))
+    return _wlines(out_path, L)
+
+
+def convert_hadolint(json_path, out_path):
+    """Hadolint --format json: [{code, level, file, line, message}]"""
+    j = _load_json(json_path)
+    if not isinstance(j, list):
+        _wlines(out_path, ['HADOLINT مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for r in j[:60]:
+        L.append('HADOLINT %s %s | %s:%s | %s' % (
+            r.get('code') or '', r.get('level') or '', r.get('file') or '',
+            r.get('line') or '', (r.get('message') or '')[:90]))
+    if not L:
+        L.append('HADOLINT مفيش ملاحظات على ملفات Dockerfile')
+    return _wlines(out_path, L)
+
+
+def convert_checkov(json_path, out_path):
+    """Checkov --output json: كتلة أو قائمة كتل [{check_type, results:
+    {failed_checks: [{check_id, check_name, file_path, resource}]}}]"""
+    j = _load_json(json_path)
+    if j is None:
+        _wlines(out_path, ['CHECKOV مفيش مخرجات JSON صالحة'])
+        return False
+    blocks = j if isinstance(j, list) else [j]
+    L = []
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        for c in ((b.get('results') or {}).get('failed_checks') or [])[:60]:
+            L.append('CHECKOV %s | %s | %s %s' % (
+                c.get('check_id') or '', (c.get('check_name') or '')[:80],
+                c.get('file_path') or '', c.get('resource') or ''))
+    if not L:
+        L.append('CHECKOV مفيش إعدادات بنية تحتية غلط مكتشفة')
+    return _wlines(out_path, L[:80])
+
+
+def convert_shellcheck(json_path, out_path):
+    """ShellCheck --format json: [{level, code, message, file, line}]"""
+    j = _load_json(json_path)
+    if not isinstance(j, list):
+        _wlines(out_path, ['SHELLCHECK مفيش مخرجات JSON صالحة'])
+        return False
+    L = []
+    for r in j[:60]:
+        L.append('SHELLCHECK %s SC%s | %s:%s | %s' % (
+            r.get('level') or '', r.get('code') or '', r.get('file') or '',
+            r.get('line') or '', (r.get('message') or '')[:90]))
+    if not L:
+        L.append('SHELLCHECK مفيش ملاحظات على سكربتات الشل')
+    return _wlines(out_path, L)
+
+
+def convert_secretfinder(txt_path, out_path):
+    """SecretFinder -o cli (نص): سطور '<pattern>\\t->\\t<value>' تحت سطر
+    '[ + ] URL: <file>' — التحويل بيستخرج نوع النمط والملف والعدد بس،
+    والقيم نفسها بتتساب بره أي ملف نتائج (زي Gitleaks بالظبط)."""
+    try:
+        raw = open(txt_path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        _wlines(out_path, ['SECFIND مفيش مخرجات صالحة'])
+        return False
+    counts = {}
+    cur = ''
+    for line in raw.splitlines():
+        ls = line.strip()
+        m = re.search(r'URL:\s*(\S+)', ls)
+        if m:
+            cur = m.group(1)
+            continue
+        m = re.match(r'^([A-Za-z0-9_]{3,40})\s*->\s*\S', ls)
+        if m:
+            key = (m.group(1), cur)
+            counts[key] = counts.get(key, 0) + 1
+    L = []
+    for (pat, f) in sorted(counts):
+        L.append('SECFIND %s in %s x%d' % (pat, f, counts[(pat, f)]))
+    if not L:
+        L.append('SECFIND مفيش أنماط أسرار في ملفات JS المفحوصة')
+    return _wlines(out_path, L)
+
+
 CONVERTERS = {
     'wapiti': convert_wapiti,
     'schemathesis': convert_schemathesis,
@@ -288,6 +710,22 @@ CONVERTERS = {
     'trivy': convert_trivy,
     'osv': convert_osv,
     'retire': convert_retire,
+    'sslyze': convert_sslyze,
+    'corsy': convert_corsy,
+    'arjun': convert_arjun,
+    'cmseek': convert_cmseek,
+    'graphqlcop': convert_graphqlcop,
+    'dnsrecon': convert_dnsrecon,
+    'harvester': convert_harvester,
+    'dnstwist': convert_dnstwist,
+    'checkdmarc': convert_checkdmarc,
+    'bandit': convert_bandit,
+    'pipaudit': convert_pipaudit,
+    'trufflehog': convert_trufflehog,
+    'hadolint': convert_hadolint,
+    'checkov': convert_checkov,
+    'shellcheck': convert_shellcheck,
+    'secretfinder': convert_secretfinder,
 }
 
 
@@ -595,6 +1033,82 @@ def _grab_prefixed(prefix, drop_total=False):
     return fn
 
 
+# ------------------------------------------------------- مستخرجات v3 -------
+def grab_dnsrecon(body):
+    """سطور DNSREC من المحول: بنعرض AXFR والعدّ وأول سجلات بس."""
+    res = []
+    recs = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if ls.startswith('DNSREC AXFR') or ls.startswith('DNSREC counts'):
+            res.append(ls[:140])
+        elif ls.startswith('DNSREC '):
+            recs.append(ls[:140])
+    return (res + recs[:15])[:20]
+
+
+def grab_crlfuzz(body):
+    """crlfuzz: سطور [VLN] <url> في stdout (والملف -o روابط عارية) —
+    الصيغة موثقة من كود الأداة."""
+    res = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if '[VLN]' in ls or re.fullmatch(r'https?://\S+', ls):
+            res.append(ls[:160])
+    return res[:30]
+
+
+def grab_subjs(body):
+    return [l.strip()[:140] for l in body.splitlines()
+            if re.match(r'^https?://\S+\.js\b', l.strip())][:40]
+
+
+def grab_linkfinder(body):
+    """LinkFinder -o cli: نقاط النهاية سطر سطر (مسارات أو روابط كاملة)."""
+    res = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if re.fullmatch(r'https?://\S+', ls) or re.fullmatch(r'/[\w\-./~%?=&]+', ls):
+            res.append(ls[:140])
+    return res[:40]
+
+
+def grab_paramspider(body):
+    """ParamSpider results/<domain>.txt: روابط بباراميترات سطر سطر
+    (القيم مستبدلة بـ FUZZ من الأداة نفسها)."""
+    return [l.strip()[:140] for l in body.splitlines()
+            if re.match(r'^https?://\S+\?\S+', l.strip())][:40]
+
+
+_CLOUD_KEYS = ('bucket', 'container', 'account', 'app', 'firebase', 'function',
+               'dns name', 'cloud', 'blob', 'storage', 'website', 'database')
+
+
+def grab_cloudenum(body):
+    """cloud_enum stdout: سطور '<msg>: <url>' — التصنيف الكامل للرسائل
+    موثق من كود الأداة، والسطور الحقيقية من تشغيل فعلي."""
+    res = []
+    for l in body.splitlines():
+        m = re.match(r'^(.{3,70}?):\s+(https?://\S+)', l.strip())
+        if m and any(k in m.group(1).lower() for k in _CLOUD_KEYS):
+            res.append('CLOUDENUM %s: %s' % (m.group(1).strip(), m.group(2))[:150])
+    return res[:40]
+
+
+def grab_s3scanner(body):
+    """S3Scanner scan (فحص صلاحية بس — list بـ MaxKeys=0، مفيش تنزيل):
+    '<name> | bucket_exists | <perms>' أو bucket_not_exist."""
+    res = []
+    for l in body.splitlines():
+        m = re.match(r'^(\S+) \| bucket_exists \| (.+)$', l.strip())
+        if m:
+            perms = m.group(2)
+            pub = ('AllUsers' in perms and ('Read' in perms or 'FullControl' in perms))
+            res.append(('S3SCAN PUBLIC %s | %s' if pub else 'S3SCAN exists %s | %s')
+                       % (m.group(1), perms)[:150])
+    return res[:20]
+
+
 GRABBERS = {
     'nmap': ('🔌 البورتات والخدمات المفتوحة (nmap):', grab_nmap),
     'rustscan': ('⚡ بورتات سريعة (RustScan):', grab_rustscan),
@@ -619,6 +1133,28 @@ GRABBERS = {
     'trivy': ('📦 ثغرات اعتماديات (Trivy):', _grab_prefixed('TRIVY')),
     'osv': ('📦 ثغرات اعتماديات (OSV-Scanner):', _grab_prefixed('OSV')),
     'retire': ('📦 مكتبات JS قديمة (Retire.js):', _grab_prefixed('RETIRE')),
+    'dnsrecon': ('🧭 سجلات DNS عميقة (dnsrecon):', grab_dnsrecon),
+    'harvester': ('🌾 نتائج theHarvester (مصادر سلبية):', _grab_prefixed('HARVEST')),
+    'cmseek': ('🧩 كشف أنظمة إدارة المحتوى (CMSeeK):', _grab_prefixed('CMSEEK')),
+    'sslyze': ('🔐 رأي تالت في TLS (sslyze):', _grab_prefixed('SSLYZE')),
+    'corsy': ('🌐 فحص إعدادات CORS (Corsy):', _grab_prefixed('CORSY')),
+    'crlfuzz': ('🧨 كشف حقن CRLF (crlfuzz):', grab_crlfuzz),
+    'arjun': ('🎛️ باراميترات مخفية (Arjun):', _grab_prefixed('ARJUN')),
+    'paramspider': ('🕷️ باراميترات أرشيفية (ParamSpider):', grab_paramspider),
+    'subjs': ('📜 ملفات JavaScript مكتشفة (subjs):', grab_subjs),
+    'linkfinder': ('🔗 نقاط نهاية من ملفات JS (LinkFinder):', grab_linkfinder),
+    'secretfinder': ('🗝️ أنماط أسرار في JS (SecretFinder — الأنواع بس):', _grab_prefixed('SECFIND')),
+    'graphqlcop': ('🔮 تدقيق GraphQL (graphql-cop):', _grab_prefixed('GQLCOP')),
+    's3scanner': ('🪣 فحص صلاحيات S3 (S3Scanner):', grab_s3scanner),
+    'cloudenum': ('☁️ أصول سحابية مكتشفة (cloud_enum):', grab_cloudenum),
+    'dnstwist': ('🎭 دومينات شبيهة (dnstwist):', _grab_prefixed('TWIST')),
+    'mailsec': ('📧 أمان البريد والنطاقات (MailSec):', _grab_prefixed('MAILSEC')),
+    'bandit': ('🐍 نتائج Bandit (تحليل كود بايثون):', _grab_prefixed('BANDIT')),
+    'pipaudit': ('📦 ثغرات اعتماديات بايثون (pip-audit):', _grab_prefixed('PIPAUDIT')),
+    'trufflehog': ('🔑 أسرار في تاريخ Git (TruffleHog — الأنواع بس):', _grab_prefixed('TRUFFLE', drop_total=True)),
+    'hadolint': ('🐳 ملاحظات Dockerfile (Hadolint):', _grab_prefixed('HADOLINT')),
+    'checkov': ('🏗️ إعدادات بنية تحتية (Checkov):', _grab_prefixed('CHECKOV')),
+    'shellcheck': ('🐚 ملاحظات سكربتات الشل (ShellCheck):', _grab_prefixed('SHELLCHECK')),
 }
 
 
@@ -640,7 +1176,7 @@ def collect(tool, domain, rep):
         if items:
             out.append((nm, header, items))
 
-    if tool in ('full', 'code', 'content', 'dalfox'):
+    if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud'):
         # أوضاع بتطلع تقرير مدمج بأقسام === tool ===
         for nm, body in sec_split(rep, tool):
             add(nm, body)
@@ -683,13 +1219,22 @@ CONFIG_CONFIRMED_IDS = {
     'tls-old', 'cert-expiry', 'dnssec-off', 'mixed-content', 'sri-missing',
     'csrf-missing', 'cors-wildcard', 'directory-listing', 'wp-outdated',
     'cross-domain-js', 'info-disclosure',
+    # v3: وقائع قابلة للملاحظة المباشرة أو موثقة برد الخادم نفسه
+    'dns-zone-transfer', 'cors-reflection', 'crlf-injection', 'graphql-audit',
+    's3-public', 'cloud-open', 'cloud-exists', 'cms-detected', 'dns-records',
+    'harvest-osint', 'mailsec-notes', 'spf-missing', 'dmarc-missing',
+    'dmarc-weak', 'mtasts-missing', 'sslyze-tls',
 }
 POTENTIAL_IDS = {
     'pii-disclosure', 'xss-suspect', 'sql-injection-suspect',
     'sensitive-paths', 'graphql-exposure', 'api-schema-public',
+    # v3: أنماط/تسجيلات محتاجة تحقق يدوي قبل اعتبارها خطر فعلي
+    'js-secret-pattern', 'typosquat-registered',
 }
 CONTENT_TOOLS = {'ffuf', 'ferox', 'gobuster', 'dirsearch', 'kiterunner'}
-CODE_TOOLS = {'semgrep', 'gitleaks', 'trivy', 'osv', 'retire'}
+CODE_TOOLS = {'semgrep', 'gitleaks', 'trivy', 'osv', 'retire',
+              'bandit', 'pipaudit', 'trufflehog', 'hadolint', 'checkov',
+              'shellcheck'}
 SEV_CVSS = {'critical': 9.0, 'high': 7.5, 'medium': 5.0, 'low': 2.5,
             'informational': 0.0, 'info': 0.0}
 
@@ -852,7 +1397,7 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         structured = build_structured(tool, domain, rep)
     manifest = manifest or []
     crit, high, med, low = counts
-    sections = dict(sec_split(rep, tool)) if tool in ('full', 'code', 'content', 'dalfox') else {tool: rep}
+    sections = dict(sec_split(rep, tool)) if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud') else {tool: rep}
     by_id = {e['id']: e for e in EXPLAINERS}
     code_mode = (tool == 'code')
     r = []
@@ -888,6 +1433,10 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         for l in rep.splitlines():
             if re.search(r'rdap|whois|registrar', l, re.I):
                 r.append('تسجيل: ' + l.strip()[:140])
+        # إثراء v3: سطور RDAP و ASN/geo بيكتبها الـ workflow في قسم recon
+        enr = [l.strip() for l in recon_body.splitlines()
+               if l.strip().startswith('RDAP ') or l.strip().startswith('ASN ')]
+        r += enr[:8]
         cdn = [l.strip() for l in recon_body.splitlines() if 'cloudflare' in l.lower() or 'cdn' in l.lower()]
         r += ['CDN/WAF: ' + x[:140] for x in cdn[:4]]
     r.append('')
@@ -902,6 +1451,12 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
             if nm == 'recon':
                 subs = [i for i in items if re.fullmatch(
                     r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+' + re.escape(domain), i, re.I)]
+        # v3: مضيفات theHarvester بتندمج في نفس القائمة (من غير تكرار)
+        for l in sections.get('harvester', '').splitlines():
+            m = re.match(r'^HARVEST host (\S+)$', l.strip())
+            if m and m.group(1).lower().endswith(domain.lower()) \
+                    and m.group(1).lower() != domain.lower() and m.group(1) not in subs:
+                subs.append(m.group(1))
         r += subs or ['مفيش نطاقات فرعية مسجلة.']
     r.append('')
 
@@ -925,6 +1480,8 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     for nm, _h, items in collect(tool, domain, rep):
         if nm == 'recon':
             tech += [i for i in items if i.startswith('تقنيات من WhatWeb')]
+        if nm == 'cmseek':
+            tech += ['نظام إدارة محتوى (CMSeeK): ' + i for i in items if i.startswith('CMSEEK ')]
     r += tech or ['لم يُفحص — مفيش بصمة تقنيات مسجلة.']
     r.append('')
 
@@ -933,7 +1490,8 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     if code_mode:
         r.append('لا ينطبق — فحص كود.')
     else:
-        tls = grab_testssl(sections.get('testssl', '')) + grab_sslscan(sections.get('sslscan', ''))
+        tls = grab_testssl(sections.get('testssl', '')) + grab_sslscan(sections.get('sslscan', '')) \
+            + _grab_prefixed('SSLYZE')(sections.get('sslyze', ''))
         r += tls or ['لم يُفحص — مفيش نتائج TLS مسجلة في التشغيلة دي.']
     r.append('')
 

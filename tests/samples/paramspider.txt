@@ -1,0 +1,3 @@
+https://example.com/search?q=FUZZ
+https://example.com/product?id=FUZZ&lang=FUZZ
+https://example.com/profile?user=FUZZ

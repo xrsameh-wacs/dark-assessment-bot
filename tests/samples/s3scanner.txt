@@ -1,0 +1,3 @@
+shop-example | bucket_exists | AuthUsers: [], AllUsers: [Read]
+backup-example | bucket_exists | AuthUsers: []
+gone-example | bucket_not_exist
