@@ -1,0 +1,5 @@
+# urlwatch URL list template (reference only — monitor.yml generates its own
+# state/urls.yaml from watchlist.json's web_watch entries automatically).
+# Format per entry in the generated YAML:
+# - name: Example homepage
+#   url: https://example.com/
