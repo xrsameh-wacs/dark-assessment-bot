@@ -325,7 +325,7 @@ def part2():
     import yaml
     wf_text = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'), encoding='utf-8').read()
     wf = yaml.safe_load(wf_text)
-    check('workflow v2: YAML سليم وشغلانتين (scan/code)', set(wf['jobs']) == {'scan', 'code'})
+    check('workflow v2: YAML سليم وشغلانتين (scan/code)', {'scan', 'code'} <= set(wf['jobs']))  # v4: اتضافت identity/watch
     inputs = wf[True]['workflow_dispatch']['inputs']
     check('workflow v2: الـ inputs زي v1 بالظبط', set(inputs) == {'tool', 'domain', 'chat', 'ts', 'sig'})
     for pat, label in [

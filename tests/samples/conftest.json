@@ -1,0 +1,28 @@
+[
+	{
+		"filename": "fixtures/Dockerfile",
+		"namespace": "main",
+		"successes": 1,
+		"failures": [
+			{
+				"msg": "Dockerfile بيستخدم وسم latest — ثبّت إصدار محدد",
+				"metadata": {
+					"query": "data.main.deny"
+				}
+			}
+		]
+	},
+	{
+		"filename": "fixtures/deploy.yaml",
+		"namespace": "main",
+		"successes": 1,
+		"failures": [
+			{
+				"msg": "الحاوية web شغالة بـ privileged — خطر على المضيف",
+				"metadata": {
+					"query": "data.main.deny"
+				}
+			}
+		]
+	}
+]

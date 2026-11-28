@@ -1,0 +1,2 @@
+{"name":"www.example.com.","type":"A","class":"IN","status":"NOERROR","data":{"answers":[{"name":"www.example.com.","type":"A","class":"IN","ttl":300,"data":"93.184.216.34"}]}}
+{"name":"mail.example.com.","type":"A","class":"IN","status":"NOERROR","data":{"answers":[{"name":"mail.example.com.","type":"A","class":"IN","ttl":300,"data":"93.184.216.35"}]}}

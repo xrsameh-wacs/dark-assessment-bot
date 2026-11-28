@@ -1,0 +1,4 @@
+[WARNING] [fixtures/config.yaml:3] password = yaml-fixture-secret-456
+[WARNING] [fixtures/config.yaml:5] secret_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+[WARNING] [fixtures/config.yaml:5] secret_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+[{"key": "password", "value": "yaml-fixture-secret-456", "file": "fixtures/config.yaml", "line": 3, "rule_id": "password", "message": "Password", "severity": "High"}, {"key": "secret_key", "value": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "file": "fixtures/config.yaml", "line": 5, "rule_id": "apikey", "message": "API key", "severity": "High"}, {"key": "secret_key", "value": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "file": "fixtures/config.yaml", "line": 5, "rule_id": "aws-secret", "message": "AWS Secret Access Key", "severity": "Critical"}]

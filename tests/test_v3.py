@@ -273,7 +273,7 @@ def main():
     check('workflow v3: مفيش dump ولا علم خطير لـ S3Scanner',
           's3scanner dump' not in wf and '--dangerous' not in wf)
     # ---------- الأداء: كاش + توقيت مراحل + ضبط سرعات ----------
-    check('workflow أداء: خطوتا actions/cache (فحص + كود)', wf.count('actions/cache@v4') == 2)
+    check('workflow أداء: خطوتا actions/cache (فحص + كود)', wf.count('actions/cache@v4') >= 2)  # v4: كاش إضافي لـ identity/watch
     check('workflow أداء: كاش قوالب Nuclei مربوط في تشغيل Docker', 'nuclei-templates":/root/nuclei-templates' in wf)
     check('workflow أداء: توقيت مراحل بينزل في المانيفست (STAGE)', 'stage_mark' in wf and '"STAGE"' in wf)
     check('workflow أداء: Nuclei مضبوط سريع-آمن (-rl 150 -c 25)', '-rl 150 -c 25' in wf)

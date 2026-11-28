@@ -1,0 +1,16 @@
+/home/hatch/workspace/v4lab/dl/OpenRedireX/openredirex.py:63: SyntaxWarning: invalid escape sequence '\;'
+  "////\;@example.com",
+/home/hatch/workspace/v4lab/dl/OpenRedireX/openredirex.py:141: SyntaxWarning: invalid escape sequence '\_'
+  banner = """
+
+   ____                   ____           ___               
+  / __ \____  ___  ____  / __ \___  ____/ (_)_______  _  __
+ / / / / __ \/ _ \/ __ \/ /_/ / _ \/ __  / / ___/ _ \| |/_/
+/ /_/ / /_/ /  __/ / / / _, _/  __/ /_/ / / /  /  __/>  <  
+\____/ .___/\___/_/ /_/_/ |_|\___/\__,_/_/_/   \___/_/|_|  
+    /_/                                                    
+
+    
+[INFO] Processing 1 URLs with 1 payloads.
+Processing:   0%|                              | 0/1 [00:00<?, ?url/s]                                                                      Processing:   0%|                              | 0/1 [00:00<?, ?url/s]Processing: 100%|█████████████████████| 1/1 [00:00<00:00, 129.61url/s]
+[INFO] http://127.0.0.1:8901/redir?next=http://127.0.0.1:8901/landed redirects to http://127.0.0.1:8901/redir?next=http://127.0.0.1:8901/landed

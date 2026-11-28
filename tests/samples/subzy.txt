@@ -1,0 +1,3 @@
+[ VULNERABLE] - dev.example.com [ S3]
+DISCUSSION: The subdomain points to an S3 bucket that does not exist.
+DOCUMENTATION: https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html

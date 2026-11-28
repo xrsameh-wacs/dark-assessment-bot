@@ -702,6 +702,681 @@ def convert_secretfinder(txt_path, out_path):
     return _wlines(out_path, L)
 
 
+# ------------------------------------------------------- محوّلات v4 -------
+_SEV_WORD = {'error': 'high', 'warning': 'medium', 'note': 'low', 'none': 'info'}
+
+
+def _sarif_converter(prefix):
+    """محوّل SARIF عام (CodeQL/OpenGrep/gosec/Kingfisher/Titus/Zizmor بـ
+    --format sarif): runs[].results[] → سطور '<PREFIX> [<sev>] rule file:line'.
+    القيم الحساسة مش بتتقرأ أصلاً — ruleId والمكان بس."""
+    def conv(json_path, out_path):
+        j = _load_json(json_path)
+        L = []
+        if isinstance(j, dict):
+            for run in (j.get('runs') or []):
+                for r in (run.get('results') or []):
+                    rule = r.get('ruleId') or 'unknown-rule'
+                    sev = _SEV_WORD.get((r.get('level') or 'warning').lower(), 'medium')
+                    locs = r.get('locations') or []
+                    uri, line = '', 0
+                    if locs:
+                        phys = (locs[0].get('physicalLocation') or {})
+                        uri = (phys.get('artifactLocation') or {}).get('uri', '')
+                        line = (phys.get('region') or {}).get('startLine', 0)
+                    L.append('%s [%s] %s %s:%s' % (prefix, sev, rule, uri, line))
+        if not L:
+            L.append('%s مفيش نتائج SARIF' % prefix)
+        return _wlines(out_path, L[:120])
+    return conv
+
+
+def _aggregate_secrets(prefix):
+    """تجميع أدوات الأسرار (Gitleaks-schema): أسماء قواعد وعدد وملفات بس —
+    حقل Secret/Match مش بيعدي من هنا أبداً (زي convert_gitleaks بالظبط)."""
+    def conv(json_path, out_path):
+        j = _load_json(json_path)
+        counts, files, total = {}, {}, 0
+        for item in (j if isinstance(j, list) else []):
+            total += 1
+            rule = item.get('RuleID') or item.get('rule_id') or 'unknown'
+            counts[rule] = counts.get(rule, 0) + 1
+            files.setdefault(rule, set()).add(item.get('File') or item.get('file') or '')
+        L = ['%s total %d' % (prefix, total)]
+        for rule in sorted(counts):
+            L.append('%s %s x%d في %d ملف' % (prefix, rule, counts[rule], len(files[rule])))
+        open(out_path, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
+        return total > 0 or isinstance(j, list)
+    return conv
+
+
+def convert_kingfisher(json_path, out_path):
+    """Kingfisher --format json (مع --no-validate دايماً): ملف فيه سطور INFO
+    وبعده JSON {"findings":[...]} — بنجمع rule id والملف بس، والقيم المتخزنة
+    في الـ finding مش بتتقرأ ولا بتتكتب."""
+    try:
+        raw = open(json_path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    j = None
+    for line in raw.splitlines():
+        ls = line.strip()
+        if ls.startswith('{"findings"'):
+            try:
+                cand = json.loads(ls)
+            except Exception:
+                cand = None
+            # Kingfisher بيطبع سطرين JSON: تفصيلي (findings قائمة) وملخص
+            # (findings رقم) — بناخد اللي قايمته حقيقية بس
+            if isinstance(cand, dict) and isinstance(cand.get('findings'), list):
+                j = cand
+    counts, files, total = {}, {}, 0
+    if isinstance(j, dict):
+        for f in (j.get('findings') or []):
+            total += 1
+            rule = ((f.get('rule') or {}).get('id') or (f.get('rule') or {}).get('name')
+                    or f.get('rule_id') or 'unknown')
+            counts[rule] = counts.get(rule, 0) + 1
+            loc = f.get('location') or f.get('path') or ''
+            if isinstance(loc, dict):
+                loc = loc.get('path') or loc.get('file') or ''
+            files.setdefault(rule, set()).add(str(loc))
+    L = ['KINGFISH total %d' % total]
+    for rule in sorted(counts):
+        L.append('KINGFISH %s x%d في %d ملف' % (rule, counts[rule], len(files[rule])))
+    return _wlines(out_path, L)
+
+
+def convert_zizmor(json_path, out_path):
+    """Zizmor --format json: قائمة findings فيها ident/severity/locations."""
+    j = _load_json(json_path)
+    L = []
+    for f in (j if isinstance(j, list) else []):
+        ident = f.get('ident') or 'unknown'
+        sev = (f.get('severity') or 'medium').lower()
+        locs = f.get('locations') or []
+        path = ''
+        if locs:
+            sym = locs[0].get('symbolic') or {}
+            path = (sym.get('annotation') or '') or str(locs[0].get('concrete', {}).get('location', ''))
+        L.append('ZIZMOR [%s] %s %s' % (sev, ident, path)[:150])
+    if not L:
+        L.append('ZIZMOR مفيش ملاحظات على GitHub Actions')
+    return _wlines(out_path, L[:80])
+
+
+def convert_flawfinder(csv_path, out_path):
+    """Flawfinder --csv: Level/File/Line/Category/Name — المستوى 0..5 بيتحول
+    لكلمة خطورة عشان cvss_from_text يلقطها."""
+    import csv as _csv
+    L = []
+    try:
+        with open(csv_path, encoding='utf-8', errors='replace', newline='') as fh:
+            for row in _csv.DictReader(fh):
+                try:
+                    lvl = int(row.get('Level') or 0)
+                except Exception:
+                    lvl = 0
+                sev = 'high' if lvl >= 4 else 'medium' if lvl == 3 else 'low' if lvl >= 1 else 'info'
+                L.append('FLAWF [%s] %s %s:%s' % (
+                    sev, row.get('Name') or row.get('Category') or 'flaw',
+                    row.get('File') or '', row.get('Line') or ''))
+    except Exception:
+        pass
+    if not L:
+        L.append('FLAWF مفيش ملاحظات')
+    return _wlines(out_path, L[:80])
+
+
+def convert_whispers(path, out_path):
+    """Whispers: سطر JSON array فيه {key, file, line, rule_id} — حقل value
+    مش بيعدي من هنا أبداً؛ تجميع بالأسماء والعدد بس زي Gitleaks."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    items = []
+    for line in raw.splitlines():
+        ls = line.strip()
+        if ls.startswith('[{'):
+            try:
+                items = json.loads(ls)
+            except Exception:
+                items = []
+    counts, total = {}, 0
+    for it in (items if isinstance(items, list) else []):
+        total += 1
+        rule = it.get('rule_id') or it.get('key') or 'unknown'
+        counts[rule] = counts.get(rule, 0) + 1
+    L = ['WHISP total %d' % total]
+    for rule in sorted(counts):
+        L.append('WHISP %s x%d' % (rule, counts[rule]))
+    return _wlines(out_path, L)
+
+
+def convert_parliament(path, out_path):
+    """Parliament (وضع --string لكل ملف سياسة): سطور
+    '<SEV> - <title> - ... - [<actions>] - {...}' → PARL [sev] title (actions)."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    L = []
+    for line in raw.splitlines():
+        m = re.match(r'^(CRITICAL|HIGH|MEDIUM|LOW|INFO)\s+-\s+(.+?)\s+-\s+', line.strip())
+        if m:
+            sev = m.group(1).lower()
+            acts = ''
+            ma = re.search(r"\[([^\]]{0,90})\]", line)
+            if ma:
+                acts = ' (%s)' % ma.group(1)
+            L.append('PARL [%s] %s%s' % (sev, m.group(2).strip(), acts)[:170])
+    if not L:
+        L.append('PARL مفيش ملاحظات على سياسات IAM')
+    return _wlines(out_path, L[:60])
+
+
+def convert_cloudsplaining(json_path, out_path):
+    """Cloudsplaining iam-findings: أقسام سياسات، وكل سياسة فيها مفاتيح مخاطر
+    (PrivilegeEscalation و DataExfiltration و...) بقيم {severity,...}."""
+    j = _load_json(json_path)
+    risks = ('PrivilegeEscalation', 'DataExfiltration', 'ResourceExposure',
+             'ServiceWildcard', 'CredentialsExposure', 'AssumeRole')
+    L = []
+    if isinstance(j, dict):
+        for section in ('customer_managed_policies', 'inline_policies',
+                        'aws_managed_policies', 'groups', 'users', 'roles'):
+            entries = j.get(section) or {}
+            if not isinstance(entries, dict):
+                continue
+            for pid, pol in entries.items():
+                if not isinstance(pol, dict):
+                    continue
+                for rk in risks:
+                    v = pol.get(rk)
+                    if v:
+                        sev = (v.get('severity') if isinstance(v, dict) else '') or 'high'
+                        L.append('IAM %s [%s] policy %s' % (rk, str(sev).lower(), pid)[:150])
+    if not L:
+        L.append('IAM مفيش مخاطر صلاحيات مكتشفة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_vacuum(json_path, out_path):
+    """Vacuum lint --format json: قائمة violations {code, path, severity}
+    (0=error 1=warn 2=info 3=hint) → VAC [sev] code path."""
+    j = _load_json(json_path)
+    sevmap = {0: 'medium', 1: 'low', 2: 'info', 3: 'info'}
+    L = []
+    for v in (j if isinstance(j, list) else []):
+        sev = sevmap.get(v.get('severity'), 'low')
+        pth = '/'.join(str(x) for x in (v.get('path') or [])[-3:])
+        L.append('VAC [%s] %s %s' % (sev, v.get('code') or 'rule', pth)[:160])
+    if not L:
+        L.append('VAC مخطط OpenAPI نضيف من ملاحظات الـ lint')
+    return _wlines(out_path, L[:60])
+
+
+def convert_syft(json_path, out_path):
+    """Syft SBOM (syft-json): جرد مكونات — معلومة مخزون بس، مش ثغرات."""
+    j = _load_json(json_path)
+    arts = (j.get('artifacts') if isinstance(j, dict) else None) or []
+    eco = {}
+    for a in arts:
+        t = a.get('type') or 'unknown'
+        eco[t] = eco.get(t, 0) + 1
+    summ = ', '.join('%s:%d' % (k, eco[k]) for k in sorted(eco))
+    L = ['SYFT packages %d (%s)' % (len(arts), summ)]
+    return _wlines(out_path, L)
+
+
+def convert_conftest(json_path, out_path):
+    """Conftest test --output json: [{filename, failures: [{msg}]}]."""
+    j = _load_json(json_path)
+    L = []
+    for item in (j if isinstance(j, list) else []):
+        for f in (item.get('failures') or []):
+            L.append('CONFTEST [medium] %s: %s' % (
+                item.get('filename') or '', (f.get('msg') or '')[:110])[:170])
+    if not L:
+        L.append('CONFTEST السياسات عدت من غير مخالفات')
+    return _wlines(out_path, L[:60])
+
+
+def _json_after_noise(path):
+    """يقرأ JSON بيبدأ بعد سطور لوج (terrascan/cfn-guard بيطبعوا قبل الـ JSON)."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        return None
+    i = raw.find('{')
+    if i < 0:
+        return None
+    try:
+        return json.loads(raw[i:])
+    except Exception:
+        return None
+
+
+def convert_terrascan(path, out_path):
+    """Terrascan scan --output json: {results: {violations: [...]}}."""
+    j = _json_after_noise(path)
+    L = []
+    viols = ((j or {}).get('results') or {}).get('violations') or []
+    for v in viols:
+        sev = (v.get('severity') or 'low').lower()
+        L.append('TERRA [%s] %s %s:%s' % (
+            sev, v.get('rule_name') or 'rule', v.get('file') or '',
+            v.get('line') or '')[:170])
+    if not L:
+        L.append('TERRA مفيش مخالفات IaC')
+    return _wlines(out_path, L[:80])
+
+
+def convert_polaris(json_path, out_path):
+    """Polaris audit --format json: Results[] فيها Results{checkId:{Success,
+    Message}} — المخالفات بس (Success=false)."""
+    j = _load_json(json_path)
+    L = []
+    for res in ((j or {}).get('Results') or []):
+        checks = res.get('Results') or {}
+        for cid, chk in checks.items():
+            if isinstance(chk, dict) and chk.get('Success') is False:
+                L.append('POLARIS [medium] %s %s/%s: %s' % (
+                    cid, res.get('Kind') or '', res.get('Name') or '',
+                    (chk.get('Message') or '')[:80])[:180])
+    if not L:
+        L.append('POLARIS إعدادات Kubernetes عدت الفحص')
+    return _wlines(out_path, L[:60])
+
+
+def convert_kubeaudit(path, out_path):
+    """Kubeaudit (نص): كتل '-- [level] Name' وبعدها 'Message: ...' و
+    'Container: x' → KUBEAUDIT [level] Name: msg."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    raw = strip_ansi(raw)
+    L = []
+    for block in re.split(r'\n--\s+', raw):
+        m = re.match(r'\[(error|warn|info)\]\s+(\S+)\s+Message:\s*(.+)', block.strip(), re.S)
+        if m:
+            lvl = {'error': 'medium', 'warn': 'low', 'info': 'info'}[m.group(1)]
+            msg = re.sub(r'\s+', ' ', m.group(3)).strip()
+            msg = re.split(r'\s+Metadata:', msg)[0]
+            L.append('KUBEAUDIT [%s] %s: %s' % (lvl, m.group(2), msg[:110])[:180])
+    if not L:
+        L.append('KUBEAUDIT مفيش ملاحظات')
+    return _wlines(out_path, L[:60])
+
+
+def convert_cfnguard(path, out_path):
+    """cfn-guard validate --output-format JSON: {status, not_compliant:
+    [{Rule: {name}}]} بعد سطرين نص."""
+    j = _json_after_noise(path)
+    L = []
+    for item in ((j or {}).get('not_compliant') or []):
+        rule = ((item.get('Rule') or {}).get('name')) or 'rule'
+        L.append('CFNG [medium] %s FAIL' % rule)
+    if not L:
+        L.append('CFNG قوالب CloudFormation عدت القواعد')
+    return _wlines(out_path, L[:40])
+
+
+def convert_grype(json_path, out_path):
+    """Grype --output json: {matches: [{vulnerability, artifact}]}."""
+    j = _load_json(json_path)
+    L = []
+    for m in ((j or {}).get('matches') or []):
+        v = m.get('vulnerability') or {}
+        a = m.get('artifact') or {}
+        sev = (v.get('severity') or 'low').lower()
+        locs = a.get('locations') or []
+        path = (locs[0].get('path') if locs else '') or ''
+        L.append('GRYPE [%s] %s in %s@%s (%s)' % (
+            sev, v.get('id') or 'CVE', a.get('name') or '?',
+            a.get('version') or '?', path)[:180])
+    if not L:
+        L.append('GRYPE مفيش ثغرات معروفة في المكونات')
+    return _wlines(out_path, L[:100])
+
+
+def convert_scorecard(json_path, out_path):
+    """OpenSSF Scorecard --format json: {score, checks: [{name, score,
+    reason}]} — بنعرض الفحوصات الضعيفة (≤7) بس + الدرجة الكلية."""
+    j = _load_json(json_path)
+    L = []
+    if isinstance(j, dict):
+        L.append('SCORE aggregate %.1f/10' % float(j.get('score') or 0))
+        for c in (j.get('checks') or []):
+            try:
+                sc = float(c.get('score'))
+            except Exception:
+                continue
+            if sc <= 7:
+                L.append('SCORE [low] %s %.0f/10: %s' % (
+                    c.get('name') or '', sc, (c.get('reason') or '')[:90])[:180])
+    if not L:
+        L.append('SCORE مفيش بيانات Scorecard')
+    return _wlines(out_path, L[:40])
+
+
+def convert_trustymail(json_path, out_path):
+    """Trustymail --json: قائمة دومينات فيها حقول SPF/DMARC/STARTTLS —
+    بنطلع سطور MAILSEC بنفس صياغة v3 عشان الشروحات تلقطها."""
+    j = _load_json(json_path)
+    L = []
+    for d in (j if isinstance(j, list) else []):
+        dom = d.get('Domain') or ''
+        if d.get('Valid SPF') is False or not d.get('SPF Record'):
+            L.append('MAILSEC spf missing or invalid (%s, trustymail)' % dom)
+        if not d.get('DMARC Record'):
+            L.append('MAILSEC dmarc missing (%s, trustymail)' % dom)
+        elif str(d.get('DMARC Policy') or '').lower() == 'none':
+            L.append('MAILSEC dmarc policy none (%s, trustymail)' % dom)
+        if d.get('Domain Supports SMTP') and d.get('Domain Supports STARTTLS') is False:
+            L.append('MAILSEC starttls missing on mail servers (%s, trustymail)' % dom)
+        if d.get('Live') is False:
+            L.append('MAILSEC trustymail: %s مش بيرد على الويب (live=false)' % dom)
+    if not L:
+        L.append('MAILSEC trustymail: أساسيات البريد سليمة')
+    return _wlines(out_path, L[:30])
+
+
+def convert_exiftool(json_path, out_path):
+    """ExifTool -j -G: قائمة ملفات بمفاتيح مجمعة — GPS أو مؤلف/برنامج بس
+    اللي بيتحولوا لنتائج (بيانات وصفية ممكن تكشف مكان/هوية)."""
+    j = _load_json(json_path)
+    L = []
+    for f in (j if isinstance(j, list) else []):
+        src = f.get('SourceFile') or ''
+        gps = [k for k in f if k.startswith('GPS:') and 'GPSVersion' not in k]
+        if gps:
+            L.append('EXIF [low] %s: بيانات GPS موجودة (%s)' % (src, gps[0].split(':')[-1]))
+        ident = [k for k in f if k.split(':')[-1] in
+                 ('Artist', 'Author', 'Creator', 'Software', 'Make', 'Model', 'HostComputer')]
+        if ident:
+            L.append('EXIF [info] %s: بيانات تعريفية (%s)' % (
+                src, ', '.join(k.split(':')[-1] for k in ident[:4])))
+    if not L:
+        L.append('EXIF مفيش بيانات وصفية حساسة')
+    return _wlines(out_path, L[:40])
+
+
+def convert_capa(json_path, out_path):
+    """capa -j: {rules: {name: {meta: {namespace}, matches: {...}}}} —
+    القدرات اللي ليها تطابقات بس."""
+    j = _load_json(json_path)
+    L = []
+    for name, r in (((j or {}).get('rules') or {}).items()):
+        if r.get('matches'):
+            ns = ((r.get('meta') or {}).get('namespace')) or ''
+            L.append('CAPA %s (%s)' % (name, ns)[:160])
+    if not L:
+        L.append('CAPA مفيش قدرات ملفتة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_oletools(path, out_path):
+    """مخرجات oleid + msodde (نص): مؤشرات OLE/DDE — سطور فيها Risk عالي أو
+    DDE/Macro مكتشفة بتتحول لنتائج من غير أي محتوى من الملف نفسه."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    L = []
+    for line in raw.splitlines():
+        ls = line.strip()
+        m = re.match(r'^(.{3,60}?)\s*\|\s*(.+?)\s*\|\s*(HIGH|MEDIUM)\s*$', ls)
+        if m and 'indicator' not in ls.lower():
+            L.append('OLE [medium] %s: %s' % (m.group(1).strip(), m.group(2).strip())[:160])
+        elif re.search(r'\bDDE\b', ls) and re.search(r'found|detect|link', ls, re.I):
+            L.append('OLE [medium] DDE field detected: %s' % ls[:90])
+    if not L:
+        L.append('OLE مفيش مؤشرات ماكرو/DDE')
+    return _wlines(out_path, L[:40])
+
+
+def convert_zdns(path, out_path):
+    """ZDNS (JSONL): {name, results: {TYPE: {status, data: {answers}}}} —
+    سطور جرد DNS (CAA/TXT/DMARC) بتثري قسم الاستطلاع."""
+    L = []
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except Exception:
+        lines = []
+    for line in lines:
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        name = j.get('name') or ''
+        for typ, res in (j.get('results') or {}).items():
+            if (res or {}).get('status') != 'NOERROR':
+                continue
+            answers = ((res.get('data') or {}).get('answers')) or []
+            vals = []
+            for a in answers[:3]:
+                v = a.get('answer') or a.get('value') or a.get('data') or ''
+                if v:
+                    vals.append(str(v)[:60])
+            if vals:
+                L.append('ZDNS %s %s: %s' % (name, typ, ' | '.join(vals))[:170])
+    if not L:
+        L.append('ZDNS مفيش سجلات إضافية')
+    return _wlines(out_path, L[:30])
+
+
+def convert_asnmap(path, out_path):
+    """asnmap -json (JSONL موثقة الصيغة): {input, as_number, as_name,
+    as_country, as_range} — جرد ASN/مزود الاستضافة."""
+    L = []
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except Exception:
+        lines = []
+    for line in lines:
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        if j.get('as_number'):
+            L.append('ASNMAP %s %s %s (%s) ranges %d' % (
+                j.get('input') or '', j.get('as_number'), j.get('as_name') or '',
+                j.get('as_country') or '', len(j.get('as_range') or []))[:170])
+    if not L:
+        L.append('ASNMAP مفيش بيانات ASN')
+    return _wlines(out_path, L[:20])
+
+
+def convert_massdns(path, out_path):
+    """massdns -o J (JSONL موثقة الصيغة): {name, status, data:{answers}} —
+    بنطلع الأسماء اللي اتحللت فعلياً وعناوينها."""
+    L = []
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except Exception:
+        lines = []
+    for line in lines:
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        if j.get('status') != 'NOERROR':
+            continue
+        answers = ((j.get('data') or {}).get('answers')) or []
+        ips = [str(a.get('data')) for a in answers if a.get('type') in ('A', 'AAAA') and a.get('data')]
+        if ips:
+            L.append('MASSDNS %s -> %s' % (j.get('name') or '', ', '.join(ips[:3]))[:160])
+    return _wlines(out_path, L[:60])
+
+
+def convert_sherlock(path, out_path):
+    """Sherlock stdout: سطور '[+] <Site>: <url>' للحسابات الموجودة."""
+    return _osint_lines(path, out_path, 'sherlock',
+                        r'^\[\+\]\s+([^:]+):\s+(https?://\S+)')
+
+
+def _osint_lines(path, out_path, tool, pattern):
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    L = []
+    for line in strip_ansi(raw).splitlines():
+        m = re.match(pattern, line.strip())
+        if m:
+            if m.lastindex and m.lastindex >= 2:
+                L.append('OSINT %s %s: %s' % (tool, m.group(1).strip(), m.group(2))[:170])
+            else:
+                L.append('OSINT %s %s' % (tool, m.group(1).strip())[:170])
+    if not L:
+        L.append('OSINT %s: مفيش حسابات ظاهرة' % tool)
+    return _wlines(out_path, L[:60])
+
+
+def convert_maigret(json_path, out_path):
+    """Maigret --json simple: قاموس {site: {status, url, ...}} — المواقع اللي
+    حالتها Claimed بس بتتحول لسطور OSINT."""
+    j = _load_json(json_path)
+    L = []
+    if isinstance(j, dict):
+        for site, info in j.items():
+            if not isinstance(info, dict):
+                continue
+            url = info.get('url_user') or info.get('url') or ''
+            hs = str(info.get('http_status') or '')
+            if url and (hs.startswith('2') or 'Claimed' in str(info.get('status') or '')):
+                L.append('OSINT maigret %s: %s' % (site, url)[:170])
+    if not L:
+        L.append('OSINT maigret: مفيش حسابات ظاهرة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_phoneinfoga(path, out_path):
+    """PhoneInfoga scan (نص): سطور Country/Carrier/International format —
+    جرد معلوماتي عن الرقم، من غير أي بيانات شخصية."""
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    L = []
+    for line in strip_ansi(raw).splitlines():
+        m = re.match(r'^(Country|Carrier|Line type|International format|Local format|Valid)\s*:\s*(.+)$',
+                     line.strip(), re.I)
+        if m:
+            L.append('OSINT phone %s: %s' % (m.group(1).lower(), m.group(2).strip()[:60])[:150])
+    if not L:
+        L.append('OSINT phone: مفيش بيانات')
+    return _wlines(out_path, L[:15])
+
+
+def convert_govulncheck(path, out_path):
+    """govulncheck -json: تدفق قيم JSON متتالية (مش JSONL سطر-لكل-قيمة؛
+    الإصدارات الحديثة بتطبعه مهيأ على أسطر كتير) — بنفك التدفق بـ raw_decode
+    وبنجمع رسائل {finding: {osv, trace[0].module}} حسب الثغرة والوحدة."""
+    counts = {}
+    try:
+        raw = open(path, encoding='utf-8', errors='replace').read()
+    except Exception:
+        raw = ''
+    dec = json.JSONDecoder()
+    idx, n = 0, len(raw)
+    while idx < n:
+        while idx < n and raw[idx] not in '{[':
+            idx += 1
+        if idx >= n:
+            break
+        try:
+            j, end = dec.raw_decode(raw, idx)
+        except Exception:
+            idx += 1
+            continue
+        idx = end
+        if not isinstance(j, dict):
+            continue
+        f = j.get('finding')
+        if not isinstance(f, dict):
+            continue
+        osv = f.get('osv') or 'GO-?'
+        trace = f.get('trace') or []
+        mod = ''
+        if trace and isinstance(trace[0], dict):
+            mod = trace[0].get('module') or ''
+        key = (osv, mod)
+        counts[key] = counts.get(key, 0) + 1
+    L = ['GOVULN [high] %s in %s' % (osv, mod) for (osv, mod) in sorted(counts)]
+    if not L:
+        L.append('GOVULN مفيش ثغرات Go معروفة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_cargoaudit(json_path, out_path):
+    """cargo audit --json: {vulnerabilities: {list: [{advisory, package}]}}."""
+    j = _load_json(json_path)
+    L = []
+    for v in (((j or {}).get('vulnerabilities') or {}).get('list') or []):
+        adv = v.get('advisory') or {}
+        pkg = v.get('package') or {}
+        # advisory.cvss في cargo-audit سلسلة متجه (CVSS:3.1/...) مش رقم
+        sev = 'high' if adv.get('cvss') else 'medium'
+        L.append('CARGO [%s] %s in %s@%s: %s' % (
+            sev, adv.get('id') or 'RUSTSEC', pkg.get('name') or '?',
+            pkg.get('version') or '?', (adv.get('title') or '')[:70])[:180])
+    if not L:
+        L.append('CARGO مفيش ثغرات Rust معروفة')
+    return _wlines(out_path, L[:60])
+
+
+
+def convert_kubescape(json_path, out_path):
+    """Kubescape --format json: summaryDetails.controls {id: {name, status}}
+    — الـ controls الفاشلة بس."""
+    j = _load_json(json_path)
+    L = []
+    controls = (((j or {}).get('summaryDetails') or {}).get('controls')) or {}
+    if isinstance(controls, dict):
+        for cid, c in controls.items():
+            if isinstance(c, dict) and c.get('status') == 'failed':
+                L.append('KUBESCAPE [medium] %s %s' % (cid, c.get('name') or '')[:170])
+    if not L:
+        L.append('KUBESCAPE مفيش ضوابط فاشلة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_socialanalyzer(json_path, out_path):
+    """social-analyzer --output json: {detected: [{link, ...}]}."""
+    j = _load_json(json_path)
+    L = []
+    for d in ((j or {}).get('detected') or []):
+        link = d.get('link') or ''
+        if link:
+            L.append('OSINT social %s' % link[:150])
+    if not L:
+        L.append('OSINT social: مفيش حسابات ظاهرة')
+    return _wlines(out_path, L[:60])
+
+
+def convert_wpprobe(json_path, out_path):
+    """WPProbe scan -o json: [{url, plugins: {name: {version, ...}},
+    themes: {...}}] — مكونات ووردبريس بإصداراتها."""
+    j = _load_json(json_path)
+    L = []
+    for site in (j if isinstance(j, list) else []):
+        for kind in ('plugins', 'themes'):
+            comps = site.get(kind) or {}
+            if isinstance(comps, dict):
+                for name, info in comps.items():
+                    ver = (info.get('version') if isinstance(info, dict) else '') or ''
+                    L.append('WPPROBE %s %s %s' % (kind[:-1], name, ver)[:160])
+    if not L:
+        L.append('WPPROBE مفيش مكونات ووردبريس مكتشفة')
+    return _wlines(out_path, L[:60])
+
+
+# ------------------------------------------------------- مستخرجات v4 -------
+
 CONVERTERS = {
     'wapiti': convert_wapiti,
     'schemathesis': convert_schemathesis,
@@ -726,6 +1401,42 @@ CONVERTERS = {
     'checkov': convert_checkov,
     'shellcheck': convert_shellcheck,
     'secretfinder': convert_secretfinder,
+    # v4
+    'codeql': _sarif_converter('CODEQL'),
+    'opengrep': _sarif_converter('OPENGREP'),
+    'gosec': _sarif_converter('GOSEC'),
+    'titus': _sarif_converter('TITUS'),
+    'betterleaks': _aggregate_secrets('BETTERLEAKS'),
+    'kingfisher': convert_kingfisher,
+    'zizmor': convert_zizmor,
+    'flawfinder': convert_flawfinder,
+    'whispers': convert_whispers,
+    'parliament': convert_parliament,
+    'cloudsplaining': convert_cloudsplaining,
+    'vacuum': convert_vacuum,
+    'syft': convert_syft,
+    'conftest': convert_conftest,
+    'terrascan': convert_terrascan,
+    'polaris': convert_polaris,
+    'kubeaudit': convert_kubeaudit,
+    'cfnguard': convert_cfnguard,
+    'grype': convert_grype,
+    'scorecard': convert_scorecard,
+    'trustymail': convert_trustymail,
+    'exiftool': convert_exiftool,
+    'capa': convert_capa,
+    'oletools': convert_oletools,
+    'zdns': convert_zdns,
+    'asnmap': convert_asnmap,
+    'massdns': convert_massdns,
+    'sherlock': convert_sherlock,
+    'maigret': convert_maigret,
+    'phoneinfoga': convert_phoneinfoga,
+    'govulncheck': convert_govulncheck,
+    'cargoaudit': convert_cargoaudit,
+    'kubescape': convert_kubescape,
+    'socialanalyzer': convert_socialanalyzer,
+    'wpprobe': convert_wpprobe,
 }
 
 
@@ -1109,6 +1820,304 @@ def grab_s3scanner(body):
     return res[:20]
 
 
+
+def grab_zgrab(body):
+    """zgrab2 http JSONL: سطر JSON لكل هدف فيه data.http.result.response."""
+    res = []
+    for line in body.splitlines():
+        ls = line.strip()
+        if not ls.startswith('{"ip"'):
+            continue
+        try:
+            j = json.loads(ls)
+        except Exception:
+            continue
+        for proto, d in ((j.get('data') or {}).items()):
+            resp = (((d or {}).get('result') or {}).get('response') or {})
+            if resp:
+                srv = ((resp.get('headers') or {}).get('server') or [''])[0]
+                res.append('ZGRAB %s:%s %s %s server=%s' % (
+                    j.get('ip'), d.get('port'), proto,
+                    resp.get('status_line') or '', srv)[:160])
+    return res[:30]
+
+
+def grab_fingerprintx(body):
+    """fingerprintx --json JSONL: {ip, port, protocol, version, metadata}."""
+    res = []
+    for line in body.splitlines():
+        ls = line.strip()
+        if not ls.startswith('{"ip"'):
+            continue
+        try:
+            j = json.loads(ls)
+        except Exception:
+            continue
+        techs = ((j.get('metadata') or {}).get('technologies')) or []
+        res.append('FPX %s:%s %s %s %s' % (
+            j.get('ip'), j.get('port'), j.get('protocol') or '',
+            j.get('version') or '', (' '.join(techs))[:40])[:160])
+    return res[:30]
+
+
+def grab_ehole(body):
+    """EHole finger -o JSON: [{url, cms, server, statuscode, title}] —
+    الـ workflow بيحط محتوى ملف الـ JSON جوه القسم."""
+    res = []
+    txt = body.strip()
+    i = txt.find('[')
+    if i >= 0:
+        try:
+            j = json.loads(txt[i:])
+        except Exception:
+            j = None
+        for it in (j if isinstance(j, list) else []):
+            label = it.get('cms') or it.get('server') or ''
+            res.append('EHOLE %s [%s] %s (%s)' % (
+                it.get('url') or '', it.get('statuscode') or '',
+                label, it.get('title') or '')[:160])
+    return res[:30]
+
+
+def grab_snally(body):
+    """snallygaster: سطور '[<check>] <url>' لملفات/مسارات حساسة مكشوفة."""
+    res = []
+    for line in body.splitlines():
+        m = re.match(r'^\[([a-z0-9_.-]+)\]\s+(https?://\S+)', line.strip(), re.I)
+        if m:
+            res.append('SNALLY %s %s' % (m.group(1), m.group(2))[:160])
+    return res[:30]
+
+
+def grab_dirhunt(body):
+    """dirhunt: سطور '[<status>] <url> (<type>)' — اكتشاف محتوى بوعي
+    بالـ catch-all (بيعلّم الـ FAKE 404)."""
+    res = []
+    for line in body.splitlines():
+        m = re.match(r'^\[(\d{3})\]\s+(https?://\S+)', line.strip())
+        if m and 'FAKE' not in line:
+            res.append(_content_line(m.group(1), m.group(2), ''))
+    return res[:50]
+
+
+def grab_kxss(body):
+    """kxss: 'URL: <u> Param: <p> Unfiltered: [<chars>]' — انعكاس باراميتر."""
+    res = []
+    for line in body.splitlines():
+        m = re.match(r'^URL:\s+(\S+)\s+Param:\s+(\S+)\s+Unfiltered:', line.strip())
+        if m:
+            res.append('KXSS %s param %s unfiltered' % (m.group(1), m.group(2))[:160])
+    return res[:30]
+
+
+def grab_x8(body):
+    """x8 (لازم --disable-progress-bar): سطور 'GET <url> % <param>' +
+    'reflects: <params>'."""
+    res = []
+    for line in body.splitlines():
+        ls = line.strip()
+        m = re.match(r'^(GET|POST)\s+(\S+)\s+%\s+(\S+)$', ls)
+        if m:
+            res.append('X8 %s param %s' % (m.group(2), m.group(3))[:160])
+    return res[:30]
+
+
+def grab_cariddi(body):
+    """cariddi -e -s: روابط مكتشفة + سطور أسرار '[ <type> ] <value> in <url>'
+    — القيمة بتتساب بره النتائج تماماً، بنسجل النوع والمكان بس."""
+    res, seen = [], set()
+    for line in body.splitlines():
+        ls = line.strip()
+        m = re.match(r'^\[\s*(.+?)\s*\]\s+\S+\s+in\s+(https?://\S+)', ls)
+        if m:
+            key = ('CARIDDI-SECRET %s in %s' % (m.group(1), m.group(2)))[:160]
+            if key not in seen:
+                seen.add(key)
+                res.append(key)
+            continue
+        if re.match(r'^https?://\S+$', ls) and ls not in seen:
+            seen.add(ls)
+            res.append('CARIDDI %s' % ls[:150])
+    return res[:50]
+
+
+def grab_mantra(body):
+    """Mantra (وضع stdin): سطور '[+] <url> [<secret>]' — السر نفسه مش
+    بيعدي، بنسجل وجود نمط سر في الرابط بس."""
+    res, seen = [], set()
+    for line in strip_ansi(body).splitlines():
+        m = re.match(r'^\[\+\]\s+(https?://\S+)\s+\[', line.strip())
+        if m and m.group(1) not in seen:
+            seen.add(m.group(1))
+            res.append('MANTRA-SECRET in %s' % m.group(1)[:130])
+    return res[:30]
+
+
+def grab_jsluice_urls(body):
+    """jsluice urls (JSONL): {url, type, filename} — نقاط نهاية من JS."""
+    res, seen = [], set()
+    for line in body.splitlines():
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        u = j.get('url') or ''
+        if u and u not in seen:
+            seen.add(u)
+            res.append('JSLUICE %s' % u[:150])
+    return res[:50]
+
+
+def grab_jsluice_secrets(body):
+    """jsluice secrets (JSONL): {kind, filename, severity} — حقل data.key
+    مش بيعدي من هنا أبداً."""
+    res = []
+    counts = {}
+    for line in body.splitlines():
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        key = (j.get('kind') or 'secret', j.get('filename') or '')
+        counts[key] = counts.get(key, 0) + 1
+    for (kind, f) in sorted(counts):
+        res.append('JSLUICE-SECRET %s in %s x%d' % (kind, f, counts[(kind, f)])[:160])
+    return res[:30]
+
+
+def grab_graphw00f(body):
+    """graphw00f: 'Discovered GraphQL Engine: (<name>)' + Technologies."""
+    res = []
+    for line in strip_ansi(body).splitlines():
+        m = re.search(r'Discovered GraphQL Engine:\s*\(([^)]+)\)', line)
+        if m:
+            res.append('GRAPHW00F GraphQL engine: %s' % m.group(1))
+        m2 = re.search(r'Found GraphQL at\s+(\S+)', line)
+        if m2:
+            res.append('GRAPHW00F endpoint: %s' % m2.group(1)[:120])
+    return res[:10]
+
+
+def grab_goctopus(body):
+    """goctopus (JSONL بـ -o): {url, schema_status, authenticated} —
+    schema_status=OPEN يعني introspection مفتوح."""
+    res = []
+    for line in body.splitlines():
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        st = j.get('schema_status') or ''
+        if st:
+            res.append('GOCTOPUS %s schema %s auth=%s' % (
+                j.get('url') or j.get('source') or '', st,
+                j.get('authenticated'))[:160])
+    return res[:10]
+
+
+def grab_smuggler(body):
+    """smuggler.py: إشارة الإيجاب من سورس الأداة حرفياً:
+    '[<mutation>]: Potential TECL/CLTE Issue Found - ...'."""
+    res = []
+    for line in strip_ansi(body).splitlines():
+        m = re.search(r'Potential (TECL|CLTE) Issue Found\s*-+\s*(.+)$', line)
+        if m:
+            res.append('SMUGGLER request smuggling potential %s: %s' % (
+                m.group(1), m.group(2).strip()[:90])[:170])
+    return res[:10]
+
+
+def grab_openredirex(body):
+    """OpenRedireX: سطور '[INFO] <filled> redirects to <chain>' و '[FOUND] ...'
+    — نتيجة بس لو سلسلة التحويل بتودي لهوست خارجي غير هوست الهدف."""
+    res = []
+    for line in strip_ansi(body).splitlines():
+        m = re.match(r'^\[(?:INFO|FOUND)\]\s+(\S+)\s+redirects to\s+(.+)$', line.strip())
+        if not m:
+            continue
+        filled, chain = m.group(1), m.group(2)
+        hosts = set(re.findall(r'https?://([^/\s]+)', chain))
+        src_host = re.findall(r'https?://([^/\s]+)', filled)
+        if src_host:
+            hosts.discard(src_host[0])
+        # الـ payload نفسه جوه filled — الهوست الخارجي الحقيقي بيبان في آخر السلسلة
+        ext = [h for h in hosts]
+        if ext:
+            res.append('OPENREDIREX open redirect %s -> %s' % (filled[:90], ext[-1])[:170])
+    return res[:20]
+
+
+def grab_xnlinkfinder(body):
+    """xnLinkFinder: روابط/مسارات سطر سطر (زي LinkFinder)."""
+    return grab_linkfinder(body)
+
+
+def grab_subzy(body):
+    """subzy (الصيغة من سورس الأداة runner/process.go):
+    '[ VULNERABLE ] - <sub> [ <service> ]'."""
+    res = []
+    for line in strip_ansi(body).splitlines():
+        m = re.match(r'\[\s*VULNERABLE\s*\]\s*-\s*(\S+)\s*\[\s*([^\]]+)\]', line.strip())
+        if m:
+            res.append('SUBZY [high] %s takeover via %s' % (m.group(1), m.group(2).strip())[:170])
+    return res[:30]
+
+
+def grab_yara(body):
+    """YARA: سطور '<RuleName> <file>' للمطابقات."""
+    res = []
+    for line in body.splitlines():
+        m = re.match(r'^(\w+)\s+(\S+)$', line.strip())
+        if m and not line.startswith(('yara', 'warning')):
+            res.append('YARA %s in %s' % (m.group(1), m.group(2))[:160])
+    return res[:40]
+
+
+def grab_urlwatch(body):
+    """urlwatch: سطور 'NN. CHANGED: <url>' و 'NN. NEW: <url>' — بنعرض
+    المتغيرة بس كنتيجة (الجديدة دي أول لقطة/خط أساس)."""
+    res = []
+    for line in body.splitlines():
+        m = re.match(r'^\d+\.\s+CHANGED:\s+(\S+)', line.strip())
+        if m:
+            res.append('URLWATCH changed: %s' % m.group(1)[:130])
+    return res[:20]
+
+
+def grab_masscan(body):
+    """masscan -oJ (صيغة موثقة): [{ip, ports: [{port, proto, status,
+    service: {name, banner}}]}] → سطور '/tcp open' زي nmap."""
+    res = []
+    txt = body.strip()
+    if txt.startswith('['):
+        try:
+            j = json.loads(txt)
+        except Exception:
+            j = None
+        for host in (j if isinstance(j, list) else []):
+            for p in (host.get('ports') or []):
+                if p.get('status') == 'open':
+                    svc = ((p.get('service') or {}).get('name')) or ''
+                    res.append('MASSCAN %s: %s/%s open %s' % (
+                        host.get('ip'), p.get('port'), p.get('proto') or 'tcp', svc)[:150])
+    return res[:40]
+
+
+def grab_sshaudit(body):
+    """ssh-audit (نص): سطور خوارزميات عليها [fail] أو [warn] في آخرها،
+    وسطر (gen) banner — بنطلع التحذيرات والفشل بس + البانر معلومة."""
+    res = []
+    for line in strip_ansi(body).splitlines():
+        ls = line.strip()
+        m = re.match(r'^\((\w+)\)\s+(\S+)\s+--\s+\[(fail|warn)\]\s*(.*)$', ls)
+        if m:
+            sev = 'high' if m.group(3) == 'fail' else 'medium'
+            res.append('SSHAUDIT [%s] %s %s: %s' % (sev, m.group(1), m.group(2), m.group(4)[:70])[:170])
+        elif ls.startswith('(gen) banner:'):
+            res.append('SSHAUDIT %s' % ls[:130])
+    return res[:40]
+
+
 GRABBERS = {
     'nmap': ('🔌 البورتات والخدمات المفتوحة (nmap):', grab_nmap),
     'rustscan': ('⚡ بورتات سريعة (RustScan):', grab_rustscan),
@@ -1155,6 +2164,62 @@ GRABBERS = {
     'hadolint': ('🐳 ملاحظات Dockerfile (Hadolint):', _grab_prefixed('HADOLINT')),
     'checkov': ('🏗️ إعدادات بنية تحتية (Checkov):', _grab_prefixed('CHECKOV')),
     'shellcheck': ('🐚 ملاحظات سكربتات الشل (ShellCheck):', _grab_prefixed('SHELLCHECK')),
+    # v4
+    'zgrab2': ('🛰️ بصمات خدمات (zgrab2):', grab_zgrab),
+    'fingerprintx': ('🛰️ بصمات خدمات (fingerprintx):', grab_fingerprintx),
+    'ehole': ('🧩 بصمات أنظمة (EHole):', grab_ehole),
+    'snallygaster': ('🗃️ ملفات حساسة مكشوفة (snallygaster):', grab_snally),
+    'dirhunt': ('🗂️ مسارات لقاها Dirhunt:', grab_dirhunt),
+    'kxss': ('🪞 انعكاس باراميترات (kxss):', grab_kxss),
+    'x8': ('🎛️ باراميترات مخفية/منعكسة (x8):', grab_x8),
+    'cariddi': ('🕷️ زحف وروابط وأسرار (cariddi):', grab_cariddi),
+    'mantra': ('🗝️ أنماط أسرار في JS (Mantra — الوجود بس):', grab_mantra),
+    'jsluice': ('🔗 نقاط نهاية من JS (jsluice):', grab_jsluice_urls),
+    'jsluicesec': ('🗝️ أسرار في JS (jsluice — الأنواع بس):', grab_jsluice_secrets),
+    'graphw00f': ('🔮 بصمة محرك GraphQL (graphw00f):', grab_graphw00f),
+    'goctopus': ('🔮 فحص GraphQL (goctopus):', grab_goctopus),
+    'smuggler': ('🧨 كشف تهريب الطلبات (smuggler):', grab_smuggler),
+    'openredirex': ('↪️ كشف التحويل المفتوح (OpenRedireX):', grab_openredirex),
+    'xnlinkfinder': ('🔗 نقاط نهاية من JS (xnLinkFinder):', grab_xnlinkfinder),
+    'subzy': ('🎯 نطاقات فرعية معرضة للاستيلاء (subzy):', grab_subzy),
+    'yara': ('🦠 توقيعات YARA:', grab_yara),
+    'urlwatch': ('👀 تغيّرات محتوى (urlwatch):', grab_urlwatch),
+    'masscan': ('⚡ بورتات سريعة (masscan):', grab_masscan),
+    'sshaudit': ('🔐 تدقيق SSH (ssh-audit):', grab_sshaudit),
+    'codeql': ('🧬 نتائج CodeQL:', _grab_prefixed('CODEQL')),
+    'opengrep': ('🧬 نتائج Opengrep:', _grab_prefixed('OPENGREP')),
+    'gosec': ('🧬 نتائج Gosec (كود Go):', _grab_prefixed('GOSEC')),
+    'titus': ('🔑 نتائج Titus (أسرار — أسماء قواعد بس):', _grab_prefixed('TITUS', drop_total=False)),
+    'betterleaks': ('🔑 نتائج Betterleaks (أسرار — أسماء قواعد بس):', _grab_prefixed('BETTERLEAKS', drop_total=True)),
+    'kingfisher': ('🔑 نتائج Kingfisher (أسرار من غير تحقق — أسماء بس):', _grab_prefixed('KINGFISH', drop_total=True)),
+    'zizmor': ('⚙️ أمان GitHub Actions (Zizmor):', _grab_prefixed('ZIZMOR')),
+    'flawfinder': ('🧬 نتائج Flawfinder (كود C/C++):', _grab_prefixed('FLAWF')),
+    'whispers': ('🔑 نتائج Whispers (أسرار — أسماء بس):', _grab_prefixed('WHISP', drop_total=True)),
+    'parliament': ('☁️ تدقيق سياسات IAM (Parliament):', _grab_prefixed('PARL')),
+    'cloudsplaining': ('☁️ مخاطر صلاحيات IAM (Cloudsplaining):', _grab_prefixed('IAM')),
+    'vacuum': ('📜 فحص مخطط OpenAPI (Vacuum):', _grab_prefixed('VAC')),
+    'syft': ('📦 جرد مكونات SBOM (Syft):', _grab_prefixed('SYFT')),
+    'conftest': ('🏗️ سياسات IaC (Conftest):', _grab_prefixed('CONFTEST')),
+    'terrascan': ('🏗️ مخالفات IaC (Terrascan):', _grab_prefixed('TERRA')),
+    'polaris': ('☸️ إعدادات Kubernetes (Polaris):', _grab_prefixed('POLARIS')),
+    'kubeaudit': ('☸️ تدقيق Kubernetes (Kubeaudit):', _grab_prefixed('KUBEAUDIT')),
+    'kubescape': ('☸️ أمان Kubernetes (Kubescape):', _grab_prefixed('KUBESCAPE')),
+    'cfnguard': ('🏗️ قواعد CloudFormation (cfn-guard):', _grab_prefixed('CFNG')),
+    'grype': ('📦 ثغرات مكونات (Grype):', _grab_prefixed('GRYPE')),
+    'scorecard': ('🏅 وضع أمان المستودع (Scorecard):', _grab_prefixed('SCORE')),
+    'exiftool': ('🖼️ بيانات وصفية (ExifTool):', _grab_prefixed('EXIF')),
+    'capa': ('🧠 قدرات ملفات تنفيذية (capa):', _grab_prefixed('CAPA')),
+    'oletools': ('📄 مؤشرات ماكرو/DDE (OLETools):', _grab_prefixed('OLE')),
+    'zdns': ('🧭 سجلات DNS سريعة (zdns):', _grab_prefixed('ZDNS')),
+    'asnmap': ('🌐 بيانات ASN والاستضافة (asnmap):', _grab_prefixed('ASNMAP')),
+    'massdns': ('🧭 تحليل DNS جماعي (massdns):', _grab_prefixed('MASSDNS')),
+    'sherlock': ('🕵️ حسابات بنفس الاسم (Sherlock):', _grab_prefixed('OSINT sherlock')),
+    'maigret': ('🕵️ حسابات بنفس الاسم (Maigret):', _grab_prefixed('OSINT maigret')),
+    'phoneinfoga': ('📱 معلومات رقم الهاتف (PhoneInfoga):', _grab_prefixed('OSINT phone')),
+    'govulncheck': ('📦 ثغرات اعتماديات Go (govulncheck):', _grab_prefixed('GOVULN')),
+    'cargoaudit': ('📦 ثغرات اعتماديات Rust (cargo-audit):', _grab_prefixed('CARGO')),
+    'socialanalyzer': ('🕵️ حسابات (social-analyzer):', _grab_prefixed('OSINT social')),
+    'wpprobe': ('🧩 مكونات ووردبريس (WPProbe):', _grab_prefixed('WPPROBE')),
 }
 
 
@@ -1176,7 +2241,7 @@ def collect(tool, domain, rep):
         if items:
             out.append((nm, header, items))
 
-    if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud'):
+    if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud', 'reconx', 'identity', 'watch'):
         # أوضاع بتطلع تقرير مدمج بأقسام === tool ===
         for nm, body in sec_split(rep, tool):
             add(nm, body)
@@ -1224,17 +2289,30 @@ CONFIG_CONFIRMED_IDS = {
     's3-public', 'cloud-open', 'cloud-exists', 'cms-detected', 'dns-records',
     'harvest-osint', 'mailsec-notes', 'spf-missing', 'dmarc-missing',
     'dmarc-weak', 'mtasts-missing', 'sslyze-tls',
+    # v4: وقائع ملاحظة مباشرة أو موثقة من الأداة نفسها
+    'subdomain-takeover', 'ssh-audit', 'iam-policy', 'starttls-missing',
+    'k8s-posture', 'malware-signature', 'office-macro', 'file-metadata',
+    'open-redirect', 'gha-security', 'iac-misconfig',
 }
 POTENTIAL_IDS = {
     'pii-disclosure', 'xss-suspect', 'sql-injection-suspect',
     'sensitive-paths', 'graphql-exposure', 'api-schema-public',
     # v3: أنماط/تسجيلات محتاجة تحقق يدوي قبل اعتبارها خطر فعلي
     'js-secret-pattern', 'typosquat-registered',
+    # v4: اشتباهات مبنية على نمط/انعكاس — محتاجة تحقق يدوي
+    'request-smuggling', 'reflected-param', 'openapi-lint',
 }
-CONTENT_TOOLS = {'ffuf', 'ferox', 'gobuster', 'dirsearch', 'kiterunner'}
+CONTENT_TOOLS = {'ffuf', 'ferox', 'gobuster', 'dirsearch', 'kiterunner', 'dirhunt'}
 CODE_TOOLS = {'semgrep', 'gitleaks', 'trivy', 'osv', 'retire',
               'bandit', 'pipaudit', 'trufflehog', 'hadolint', 'checkov',
-              'shellcheck'}
+              'shellcheck',
+              # v4
+              'codeql', 'opengrep', 'gosec', 'titus', 'betterleaks',
+              'kingfisher', 'zizmor', 'flawfinder', 'whispers', 'grype',
+              'scorecard', 'parliament', 'cloudsplaining', 'terrascan',
+              'conftest', 'cfnguard', 'kubeaudit', 'polaris',
+              'kubescape', 'exiftool', 'yara', 'oletools',
+              'capa', 'govulncheck', 'cargoaudit', 'syft'}
 SEV_CVSS = {'critical': 9.0, 'high': 7.5, 'medium': 5.0, 'low': 2.5,
             'informational': 0.0, 'info': 0.0}
 

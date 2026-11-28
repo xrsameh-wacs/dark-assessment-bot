@@ -1,0 +1,7 @@
+msodde 0.60.2 - http://decalage.info/python/oletools
+THIS IS WORK IN PROGRESS - Check updates regularly!
+Please report any issue at https://github.com/decalage2/oletools/issues
+
+Opening file: fixtures/fixture.rtf
+DDE Links:
+DDEAUTO c:\windows\system32\cmd.exe "/k calc.exe"

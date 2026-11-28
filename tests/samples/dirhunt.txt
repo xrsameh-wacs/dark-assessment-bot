@@ -1,0 +1,219 @@
+Welcome to Dirhunt v1.0.0 using Python 3.12.3
+Starting...
+[302] http://127.0.0.1:8901/redir  (Redirect)
+    Redirect to: http://127.0.0.1:8901/redir
+[200] http://127.0.0.1:8901/search  (HTML document)
+[200] http://127.0.0.1:8901/  (HTML document)
+[404] http://127.0.0.1:8901/static/  (Not Found) (FAKE 404)
+[404] http://127.0.0.1:8901/internal/  (Not Found)
+[404] http://127.0.0.1:8901/api/  (Not Found)
+[404] http://127.0.0.1:8901/api/v2/  (Not Found)
+[ERROR] Error on Crt.sh source: 502 Server Error: Bad Gateway for url: https://crt.sh/?q=127.0.0.1&output=json
+[ERROR] http://127.0.0.1:80/ (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: / (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/!XML (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /!XML (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22%20%22Opera/7.11%20(Windows%20NT%205.1 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20%22Opera/7.11%20(Windows%20NT%205.1 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22%20%22Mozilla/4.0%20(compatible (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20%22Mozilla/4.0%20(compatible (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22$login_page/ (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22$login_page/ (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/"", (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%22, (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22%20+%20ad[x][1]%20+%20%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20+%20ad%5Bx%5D%5B1%5D%20+%20%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22%20+%20_legend%5Bi%5D%5B1%5D%20+%20%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20+%20_legend%5Bi%5D%5B1%5D%20+%20%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22) (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22) (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22%20+%20boardurl%20+%20%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20+%20boardurl%20+%20%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/"+FileName+".txt (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22+FileName+%22.txt (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22+victim[blah][2]+%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22+victim%5Bblah%5D%5B2%5D+%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22+forumTI+%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22+forumTI+%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22+wBSrc+%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22+wBSrc+%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22/cgi-bin/open_internet.cgi/%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22/cgi-bin/open_internet.cgi/%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/%22%20+%20userlink%20+%20%22 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20+%20userlink%20+%20%22 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/$/login (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$/login (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%22your (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22your (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%2224901e/sirimetu/combbs.cgi (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%2224901e/sirimetu/combbs.cgi (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/$_admin_$host (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$_admin_$host (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/$_admin_$state (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$_admin_$state (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/$_admin_$conf (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$_admin_$conf (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/$1 (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$1 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1/$InstallDir%7Dgerendaikuan/21.html (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$InstallDir%7Dgerendaikuan/21.html (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))Traceback (most recent call last):
+Traceback (most recent call last):
+
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 239, in _new_conn
+    sock = connection.create_connection(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 239, in _new_conn
+    sock = connection.create_connection(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/connection.py", line 85, in create_connection
+    raise err
+[ERROR]  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/connection.py", line 85, in create_connection
+    raise err
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/connection.py", line 73, in create_connection
+    sock.connect(sa)
+ http://127.0.0.1:80/$hellophp.php ConnectionRefusedError: [Errno 111] Connection refused
+
+The above exception was the direct cause of the following exception:
+
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$hellophp.php (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/connection.py", line 73, in create_connection
+    sock.connect(sa)
+Traceback (most recent call last):
+
+[ERROR]ConnectionRefusedError: [Errno 111] Connection refused
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+
+The above exception was the direct cause of the following exception:
+
+ http://127.0.0.1:80/$subst('member.list (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$subst('member.list (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+Traceback (most recent call last):
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 499, in _make_request
+    conn.request(
+[ERROR] http://127.0.0.1:80/$list (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$list (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 567, in request
+    self.endheaders()
+  File "/usr/lib/python3.12/http/client.py", line 1360, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib/python3.12/http/client.py", line 1120, in _send_output
+    self.send(msg)
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 499, in _make_request
+    conn.request(
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 567, in request
+    self.endheaders()
+  File "/usr/lib/python3.12/http/client.py", line 1360, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+
+[ERROR] http://127.0.0.1:80/%20/   File "/usr/lib/python3.12/http/client.py", line 1064, in send
+    self.connect()
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 398, in connect
+    self.sock = self._new_conn()
+                ^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 254, in _new_conn
+    raise NewConnectionError(
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%20/ (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+[ERROR] http://127.0.0.1:80/%20/%20/   File "/usr/lib/python3.12/http/client.py", line 1120, in _send_output
+    self.send(msg)
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%20/%20/ (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+  File "/usr/lib/python3.12/http/client.py", line 1064, in send
+    self.connect()
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 398, in connect
+    self.sock = self._new_conn()
+                ^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connection.py", line 254, in _new_conn
+    raise NewConnectionError(
+urllib3.exceptions.NewConnectionError: HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused
+urllib3.exceptions.NewConnectionError: HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused
+
+The above exception was the direct cause of the following exception:
+
+
+The above exception was the direct cause of the following exception:
+
+[ERROR] http://127.0.0.1:80/%1b$B!A%1b(B Traceback (most recent call last):
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%1B$B!A%1B(B (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))Traceback (most recent call last):
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/adapters.py", line 696, in send
+    resp = conn.urlopen(
+           ^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+              ^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/retry.py", line 555, in increment
+    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib3.exceptions.MaxRetryError: HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20%22Opera/7.11%20(Windows%20NT%205.1 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused"))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/adapters.py", line 696, in send
+    resp = conn.urlopen(
+           ^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 57, in start
+    with session.get(self.url.url, stream=True, verify=False, timeout=self.timeout,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/sessions.py", line 48, in wrap
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/sessions.py", line 111, in get
+    response = self.session.get(url, **kw)  # kwargs with proxies
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+              ^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 671, in get
+    return self.request("GET", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/urllib3/util/retry.py", line 555, in increment
+    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib3.exceptions.MaxRetryError: HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$_admin_$state (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused"))
+
+During handling of the above exception, another exception occurred:
+
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Traceback (most recent call last):
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR] http://127.0.0.1:80/$val_hanmir (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$val_hanmir (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 57, in start
+    with session.get(self.url.url, stream=True, verify=False, timeout=self.timeout,
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/adapters.py", line 729, in send
+    raise ConnectionError(e, request=request)
+[ERROR] http://127.0.0.1:80/%%%%   File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/sessions.py", line 48, in wrap
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+requests.exceptions.ConnectionError: HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%22%20%22Opera/7.11%20(Windows%20NT%205.1 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused"))
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/sessions.py", line 111, in get
+    response = self.session.get(url, **kw)  # kwargs with proxies
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 671, in get
+    return self.request("GET", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/requests/adapters.py", line 729, in send
+    raise ConnectionError(e, request=request)
+requests.exceptions.ConnectionError: HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /$_admin_$state (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused"))
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%25%25%25%25 (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/exceptions.py", line 47, in wrapped
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+
+During handling of the above exception, another exception occurred:
+
+
+Traceback (most recent call last):
+[ERROR] http://127.0.0.1/%20http://img.photobucket.com/albums/v692/R_A_Z_O_R_B_L_A_D_E_K_I_S_S_E_S/Masquerade%20Project/Board%20Markers/top.gif (HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%20http://img.photobucket.com/albums/v692/R_A_Z_O_R_B_L_A_D_E_K_I_S_S_E_S/Masquerade%20Project/Board%20Markers/top.gif (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 79, in start
+    self.close()
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/exceptions.py", line 47, in wrapped
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 79, in start
+    self.close()
+[ERROR] http://127.0.0.1:80/%20%20it   File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 134, in close
+    del self.crawler.processing[self.url.url]
+        ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/v4lab/venvs/main/lib/python3.12/site-packages/dirhunt/crawler_url.py", line 134, in close
+    del self.crawler.processing[self.url.url]
+        ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+KeyError: 'http://127.0.0.1:80/$_admin_$state'
+KeyError: 'http://127.0.0.1:80/%22%20%22Opera/7.11%20(Windows%20NT%205.1'
+(HTTPConnectionPool(host='127.0.0.1', port=80): Max retries exceeded with url: /%20%20it (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=80): Failed to establish a new connection: [Errno 111] Connection refused")))
+Results limit reached (1000). Finishing...
+No interesting files detected ¯\_(ツ)_/¯
+http://127.0.0.1:8901/
+http://127.0.0.1:8901/search
+http://127.0.0.1:8901/static/

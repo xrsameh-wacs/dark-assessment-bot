@@ -1,0 +1,1 @@
+{"ip":"127.0.0.1","port":8901,"protocol":"http","tls":false,"transport":"tcp","version":"BaseHTTP/0.6 Python/3.12.3","metadata":{"status":"200 OK","statusCode":200,"responseHeaders":{"Content-Type":["text/html"],"Date":["Sat, 28 Nov 2026 20:00:03 GMT"],"Server":["BaseHTTP/0.6 Python/3.12.3"]},"technologies":["Python:3.12.3"],"cpes":["cpe:2.3:a:python:python:*:*:*:*:*:*:*:*"]}}

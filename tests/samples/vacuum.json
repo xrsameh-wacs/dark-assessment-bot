@@ -1,0 +1,238 @@
+[
+  {
+    "code": "oas3-missing-example",
+    "path": [
+      "paths",
+      "/users",
+      "post",
+      "requestBody",
+      "content",
+      "application/json"
+    ],
+    "message": "media type is missing `examples` or `example`",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 54
+      },
+      "end": {
+        "line": 2,
+        "character": 54
+      }
+    },
+    "source": "/home/hatch/workspace/v4lab/fixtures/openapi.json"
+  },
+  {
+    "code": "oas3-missing-example",
+    "path": [
+      "paths",
+      "/users"
+    ],
+    "message": "media type schema property `name` is missing `examples` or `example`",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 95
+      },
+      "end": {
+        "line": 2,
+        "character": 95
+      }
+    },
+    "source": "/home/hatch/workspace/v4lab/fixtures/openapi.json"
+  },
+  {
+    "code": "info-description",
+    "path": [
+      "info"
+    ],
+    "message": "`info` section must have a `description`",
+    "severity": 0,
+    "range": {
+      "start": {
+        "line": 0,
+        "character": 19
+      },
+      "end": {
+        "line": 0,
+        "character": 25
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-description",
+    "path": [
+      "paths",
+      "/users",
+      "get"
+    ],
+    "message": "operation method `GET` at path `/users` is missing a description or summary",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 1,
+        "character": 20
+      },
+      "end": {
+        "line": 1,
+        "character": 25
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-operationId",
+    "path": [
+      "paths",
+      "/users",
+      "get"
+    ],
+    "message": "the `GET` operation does not contain an `operationId`",
+    "severity": 0,
+    "range": {
+      "start": {
+        "line": 1,
+        "character": 20
+      },
+      "end": {
+        "line": 1,
+        "character": 25
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-tags",
+    "path": [
+      "paths",
+      "/users",
+      "get"
+    ],
+    "message": "tags for `GET` operation are missing",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 1,
+        "character": 20
+      },
+      "end": {
+        "line": 1,
+        "character": 25
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-description",
+    "path": [
+      "paths",
+      "/users",
+      "post"
+    ],
+    "message": "operation method `POST` at path `/users` is missing a description or summary",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 1
+      },
+      "end": {
+        "line": 2,
+        "character": 7
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-operationId",
+    "path": [
+      "paths",
+      "/users",
+      "post"
+    ],
+    "message": "the `POST` operation does not contain an `operationId`",
+    "severity": 0,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 1
+      },
+      "end": {
+        "line": 2,
+        "character": 7
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-tags",
+    "path": [
+      "paths",
+      "/users",
+      "post"
+    ],
+    "message": "tags for `POST` operation are missing",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 1
+      },
+      "end": {
+        "line": 2,
+        "character": 7
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "operation-description",
+    "path": [
+      "paths",
+      "/users",
+      "post",
+      "requestBody"
+    ],
+    "message": "operation method `POST` `requestBody` at path `/users` is missing a `description`",
+    "severity": 1,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 9
+      },
+      "end": {
+        "line": 2,
+        "character": 22
+      }
+    },
+    "source": "fixtures/openapi.json"
+  },
+  {
+    "code": "description-duplication",
+    "path": [
+      "paths",
+      "/users",
+      "post",
+      "responses",
+      "200",
+      "description"
+    ],
+    "message": "Description at line `3` is a duplicate of line `2`",
+    "severity": 2,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 159
+      },
+      "end": {
+        "line": 2,
+        "character": 163
+      }
+    },
+    "source": "fixtures/openapi.json"
+  }
+]
+failed with 3 errors

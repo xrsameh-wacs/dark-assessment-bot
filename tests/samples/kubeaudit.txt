@@ -1,0 +1,59 @@
+[33m
+[Deprecation Notice]: Kubeaudit is planned for deprecation by October 2024.
+We are actively seeking maintainers who are interested in taking over the stewardship of this project. If you are passionate about continuing its development and maintenance, please reach out to us.
+For users looking for alternatives, we recommend transitioning to Kubebench, which offers similar functionality and is actively maintained.
+Thank you to the community for your contributions and support.[0m
+[33m
+[WARNING]: kubernetes.io for override labels will soon be deprecated. Please, update them to use kubeaudit.io instead.[0m
+[36m
+---------------- Results for ---------------
+
+[0m[36m  apiVersion: apps/v1
+[0m[36m  kind: Deployment
+[0m[36m  metadata:
+[0m[36m    name: fixture-web
+[0m[36m
+--------------------------------------------
+
+[0m-- [31m[error] [0mAppArmorAnnotationMissing
+   Message: AppArmor annotation missing. The annotation 'container.apparmor.security.beta.kubernetes.io/web' should be added.
+   Metadata:
+      Container: web
+      MissingAnnotation: container.apparmor.security.beta.kubernetes.io/web
+
+-- [31m[error] [0mAutomountServiceAccountTokenTrueAndDefaultSA
+   Message: Default service account with token mounted. automountServiceAccountToken should be set to 'false' on either the ServiceAccount or on the PodSpec or a non-default service account should be used.
+
+-- [31m[error] [0mCapabilityOrSecurityContextMissing
+   Message: Security Context not set. The Security Context should be specified and all Capabilities should be dropped by setting the Drop list to ALL.
+   Metadata:
+      Container: web
+
+-- [33m[warning] [0mLimitsNotSet
+   Message: Resource limits not set.
+   Metadata:
+      Container: web
+
+-- [31m[error] [0mRunAsUserCSCRoot
+   Message: runAsUser is set to UID 0 (root user) in the container SecurityContext. Either set it to a value > 0 or remove it and set runAsNonRoot to true.
+   Metadata:
+      Container: web
+
+-- [31m[error] [0mAllowPrivilegeEscalationTrue
+   Message: allowPrivilegeEscalation set to 'true'. It should be set to 'false'.
+   Metadata:
+      Container: web
+
+-- [31m[error] [0mPrivilegedTrue
+   Message: privileged is set to 'true' in container SecurityContext. It should be set to 'false'.
+   Metadata:
+      Container: web
+
+-- [31m[error] [0mReadOnlyRootFilesystemNil
+   Message: readOnlyRootFilesystem is not set in container SecurityContext. It should be set to 'true'.
+   Metadata:
+      Container: web
+
+-- [31m[error] [0mSeccompProfileMissing
+   Message: Pod Seccomp profile is missing. Seccomp profile should be added to the pod SecurityContext.
+
