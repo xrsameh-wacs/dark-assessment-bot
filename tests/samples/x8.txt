@@ -1,0 +1,12 @@
+urls:         http://127.0.0.1:8901/search
+methods:      GET
+wordlist len: 9
+
+GET http://127.0.0.1:8901/search?%s (200) [124] {0}
+[info] Amount of parameters per request - 256
+reflects: q
+
+GET http://127.0.0.1:8901/search % q
+
+
+

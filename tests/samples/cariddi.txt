@@ -1,0 +1,19 @@
+                 _     _     _ _ 
+                (_)   | |   | (_)
+   ___ __ _ _ __ _  __| | __| |_ 
+  / __/ _` | '__| |/ _` |/ _` | |
+ | (_| (_| | |  | | (_| | (_| | |
+  \___\__,_|_|  |_|\__,_|\__,_|_| v1.4.6
+
+ > github.com/edoardottt/cariddi
+ > https://edoardottt.com/
+========================================
+http://127.0.0.1:8901/sitemap.xml
+http://127.0.0.1:8901/
+http://127.0.0.1:8901/robots.txt
+http://127.0.0.1:8901/search?q=test
+http://127.0.0.1:8901/redir?next=https://example.com
+http://127.0.0.1:8901/static/app.js
+[ AWS Access Key ] AKIAIOSFODNN7EXAMPLE in http://127.0.0.1:8901/static/app.js
+[ Google API key ] AIzaSyD4iE2vH7bJ9kL0mN1oP2qR3sT4uV5wX6y in http://127.0.0.1:8901/static/app.js
+[ q - XSS ]  in http://127.0.0.1:8901/search?q=test

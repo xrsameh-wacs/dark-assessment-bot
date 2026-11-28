@@ -1,0 +1,6 @@
+{"url":"https://api.fixture.local/v1/users?token=abc","queryParams":["token"],"bodyParams":[],"method":"GET","type":"fetch","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}
+{"url":"https://api.fixture.local/v1/users?token=abc","queryParams":["token"],"bodyParams":[],"method":"","type":"fetch","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}
+{"url":"https://api.fixture.local/v1/users?token=abc","queryParams":["token"],"bodyParams":[],"method":"","type":"stringLiteral","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}
+{"url":"/api/v2/orders","queryParams":[],"bodyParams":[],"method":"","type":"stringLiteral","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}
+{"url":"/internal/metrics","queryParams":[],"bodyParams":[],"method":"","type":"stringLiteral","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}
+{"url":"/admin/debug","queryParams":[],"bodyParams":[],"method":"","type":"stringLiteral","filename":"/home/hatch/workspace/v4lab/fixtures/app.js"}

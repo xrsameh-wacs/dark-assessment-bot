@@ -1,0 +1,2 @@
+00h:00m:00s; Scan Complete; 1 names scanned; 373.69 names/sec; 0.0% success rate; ERROR: 1
+{"name":"tuttosport.ly","results":{"A":{"data":{"protocol":"","resolver":""},"duration":0.001840404,"error":"cycling lookup failed - out of retries. Last error: could not perform lookup: write udp [fd8b:4f84:7d32:99::2]:46324-\u003e[fd8b:4f84:7d32:99::1]:53: sendto: operation not permitted","status":"ERROR","timestamp":"2026-11-28T19:47:11Z"}}}

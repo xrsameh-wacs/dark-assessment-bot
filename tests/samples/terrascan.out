@@ -1,0 +1,285 @@
+2026/11/28 19:42:47 [DEBUG] GET https://registry.terraform.io/v1/providers/hashicorp/aws/versions
+{
+  "results": {
+    "scan_errors": [
+      {
+        "iac_type": "terraform",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "diagnostic errors while loading terraform config dir '/home/hatch/workspace/v4lab/fixtures'. error from terraform:\n/home/hatch/workspace/v4lab/fixtures/main.tf:2,70-73: Invalid single-argument block definition; A single-line block definition must end with a closing brace immediately after its single argument definition.\n/home/hatch/workspace/v4lab/fixtures/main.tf:3,39-48: Argument definition required; A single-line block definition can contain only a single argument. If you meant to define argument \"ingress\", use an equals sign to assign it a value. To define a nested block, place it on a line of its own within its parent block.\n"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures/.github/workflows",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/.github/workflows/scan.yml', err: failed to find valid Resources key in file: /home/hatch/workspace/v4lab/fixtures/.github/workflows/scan.yml"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/config.yaml', err: failed to find valid Resources key in file: /home/hatch/workspace/v4lab/fixtures/config.yaml"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/deploy.yaml', err: failed to find valid Resources key in file: /home/hatch/workspace/v4lab/fixtures/deploy.yaml"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/openapi.json', err: failed to find valid Resources key in file: /home/hatch/workspace/v4lab/fixtures/openapi.json"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/policy.json', err: failed to find valid Resources key in file: /home/hatch/workspace/v4lab/fixtures/policy.json"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/requirements.txt', err: unsupported extension for file /home/hatch/workspace/v4lab/fixtures/requirements.txt"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/resolvers.txt', err: unsupported extension for file /home/hatch/workspace/v4lab/fixtures/resolvers.txt"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/subs.txt', err: unsupported extension for file /home/hatch/workspace/v4lab/fixtures/subs.txt"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/targets.txt', err: unsupported extension for file /home/hatch/workspace/v4lab/fixtures/targets.txt"
+      },
+      {
+        "iac_type": "cft",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "error while loading iac file '/home/hatch/workspace/v4lab/fixtures/words-subs.txt', err: unsupported extension for file /home/hatch/workspace/v4lab/fixtures/words-subs.txt"
+      },
+      {
+        "iac_type": "kustomize",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "kustomization.y(a)ml file not found in the directory /home/hatch/workspace/v4lab/fixtures"
+      },
+      {
+        "iac_type": "helm",
+        "directory": "/home/hatch/workspace/v4lab/fixtures",
+        "errMsg": "no helm charts found in directory /home/hatch/workspace/v4lab/fixtures"
+      }
+    ],
+    "violations": [
+      {
+        "rule_name": "imageVersionnotusinglatest",
+        "description": "Ensure :latest version is not used for Docker file",
+        "rule_id": "AC_DOCKER_0041",
+        "severity": "MEDIUM",
+        "category": "Infrastructure Security",
+        "resource_name": "Dockerfile",
+        "resource_type": "docker_FROM",
+        "file": "Dockerfile",
+        "line": 1
+      },
+      {
+        "rule_name": "runAsNonRootCheck",
+        "description": "Minimize Admission of Root Containers",
+        "rule_id": "AC_K8S_0087",
+        "severity": "HIGH",
+        "category": "Identity and Access Management",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "MemoryRequestsCheck",
+        "description": "Memory Request Not Set in config file.",
+        "rule_id": "AC_K8S_0099",
+        "severity": "MEDIUM",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "secCompProfile",
+        "description": "Default seccomp profile not enabled will make the container to make non-essential system calls",
+        "rule_id": "AC_K8S_0080",
+        "severity": "MEDIUM",
+        "category": "Identity and Access Management",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "CpulimitsCheck",
+        "description": "CPU Limits Not Set in config file.",
+        "rule_id": "AC_K8S_0098",
+        "severity": "MEDIUM",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "imageWithoutDigest",
+        "description": "Image without digest affects the integrity principle of image security",
+        "rule_id": "AC_K8S_0069",
+        "severity": "MEDIUM",
+        "category": "Infrastructure Security",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "appArmorProfile",
+        "description": "AppArmor profile not set to default or custom profile will make the container vulnerable to kernel level threats",
+        "rule_id": "AC_K8S_0073",
+        "severity": "MEDIUM",
+        "category": "Identity and Access Management",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "CpuRequestsCheck",
+        "description": "CPU Request Not Set in config file.",
+        "rule_id": "AC_K8S_0097",
+        "severity": "MEDIUM",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "containersAsHighUID",
+        "description": "Containers Should Run as a High UID to Avoid Host Conflict",
+        "rule_id": "AC_K8S_0079",
+        "severity": "MEDIUM",
+        "category": "Infrastructure Security",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "securityContextUsed",
+        "description": "Apply Security Context to Your Pods and Containers",
+        "rule_id": "AC_K8S_0064",
+        "severity": "MEDIUM",
+        "category": "Infrastructure Security",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "privilegeEscalationCheck",
+        "description": "Containers Should Not Run with AllowPrivilegeEscalation",
+        "rule_id": "AC_K8S_0085",
+        "severity": "HIGH",
+        "category": "Compliance Validation",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "imageWithLatestTag",
+        "description": "No tag or container image with :Latest tag makes difficult to rollback and track",
+        "rule_id": "AC_K8S_0068",
+        "severity": "LOW",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "MemorylimitsCheck",
+        "description": "Memory Limits Not Set in config file.",
+        "rule_id": "AC_K8S_0100",
+        "severity": "MEDIUM",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "readOnlyFileSystem",
+        "description": "Container images with readOnlyRootFileSystem set as false mounts the container root file system with write permissions",
+        "rule_id": "AC_K8S_0078",
+        "severity": "MEDIUM",
+        "category": "Identity and Access Management",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "nolivenessProbe",
+        "description": "No liveness probe will ensure there is no recovery in case of unexpected errors",
+        "rule_id": "AC_K8S_0070",
+        "severity": "LOW",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "noReadinessProbe",
+        "description": "No readiness probe will affect automatic recovery in case of unexpected errors",
+        "rule_id": "AC_K8S_0072",
+        "severity": "LOW",
+        "category": "Security Best Practices",
+        "resource_name": "fixture-web",
+        "resource_type": "kubernetes_deployment",
+        "file": "deploy.yaml",
+        "line": 1
+      },
+      {
+        "rule_name": "s3Versioning",
+        "description": "Enabling S3 versioning will enable easy recovery from both unintended user actions, like deletes and overwrites",
+        "rule_id": "AC_AWS_0214",
+        "severity": "HIGH",
+        "category": "Resilience",
+        "resource_name": "DataBucket",
+        "resource_type": "aws_s3_bucket",
+        "file": "cfn.yaml",
+        "line": 3
+      },
+      {
+        "rule_name": "s3Versioning",
+        "description": "Enabling S3 versioning will enable easy recovery from both unintended user actions, like deletes and overwrites",
+        "rule_id": "AC_AWS_0214",
+        "severity": "HIGH",
+        "category": "Resilience",
+        "resource_name": "data",
+        "resource_type": "aws_s3_bucket",
+        "module_name": "root",
+        "file": "main.tf",
+        "plan_root": "./",
+        "line": 1
+      }
+    ],
+    "skipped_violations": null,
+    "scan_summary": {
+      "file/folder": "/home/hatch/workspace/v4lab/fixtures",
+      "iac_type": "docker,cft,k8s,terraform",
+      "scanned_at": "2026-11-28 19:42:54.181970923 +0000 UTC",
+      "policies_validated": 210,
+      "violated_policies": 18,
+      "low": 3,
+      "medium": 11,
+      "high": 4
+    }
+  }
+}

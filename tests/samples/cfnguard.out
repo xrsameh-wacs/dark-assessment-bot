@@ -1,0 +1,52 @@
+/home/hatch/workspace/v4lab/fixtures/cfn.yaml Status = FAIL
+FAILED rules
+cfn.guard/check_s3_not_public    FAIL
+---
+{
+  "name": "/home/hatch/workspace/v4lab/fixtures/cfn.yaml",
+  "metadata": {},
+  "status": "FAIL",
+  "not_compliant": [
+    {
+      "Rule": {
+        "name": "check_s3_not_public",
+        "metadata": {},
+        "messages": {
+          "custom_message": null,
+          "error_message": null
+        },
+        "checks": [
+          {
+            "Clause": {
+              "Binary": {
+                "context": " %s3_buckets[*].Properties.AccessControl not EQUALS  \"PublicRead\"",
+                "messages": {
+                  "custom_message": "",
+                  "error_message": "Check was not compliant as property value [Path=/Resources/DataBucket/Properties/AccessControl[L:6,C:21] Value=\"PublicRead\"] equal to value [Path=[L:0,C:0] Value=\"PublicRead\"]."
+                },
+                "check": {
+                  "Resolved": {
+                    "from": {
+                      "path": "/Resources/DataBucket/Properties/AccessControl",
+                      "value": "PublicRead"
+                    },
+                    "to": {
+                      "path": "",
+                      "value": "PublicRead"
+                    },
+                    "comparison": [
+                      "Eq",
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "not_applicable": [],
+  "compliant": []
+}

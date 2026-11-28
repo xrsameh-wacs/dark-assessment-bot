@@ -82,14 +82,20 @@ TOOLS = [
     ('dnstwist', '🪤 dnstwist — دومينات شبيهة مسجلة (حماية العلامة)'),
     ('jsdeep', '📜 تحليل JavaScript عميق (روابط + أنماط أسرار مقنّعة)'),
     ('cloud', '☁️ أصول سحابية (S3 + cloud_enum — فحص أذونات بس)'),
+    ('reconx', '🔭 استطلاع عميق موسّع (توليد نطاقات + تحقق DNS + كشف استيلاء على النطاقات الفرعية + ASN)'),
+    ('masscan', '⚡ Masscan — مسح بورتات واسع سريع'),
+    ('watch', '👁️ مراقبة تغييرات الصفحة الرئيسية (لقطة ومقارنة باللي فات)'),
 ]
 TOOL_NAMES = {k: v for k, v in TOOLS}
-TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck)'
-TIMEOUTS = {'full': 7200, 'code': 5400, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200}  # ثواني — الافتراضي تحت
+TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck + أدوات v4)'
+TOOL_NAMES['identity'] = '🪪 فحص هوية OSINT (حسابات علنية لاسم مستخدم أو بيانات رقم هاتف)'
+TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 REPO_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+USERNAME_RE = re.compile(r'^[A-Za-z0-9_.-]{2,40}$')
+PHONE_RE = re.compile(r'^\+[0-9]{7,15}$')
 LOCAL_NAMES = {'localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'}
 
 
@@ -141,7 +147,10 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/scan — بدء فحص جديد (اختار الأداة وبعدين الدومين)\n'
         '/scan <أداة> <دومين> — فحص مباشر، مثال: /scan zap example.com\n'
         '/fullscan <دومين> — فحص شامل منسّق بكل الأدوات المناسبة لنوع الموقع\n'
-        '/code <owner/repo> — فحص كود ريبو عام بتاعك (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck)\n'
+        '/code <owner/repo> — فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات + IaC/K8s/IAM — توسيعة v4)\n'
+        '/identity <اسم مستخدم> — بحث حسابات علنية لنفس اسم المستخدم (Sherlock + Maigret + Social-Analyzer)\n'
+        '/identity <+رقم هاتف دولي> — بيانات علنية عن الرقم (بلد/شركة/نوع خط — PhoneInfoga)\n'
+        '/watch <دومين> — لقطة للصفحة الرئيسية ومقارنة بالتغييرات من آخر لقطة (urlwatch)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
         '/history — سجل فحوصاتك اللي فاتت\n'
@@ -150,7 +159,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/cancel <رقم> — إلغاء فحص شغال\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
         '/menu — القائمة الرئيسية\n\n'
-        'الأدوات: full, recon, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code\n'
+        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, watch\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
@@ -471,6 +480,32 @@ def start_code_scan(chat_id, user_id, slug):
              result_kb('code', slug))
 
 
+def clean_identity_target(raw):
+    s = (raw or '').strip().lstrip('@')
+    if PHONE_RE.match(s) or USERNAME_RE.match(s):
+        return s
+    return None
+
+
+def start_identity_scan(chat_id, user_id, target):
+    """فحص هوية OSINT على بيانات علنية بس — اعتماد بالإقرار الأول وبعدين تشغيل."""
+    if not is_approved(target):
+        kb_att = kb([[btn('✅ أيوه، ده اسمي/رقمي أو عندي تصريح بفحصه', 'attest:' + target)],
+                     [btn('❌ إلغاء', 'cx')]])
+        send(chat_id, ('الهدف %s مش معتمد لسه.\n'
+                       'فحص الهوية بيتم على اسمك/رقمك انت أو بتصريح صريح من صاحبه. '
+                       'لو كده فعلاً، دوس تأكيد.' % target), kb_att)
+        sessions[user_id] = {'tool': 'identity', 'domain': target, 'await': 'attest'}
+        return
+    jid, err = dispatch('identity', target, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        send(chat_id, ('🚀 اتشغل فحص الهوية رقم %d على %s\n'
+                       'بيانات علنية بس — مفيش أي اختراق حسابات أو تجاوز خصوصية.' % (jid, target)),
+             result_kb('identity', target))
+
+
 def start_scan(chat_id, user_id, tool, domain):
     """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
@@ -482,6 +517,13 @@ def start_scan(chat_id, user_id, tool, domain):
             start_code_scan(chat_id, user_id, slug)
         else:
             send(chat_id, 'فحص الكود بيحتاج ريبو بصيغة owner/repo — استخدم /code owner/repo')
+        return
+    if tool == 'identity':
+        tgt = clean_identity_target(domain)
+        if tgt:
+            start_identity_scan(chat_id, user_id, tgt)
+        else:
+            send(chat_id, 'فحص الهوية بيحتاج اسم مستخدم سليم أو رقم هاتف دولي بصيغة +20xxxxxxxxxx — استخدم /identity')
         return
     reason = guard_block_reason(domain)
     if reason:
@@ -622,6 +664,12 @@ def handle_command(chat_id, user_id, text):
                     start_code_scan(chat_id, user_id, slug)
                 else:
                     send(chat_id, 'صيغة الريبو مش سليمة — owner/repo.')
+            elif args[0] == 'identity':
+                tgt = clean_identity_target(args[1])
+                if tgt:
+                    start_identity_scan(chat_id, user_id, tgt)
+                else:
+                    send(chat_id, 'هدف الهوية مش سليم — اسم مستخدم أو رقم دولي +...')
             else:
                 d = clean_domain(args[1])
                 if d:
@@ -634,6 +682,8 @@ def handle_command(chat_id, user_id, text):
                 send(chat_id, 'مفيش فحص فات عشان يتعاد. ابدأ بـ /scan')
             elif j[3] == 'code':
                 start_code_scan(chat_id, user_id, j[4])
+            elif j[3] == 'identity':
+                start_identity_scan(chat_id, user_id, j[4])
             else:
                 start_scan(chat_id, user_id, j[3], j[4])
     elif cmd == '/code':
@@ -645,6 +695,24 @@ def handle_command(chat_id, user_id, text):
                 start_code_scan(chat_id, user_id, slug)
         else:
             send(chat_id, 'استخدمها كده: /code owner/repo — فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات).')
+    elif cmd == '/identity':
+        if len(args) >= 1:
+            tgt = clean_identity_target(args[0])
+            if not tgt:
+                send(chat_id, 'هدف الهوية مش سليم — اكتب اسم مستخدم (حروف وأرقام و . _ -) أو رقم هاتف دولي زي +2010xxxxxxxx')
+            else:
+                start_identity_scan(chat_id, user_id, tgt)
+        else:
+            send(chat_id, 'استخدمها كده: /identity <اسم مستخدم> أو /identity <+رقم هاتف دولي> — بحث في البيانات العلنية بس (حسابات بنفس الاسم / بلد وشركة الرقم).')
+    elif cmd == '/watch':
+        if len(args) >= 1:
+            d = clean_domain(args[0])
+            if d:
+                start_scan(chat_id, user_id, 'watch', d)
+            else:
+                send(chat_id, 'الدومين ده مش سليم.')
+        else:
+            send(chat_id, 'استخدمها كده: /watch example.com — لقطة للصفحة الرئيسية ومقارنة بأي تغييرات من آخر لقطة.')
     elif cmd == '/cancel':
         if len(args) >= 1 and args[0].isdigit():
             j = get_job(int(args[0]))

@@ -1,0 +1,20 @@
+===========================================================================
+01. CHANGED: http://127.0.0.1:8901/
+===========================================================================
+
+---------------------------------------------------------------------------
+CHANGED: http://127.0.0.1:8901/
+---------------------------------------------------------------------------
+--- @	Sat, 28 Nov 2026 20:36:29 +0000
++++ @	Sat, 28 Nov 2026 20:36:34 +0000
+@@ -1 +1 @@
+-<html><head><title>Fixture Site</title><script src="/static/app.js"></script></head><body><a href="/search?q=test">s</a> <a href="/redir?next=https://example.com">r</a></body></html>
++<html><head><title>Fixture Site CHANGED</title><script src="/static/app.js"></script></head><body><a href="/search?q=test">s</a> <a href="/redir?next=https://example.com">r</a></body></html>
+---------------------------------------------------------------------------
+
+
+-- 
+urlwatch 2.29, Copyright 2008-2024 Thomas Perl
+Website: https://thp.io/2008/urlwatch/
+Support urlwatch development: https://github.com/sponsors/thp
+watched 1 URLs in 0 seconds

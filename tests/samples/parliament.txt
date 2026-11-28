@@ -1,0 +1,1 @@
+LOW - Unnecessary use of Resource * -  - ['iam:PassRole', 's3:GetObject'] - {'line': 1, 'column': 102, 'filepath': None}

@@ -1,0 +1,3 @@
+[+] smuggler.py - CL.TE / TE.CL detection probes
+[CLTE-GENERAL]: Potential CLTE Issue Found - https://example.com/
+[TECL-GENERAL]: OK (TECL: 0.41s - 200) (CLTE: 0.42s - 200)
