@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, nmap, nuclei, zap, nikto, wpscan, testssl, httpx, ffuf or full (all)
+        description: recon, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, httpx, ffuf, content, dalfox, schemathesis, kiterunner, code or full (orchestrated)
         required: true
       domain:
-        description: domain approved by the owner in the bot
+        description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
         required: true
       chat:
         description: telegram chat id to send results to
@@ -21,8 +21,9 @@ permissions:
   contents: read
 jobs:
   scan:
+    if: ${{ inputs.tool != 'code' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       TOOL: ${{ inputs.tool }}
       DOMAIN: ${{ inputs.domain }}
@@ -35,58 +36,137 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate input and verify signed owner request
+      - name: Validate input, verify signed owner request, SSRF guard
         run: |
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
           [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت الفحص: دومين غير صالح"; exit 1; }
           [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
-          case "$TOOL" in recon|nmap|nuclei|zap|nikto|wpscan|testssl|httpx|ffuf|full) ;; *) say "رفضت الفحص: أداة غير مسموحة"; exit 1;; esac
+          case "$TOOL" in recon|nmap|rustscan|nuclei|zap|zapapi|nikto|wapiti|wpscan|testssl|sslscan|httpx|ffuf|content|dalfox|schemathesis|kiterunner|full) ;; *) say "رفضت الفحص: أداة غير مسموحة"; exit 1;; esac
           [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت الفحص: توقيع غير صالح"; exit 1; }
           age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت الفحص لـ ${DOMAIN}: التوقيع منتهي"; exit 1; fi
           exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
           if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت الفحص لـ ${DOMAIN}: الطلب مش موقّع من البوت (الفحص بيتم من البوت بس وبعد اعتماد المالك)."; exit 1; fi
           echo "signed request from the owner bot for ${DOMAIN}"
-      - name: Run scan (assessment only, non-intrusive)
+          # حماية SSRF/Rebinding: تحليل مزدوج + تتبع إعادة التوجيه — أي هدف غير عام بيترفض
+          if ! python3 scanner/guard.py "$DOMAIN"; then say "رفضت الفحص لـ ${DOMAIN}: الدومين بيحل لعنوان غير عام أو بيحوّل لشبكة داخلية (حماية SSRF)."; exit 1; fi
+      - name: Run orchestrated scan (assessment only, non-destructive)
         run: |
           mkdir -p out; cd out
-          run_one() { case "$1" in
-            nmap)
-              sudo apt-get install -y nmap >/dev/null
-              nmap -sT -Pn -T3 --top-ports 100 -sV --version-light "$DOMAIN" -oN report.txt >/dev/null 2>&1 || true ;;
-            nuclei)
-              docker run --rm -v "$PWD":/out projectdiscovery/nuclei:latest -u "https://$DOMAIN" -severity info,low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce,dast -rl 10 -c 5 -timeout 10 -o /out/report.txt >/dev/null 2>&1 || true ;;
-            zap)
-              chmod 777 .
-              docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "https://$DOMAIN" -r report.html -w report.md -I >/dev/null 2>&1 || true
-              cp report.md report.txt 2>/dev/null || true ;;
-            nikto)
-              sudo apt-get install -y nikto >/dev/null
-              nikto -h "https://$DOMAIN" -Tuning 123b -maxtime 600s -nointeractive -output report.txt >/dev/null 2>&1 || true ;;
-            recon)
-              { echo "== subfinder =="; docker run --rm projectdiscovery/subfinder:latest -d "$DOMAIN" -silent 2>/dev/null | tee subs.txt; echo "== amass (passive) =="; docker run --rm owaspamass/amass:v4.2.0 enum -passive -d "$DOMAIN" -silent 2>/dev/null | tee -a subs.txt >/dev/null || true; sort -u subs.txt -o subs.txt; echo "== dnsx =="; docker run --rm -i projectdiscovery/dnsx:latest -silent -a -resp < subs.txt 2>/dev/null || true; echo "== naabu =="; docker run --rm projectdiscovery/naabu:latest -host "$DOMAIN" -top-ports 100 -silent 2>/dev/null || true; echo "== tlsx =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/tlsx:latest -silent -san -cn -so -tls-version 2>/dev/null || true; echo "== cdncheck =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/cdncheck:latest -silent 2>/dev/null || true; echo "== katana =="; docker run --rm projectdiscovery/katana:latest -u "https://$DOMAIN" -silent -d 2 -jc 2>/dev/null | head -200 || true; echo "== gau =="; curl -sL "https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz" | tar xz gau 2>/dev/null && echo "$DOMAIN" | ./gau --threads 2 2>/dev/null | head -200 || true; echo "== wafw00f =="; pip install -q wafw00f >/dev/null 2>&1 && wafw00f "https://$DOMAIN" 2>/dev/null | tail -5 || true; } 2>&1 | sed $'s/\033\\[[0-9;]*m//g' > report.txt ;;
-            testssl)
-              docker run --rm ghcr.io/testssl/testssl.sh:3.2 --quiet --color 0 "https://$DOMAIN" > report.txt 2>&1 || true ;;
-            httpx)
-              echo "https://$DOMAIN" | docker run --rm -i projectdiscovery/httpx:latest -silent -nc -title -tech-detect -status-code -web-server > report.txt 2>/dev/null || true ;;
-            wpscan)
-              # WPScan دفاعي بس: كشف إصدارات وثغرات معروفة بوضع سلبي (passive)،
-              # من غير حصر مستخدمين (مفيش u في الـ enumerate) ومن غير أي هجوم باسوردات.
-              docker run --rm -v "$PWD":/out wpscanteam/wpscan:latest --url "https://$DOMAIN" --enumerate vp,vt,cb,dbe --detection-mode passive --plugins-detection passive --themes-detection passive --random-user-agent --throttle 100 --format json --output /out/wpscan.json ${WPSCAN_API_TOKEN:+--api-token "$WPSCAN_API_TOKEN"} >/dev/null 2>&1 || true
-              python3 ../scanner/summarize.py --convert wpscan.json report.txt || true ;;
-            ffuf)
-              url=$(gh api repos/ffuf/ffuf/releases/latest --jq '.assets[]|select(.name|test("linux_amd64.tar.gz"))|.browser_download_url')
-              curl -sL "$url" | tar xz ffuf
-              printf '%s\n' admin login robots.txt sitemap.xml .git/HEAD .env .htaccess backup backup.zip wp-login.php wp-admin phpmyadmin phpinfo.php config.php server-status uploads api swagger.json openapi.json .well-known/security.txt security.txt readme.html license.txt composer.json package.json .DS_Store test debug dashboard administrator console cgi-bin old tmp db.sql dump.sql info.php > words.txt
-              blen=$(curl -s -o /dev/null -w '%{size_download}' "https://$DOMAIN/__osint_baseline_$$_$RANDOM" || true); case "$blen" in ''|*[!0-9]*) blen=-1;; esac
-              ./ffuf -u "https://$DOMAIN/FUZZ" -w words.txt -rate 5 -t 2 -timeout 10 -mc 200,204,301,302,401,403 -of json -o ffuf.json -s >/dev/null 2>&1 || true
-              { echo "ffuf $(./ffuf -V 2>&1 | head -1): $(wc -l < words.txt) paths, rate 5/s, no auth guessing; baseline fallback length=${blen}b (same-length results filtered as SPA fallback noise)"; jq -r --argjson blen "$blen" '.results[]?|select(.length != $blen)|"\(.status) /\(.input.FUZZ) [\(.length)b]"' ffuf.json 2>/dev/null || true; } > report.txt ;;
-          esac; }
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          run_tool() { # run_tool <name> <timeout_s> <cmd> — محاولة + إعادة واحدة للأداة بس
+            local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s)
+            timeout "$tmo" bash -c "$cmd" || rc=$?
+            if [ $rc -ne 0 ]; then echo "== retry $name =="; rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi
+            local dur=$(( $(date +%s) - st ))
+            if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi
+          }
+          # إعادة تحقق SSRF مرة تانية قبل التشغيل فعلياً (ضد Rebinding بين التحقق والفحص)
+          python3 ../scanner/guard.py "$DOMAIN" >/dev/null || { say "رفضت الفحص لـ ${DOMAIN} عند إعادة التحقق (SSRF)."; exit 1; }
+          # ---------- أوامر الأدوات (كل أداة بتكتب sec-<tool>.txt) ----------
+          CMD_RECON='
+            { echo "== subfinder =="; docker run --rm projectdiscovery/subfinder:latest -d "$DOMAIN" -silent 2>/dev/null | tee subs.txt
+              echo "== assetfinder =="; curl -sL "https://github.com/tomnomnom/assetfinder/releases/download/v0.1.1/assetfinder-linux-amd64-0.1.1.tgz" | tar xz assetfinder 2>/dev/null && ./assetfinder --subs-only "$DOMAIN" 2>/dev/null | tee -a subs.txt
+              echo "== findomain =="; curl -sL -o findomain.zip "https://github.com/Findomain/Findomain/releases/download/9.0.4/findomain-linux.zip" && unzip -oq findomain.zip && chmod +x findomain && ./findomain -t "$DOMAIN" -q 2>/dev/null | tee -a subs.txt
+              echo "== amass (passive) =="; docker run --rm owaspamass/amass:v4.2.0 enum -passive -d "$DOMAIN" -silent 2>/dev/null | tee -a subs.txt >/dev/null || true
+              sort -u subs.txt -o subs.txt 2>/dev/null || true
+              echo "== dnsx =="; docker run --rm -i projectdiscovery/dnsx:latest -silent -a -resp < subs.txt 2>/dev/null || true
+              echo "== naabu =="; docker run --rm projectdiscovery/naabu:latest -host "$DOMAIN" -top-ports 100 -silent 2>/dev/null || true
+              echo "== tlsx =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/tlsx:latest -silent -san -cn -so -tls-version 2>/dev/null || true
+              echo "== cdncheck =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/cdncheck:latest -silent 2>/dev/null || true
+              echo "== katana =="; docker run --rm projectdiscovery/katana:latest -u "https://$DOMAIN" -silent -d 2 -jc 2>/dev/null | head -200 || true
+              echo "== gau =="; curl -sL "https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz" | tar xz gau 2>/dev/null && echo "$DOMAIN" | ./gau --threads 2 2>/dev/null | head -200 || true
+              echo "== waybackurls =="; curl -sL "https://github.com/tomnomnom/waybackurls/releases/download/v0.1.0/waybackurls-linux-amd64-0.1.0.tgz" | tar xz waybackurls 2>/dev/null && echo "$DOMAIN" | ./waybackurls 2>/dev/null | head -300 || true
+              echo "== whatweb =="; sudo apt-get install -y whatweb >/dev/null 2>&1; whatweb --no-errors -a 1 "https://$DOMAIN" 2>/dev/null || true
+              echo "== wafw00f =="; pip install -q wafw00f >/dev/null 2>&1 && wafw00f "https://$DOMAIN" 2>/dev/null | tail -5 || true
+            } 2>&1 | sed $'"'"'s/\033\\[[0-9;]*m//g'"'"' > sec-recon.txt
+            echo "recon bundle (subfinder/amass/assetfinder/findomain/dnsx/naabu/katana/gau/waybackurls/whatweb)" > ver-recon.txt'
+          CMD_HTTPX='echo "https://$DOMAIN" | docker run --rm -i projectdiscovery/httpx:latest -silent -nc -title -tech-detect -status-code -web-server > sec-httpx.txt 2>/dev/null || true; docker run --rm projectdiscovery/httpx:latest -version 2>/dev/null | head -1 > ver-httpx.txt'
+          CMD_RUSTSCAN='docker run --rm rustscan/rustscan:latest -a "$DOMAIN" --rate 1500 --timeout 1500 -g > sec-rustscan.txt 2>/dev/null || true; grep -oE "\[[0-9, ]+\]" sec-rustscan.txt | tr -d "[]" | head -1 > rustscan-ports.txt; echo "rustscan (docker latest, rate-capped 1500)" > ver-rustscan.txt'
+          CMD_NMAP='sudo apt-get install -y nmap >/dev/null 2>&1; if [ -s rustscan-ports.txt ]; then PL="-p $(cat rustscan-ports.txt)"; else PL="--top-ports 100"; fi; nmap -sT -Pn -T3 $PL -sV --version-light "$DOMAIN" -oN sec-nmap.txt >/dev/null 2>&1 || true; nmap --version 2>/dev/null | head -1 > ver-nmap.txt'
+          CMD_TESTSSL='docker run --rm ghcr.io/testssl/testssl.sh:3.2 --quiet --color 0 "https://$DOMAIN" > sec-testssl.txt 2>&1 || true; echo "testssl.sh 3.2 (ghcr.io)" > ver-testssl.txt'
+          CMD_SSLSCAN='sudo apt-get install -y sslscan >/dev/null 2>&1; sslscan --no-colour "${DOMAIN}:443" > sec-sslscan.txt 2>/dev/null || true; sslscan --version 2>/dev/null | head -1 > ver-sslscan.txt'
+          CMD_NUCLEI='docker run --rm -v "$PWD":/out projectdiscovery/nuclei:latest -u "https://$DOMAIN" -severity info,low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce,dast -rl 10 -c 5 -timeout 10 -o /out/sec-nuclei.txt >/dev/null 2>&1 || true; docker run --rm projectdiscovery/nuclei:latest -version 2>/dev/null | head -1 > ver-nuclei.txt'
+          CMD_ZAP='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "https://$DOMAIN" -r report.html -w zap.md -I >/dev/null 2>&1 || true; cp zap.md sec-zap.txt 2>/dev/null || true; echo "zaproxy stable (baseline)" > ver-zap.txt'
+          CMD_NIKTO='sudo apt-get install -y nikto >/dev/null 2>&1; nikto -h "https://$DOMAIN" -Tuning 123b -maxtime 600s -nointeractive -output sec-nikto.txt >/dev/null 2>&1 || true; nikto -Version 2>/dev/null | head -1 > ver-nikto.txt'
+          # Wapiti: وحدات كشف بس — مستبعد صراحة: brute_login_form (تخمين دخول) و buster (تخمين ملفات) و *_enum الخاصة بالمستخدمين
+          CMD_WAPITI='pip install -q wapiti3 >/dev/null 2>&1; wapiti -u "https://$DOMAIN/" --scope domain -m backup,blindsql,cms,cookieflags,crlf,csp,csrf,exec,file,htaccess,http_headers,https_redirect,log4shell,methods,nikto,permanentxss,redirect,shellshock,spring4shell,sql,ssl,ssrf,takeover,timesql,upload,wappalyzer,xss,xxe -f json -o wapiti.json >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wapiti wapiti.json sec-wapiti.txt || true; wapiti --version 2>/dev/null | head -1 > ver-wapiti.txt'
+          CMD_WPSCAN='docker run --rm -v "$PWD":/out wpscanteam/wpscan:latest --url "https://$DOMAIN" --enumerate vp,vt,cb,dbe --detection-mode passive --plugins-detection passive --themes-detection passive --random-user-agent --throttle 100 --format json --output /out/wpscan.json ${WPSCAN_API_TOKEN:+--api-token "$WPSCAN_API_TOKEN"} >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wpscan.json sec-wpscan.txt || true; echo "wpscan (passive, vp,vt,cb,dbe)" > ver-wpscan.txt'
+          WORDS='printf "%s\n" admin login robots.txt sitemap.xml .git/HEAD .env .htaccess backup backup.zip wp-login.php wp-admin phpmyadmin phpinfo.php config.php server-status uploads api swagger.json openapi.json .well-known/security.txt security.txt readme.html license.txt composer.json package.json .DS_Store test debug dashboard administrator console cgi-bin old tmp db.sql dump.sql info.php > words.txt'
+          BASELINE_CMD='blen=$(curl -s -o /dev/null -w "%{size_download}" "https://$DOMAIN/__osint_baseline_$$_$RANDOM" || true); case "$blen" in ""|*[!0-9]*) blen=-1;; esac; echo "$blen" > baseline.txt'
+          CMD_FFUF='url=$(gh api repos/ffuf/ffuf/releases/latest --jq ".assets[]|select(.name|test(\"linux_amd64.tar.gz\"))|.browser_download_url"); curl -sL "$url" | tar xz ffuf; ./ffuf -u "https://$DOMAIN/FUZZ" -w words.txt -rate 5 -t 2 -timeout 10 -mc 200,204,301,302,401,403 -of json -o ffuf.json -s >/dev/null 2>&1 || true; blen=$(cat baseline.txt 2>/dev/null || echo -1); { echo "ffuf $(./ffuf -V 2>&1 | head -1): $(wc -l < words.txt) paths, rate 5/s, no auth guessing; baseline fallback length=${blen}b (same-length results filtered as SPA fallback noise)"; jq -r --argjson blen "$blen" ".results[]?|select(.length != \$blen)|\"\(.status) /\(.input.FUZZ) [\(.length)b]\"" ffuf.json 2>/dev/null || true; } > sec-ffuf.txt; ./ffuf -V 2>&1 | head -1 > ver-ffuf.txt'
+          CMD_FEROX='curl -sL -o ferox.zip "https://github.com/epi052/feroxbuster/releases/download/v2.10.4/x86_64-linux-feroxbuster.zip" && unzip -oq ferox.zip feroxbuster && chmod +x feroxbuster; ./feroxbuster -u "https://$DOMAIN" -w words.txt --rate-limit 8 -t 10 --depth 1 --no-recursion --status-codes 200,204,301,302,307,401,403 -o ferox-raw.txt --quiet >/dev/null 2>&1 || true; grep -E "^[0-9]{3} " ferox-raw.txt > sec-ferox.txt 2>/dev/null || true; ./feroxbuster --version 2>/dev/null | head -1 > ver-ferox.txt'
+          CMD_GOBUSTER='curl -sL "https://github.com/OJ/gobuster/releases/download/v3.6.0/gobuster_Linux_x86_64.tar.gz" | tar xz gobuster; ./gobuster dir -u "https://$DOMAIN" -w words.txt -t 5 --delay 100ms --no-progress -o sec-gobuster.txt >/dev/null 2>&1 || true; ./gobuster version 2>/dev/null | head -1 > ver-gobuster.txt'
+          CMD_DIRSEARCH='pip install -q dirsearch >/dev/null 2>&1; dirsearch -u "https://$DOMAIN" -w words.txt -t 5 --format plain 2>/dev/null | grep -E "\] [0-9]{3} - " > sec-dirsearch.txt || true; echo "dirsearch (pip)" > ver-dirsearch.txt'
+          CMD_DALFOX='export PATH="$PATH:$HOME/go/bin"; go install github.com/hahwul/dalfox/v2@latest >/dev/null 2>&1; : > sec-dalfox.txt; grep -oE "https?://[^ ]*\?[^ ]*" sec-recon.txt 2>/dev/null | sort -u | head -20 | while read -r u; do timeout 120 dalfox url "$u" --silence --no-color --timeout 10 --worker 5 2>/dev/null; done >> sec-dalfox.txt || true; echo "dalfox v2 (go install)" > ver-dalfox.txt'
+          CMD_ZAPAPI='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py -t "$SCHEMA_URL" -f openapi -r zapapi.md -I >/dev/null 2>&1 || true; cp zapapi.md sec-zapapi.txt 2>/dev/null || true; echo "zaproxy stable (api-scan)" > ver-zapapi.txt'
+          CMD_SCHEM='pip install -q schemathesis >/dev/null 2>&1; schemathesis run "$SCHEMA_URL" --base-url "https://$DOMAIN" --checks not_a_server_error,status_code_conformance --hypothesis-max-examples 5 --junit-xml schem.xml >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert schemathesis schem.xml sec-schemathesis.txt || true; schemathesis --version 2>/dev/null | head -1 > ver-schemathesis.txt'
+          CMD_KITE='export PATH="$PATH:$HOME/go/bin"; go install github.com/assetnote/kiterunner/cmd/kr@latest >/dev/null 2>&1; kr scan "https://$DOMAIN" -a routes-small -x 5 > sec-kiterunner.txt 2>/dev/null || true; echo "kiterunner (routes-small, discovery only)" > ver-kiterunner.txt'
+          # ---------- اختيار الأدوات وتشغيلها ----------
+          probe_schema() { SCHEMA_URL=""; for p in swagger.json openapi.json api/swagger.json api/openapi.json swagger/v1/swagger.json api/docs.json; do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "https://$DOMAIN/$p" || true); if [ "$code" = "200" ]; then SCHEMA_URL="https://$DOMAIN/$p"; break; fi; done; export SCHEMA_URL; }
+          run_content_group() { eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF" & run_tool ferox 900 "$CMD_FEROX" & run_tool gobuster 900 "$CMD_GOBUSTER" & run_tool dirsearch 900 "$CMD_DIRSEARCH" & wait; }
           if [ "$TOOL" = full ]; then
-            for t in recon testssl httpx nmap nuclei nikto zap wpscan ffuf; do rm -f report.txt; run_one "$t" || echo "tool $t errored"; { echo "=== $t ==="; cat report.txt 2>/dev/null; echo; } >> all.txt; done
-            mv all.txt report.txt
-          else run_one "$TOOL" || true; fi
+            say "🚀 بدأ الفحص الشامل المنسّق على $DOMAIN — المرحلة 1 من 5: الاستطلاع واكتشاف الأصول"
+            run_tool recon 1200 "$CMD_RECON" & run_tool httpx 300 "$CMD_HTTPX" & wait
+            # كشف نوع الموقع + مخطط الـ API (حالة/نوع محتوى بس — مفيش تنزيل محتوى حساس)
+            IS_WP=0; grep -qiE 'wp-content|wp-includes|wordpress' sec-recon.txt sec-httpx.txt 2>/dev/null && IS_WP=1
+            probe_schema
+            say "🔌 المرحلة 2 من 5: الشبكة والبورتات و TLS"
+            run_tool rustscan 600 "$CMD_RUSTSCAN" & run_tool testssl 900 "$CMD_TESTSSL" & run_tool sslscan 600 "$CMD_SSLSCAN" & wait
+            run_tool nmap 900 "$CMD_NMAP"
+            say "🎯 المرحلة 3 من 5: كشف الثغرات (Nuclei + ZAP + Nikto + Wapiti + Dalfox)"
+            run_tool nuclei 1200 "$CMD_NUCLEI" & run_tool zap 1500 "$CMD_ZAP" & run_tool nikto 900 "$CMD_NIKTO" & run_tool wapiti 1500 "$CMD_WAPITI" & wait
+            if [ "$IS_WP" = 1 ]; then run_tool wpscan 1200 "$CMD_WPSCAN"; else skip_tool wpscan "المنسّق: الموقع لا يبدو ووردبريس (مفيش بصمة WP في الاستطلاع)"; fi
+            if grep -qE 'https?://[^ ]*\?' sec-recon.txt 2>/dev/null; then run_tool dalfox 1500 "$CMD_DALFOX"; else skip_tool dalfox "مفيش روابط بباراميترات مكتشفة في الزحف"; fi
+            if [ -n "$SCHEMA_URL" ]; then
+              say "🔌 اتلقى مخطط API ($SCHEMA_URL) — بيتشغل فحص API إضافي"
+              run_tool zapapi 1500 "$CMD_ZAPAPI" & run_tool schemathesis 1200 "$CMD_SCHEM" & run_tool kiterunner 900 "$CMD_KITE" & wait
+            else
+              skip_tool zapapi "مفيش مخطط OpenAPI/Swagger مكتشف على المسارات الشائعة"
+              skip_tool schemathesis "مفيش مخطط OpenAPI/Swagger مكتشف على المسارات الشائعة"
+              skip_tool kiterunner "مفيش مخطط/بصمة API مكتشفة تستدعي اكتشاف مسارات API"
+            fi
+            skip_tool openvas "محتاج سيرفر المالك (Greenbone/OpenVAS) — مفيش بيئة متاحة في GitHub Actions"
+            skip_tool trivy "بيشتغل في وضع فحص الكود (/code) — مش منطبق على فحص موقع"
+            say "🗂️ المرحلة 4 من 5: اكتشاف المحتوى والمسارات (حالة وحجم بس — مفيش تنزيل محتوى)"
+            run_content_group
+            say "📊 المرحلة 5 من 5: توحيد النتائج وبناء التقرير"
+          else
+            case "$TOOL" in
+              recon) run_tool recon 1200 "$CMD_RECON";;
+              httpx) run_tool httpx 300 "$CMD_HTTPX";;
+              rustscan) run_tool rustscan 600 "$CMD_RUSTSCAN";;
+              nmap) run_tool nmap 900 "$CMD_NMAP";;
+              testssl) run_tool testssl 900 "$CMD_TESTSSL";;
+              sslscan) run_tool sslscan 600 "$CMD_SSLSCAN";;
+              nuclei) run_tool nuclei 1200 "$CMD_NUCLEI";;
+              zap) run_tool zap 1500 "$CMD_ZAP";;
+              nikto) run_tool nikto 900 "$CMD_NIKTO";;
+              wapiti) run_tool wapiti 1500 "$CMD_WAPITI";;
+              wpscan) run_tool wpscan 1200 "$CMD_WPSCAN";;
+              ffuf) eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF";;
+              content) run_content_group;;
+              dalfox) run_tool recon 1200 "$CMD_RECON"; run_tool dalfox 1500 "$CMD_DALFOX";;
+              zapapi|schemathesis|kiterunner)
+                probe_schema
+                if [ -z "$SCHEMA_URL" ]; then skip_tool "$TOOL" "مفيش مخطط OpenAPI/Swagger مكتشف على المسارات الشائعة"; else
+                  case "$TOOL" in zapapi) run_tool zapapi 1500 "$CMD_ZAPAPI";; schemathesis) run_tool schemathesis 1200 "$CMD_SCHEM";; kiterunner) run_tool kiterunner 900 "$CMD_KITE";; esac
+                fi;;
+            esac
+          fi
+          # ---------- الدمج لصيغة report.txt ----------
+          if [ "$TOOL" = full ] || [ "$TOOL" = content ] || [ "$TOOL" = dalfox ]; then
+            : > report.txt
+            for t in recon httpx rustscan nmap testssl sslscan nuclei zap zapapi nikto wapiti wpscan dalfox schemathesis kiterunner ffuf ferox gobuster dirsearch; do
+              if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi
+            done
+          else
+            cp "sec-$TOOL.txt" report.txt 2>/dev/null || touch report.txt
+          fi
           touch report.txt
-      - name: Build Egyptian summary, findings and explained report
+      - name: Build Egyptian summary, unified findings and 18-section report
         if: always()
         id: summary
         run: |
@@ -113,3 +193,76 @@ jobs:
           fi
           curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=${TOOL}-${DOMAIN}.txt"
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-${DOMAIN}.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-${DOMAIN}.json"; fi
+  code:
+    if: ${{ inputs.tool == 'code' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate repo slug and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { say "رفضت فحص الكود: صيغة الريبو غير صالحة (owner/repo)"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص الكود: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص الكود: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص الكود: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed code-scan request for ${DOMAIN}"
+      - name: Clone public repo and run code scanners (secrets never printed)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧬 بدأ فحص الكود على $DOMAIN — Semgrep + Gitleaks + Trivy + OSV + Retire.js (قيم الأسرار مش بتظهر أبداً)"
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          git clone --depth 1 "https://github.com/${DOMAIN}.git" src || { say "فشل تنزيل الريبو $DOMAIN (لازم يكون عام وموجود)."; exit 1; }
+          cd src
+          run_tool semgrep 900 'pip install -q semgrep >/dev/null 2>&1; semgrep --config p/security-audit --config p/owasp-top-ten --json --output ../semgrep.json . >/dev/null 2>&1 || true; semgrep --version 2>/dev/null | head -1 > ../ver-semgrep.txt'
+          run_tool gitleaks 600 'curl -sL "https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz" | tar xz gitleaks; ./gitleaks detect --source . --report-format json --report-path ../gitleaks.json --redact >/dev/null 2>&1 || true; echo "gitleaks 8.21.2 (--redact)" > ../ver-gitleaks.txt'
+          run_tool trivy 900 'docker run --rm -v "$PWD/..":/work aquasecurity/trivy:latest fs --format json --output /work/trivy.json --quiet /work/src >/dev/null 2>&1 || true; echo "trivy (docker latest, fs)" > ../ver-trivy.txt'
+          run_tool osv 600 'curl -sL -o ../osv-scanner "https://github.com/google/osv-scanner/releases/download/v1.9.2/osv-scanner_linux_amd64" && chmod +x ../osv-scanner; ../osv-scanner --format json --output ../osv.json -r . >/dev/null 2>&1 || true; echo "osv-scanner 1.9.2" > ../ver-osv.txt'
+          run_tool retire 600 'npm install -g retire >/dev/null 2>&1; retire --outputformat json --output ../retire.json >/dev/null 2>&1 || true; retire --version 2>/dev/null | head -1 > ../ver-retire.txt'
+          cd ..
+          for pair in "semgrep semgrep" "gitleaks gitleaks" "trivy trivy" "osv osv" "retire retire"; do set -- $pair; python3 ../scanner/summarize.py --convert "$1" "$1.json" "sec-$2.txt" || true; done
+          : > report.txt
+          for t in semgrep gitleaks trivy osv retire; do if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi; done
+          touch report.txt
+      - name: Build code report
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send code result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --arg rs "rs:${TOOL}:${DOMAIN}" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"🔄 إعادة فحص", callback_data:$rs}, {text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص فحص الكود على ${DOMAIN}. التقرير الكامل في الملف التالي."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=code-${DOMAIN//\//-}.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-code.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-code.json"; fi
