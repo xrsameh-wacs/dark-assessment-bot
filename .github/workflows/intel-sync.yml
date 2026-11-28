@@ -1,0 +1,90 @@
+name: platform-intel-sync
+# البديل العملي عن MISP/OpenCTI من غير سيرفر: مزامنة يومية لخلاصات تهديدات
+# مجانية من غير مفاتيح (CISA KEV + abuse.ch URLhaus/Feodo/ThreatFox/SSLBL)،
+# وبناء قاعدة SQLite + حزمة STIX 2.1 على برانش intel-data.
+# ملاحظة موثقة: جداول GitHub المجدولة best-effort وممكن تتأخر، وشغلانات الجدولة
+# بتتوقف تلقائياً بعد 60 يوم من غير نشاط في الريبو — كوميتات البرانش ده نفسه
+# بتعد نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: intel (manual runs only; scheduled runs need no inputs)
+        required: false
+      domain:
+        description: unused placeholder for the signed-dispatch shape
+        required: false
+      chat:
+        description: telegram chat id to send results to
+        required: false
+      ts:
+        description: signed timestamp from the bot
+        required: false
+      sig:
+        description: HMAC signature from the bot
+        required: false
+permissions:
+  contents: write
+jobs:
+  intel-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify signature on manual runs
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$TOOL" ]; then
+            [ "$TOOL" = "intel" ] || { echo "tool غير مسموح"; exit 1; }
+            [[ "$TS" =~ ^[0-9]{10}$ ]] || { echo "ts غير صالح"; exit 1; }
+            age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then echo "التوقيع منتهي"; exit 1; fi
+            exp=$(printf '%s' "${TOOL}||${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+            if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then echo "طلب مش موقّع من البوت"; exit 1; fi
+            echo "signed manual intel sync"
+          else
+            echo "scheduled run — no signature needed"
+          fi
+      - name: Download free keyless feeds and build the intel database
+        run: |
+          mkdir -p feeds intel-out
+          dl() { curl -fsSL --max-time 120 -A "assessment-intel-sync/1.0" "$1" -o "$2" && echo "ok: $2" || echo "FAILED: $1"; }
+          dl "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json" feeds/kev.json
+          dl "https://urlhaus.abuse.ch/downloads/csv_recent/" feeds/urlhaus.csv
+          dl "https://feodotracker.abuse.ch/downloads/ipblocklist.txt" feeds/feodo.txt
+          dl "https://threatfox.abuse.ch/export/json/recent/" feeds/threatfox.json
+          dl "https://sslbl.abuse.ch/blacklist/sslblacklist.csv" feeds/ssllbl.csv
+          python3 platform/intel.py build --in feeds --out intel-out
+          ls -la intel-out
+      - name: Publish to the intel-data branch
+        run: |
+          git config user.name "intel-sync"
+          git config user.email "intel-sync@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp intel-out/intel.sqlite intel-out/intel-stix.json intel-out/meta.json wt/
+          cd wt
+          git add -A
+          git commit -m "intel sync $(date -u +%Y-%m-%dT%H:%MZ) — $(jq -r .total_iocs meta.json) IOCs" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send summary to Telegram
+        if: always()
+        run: |
+          DEST="${CHAT:-$OWNER_CHAT}"
+          if [ -z "$DEST" ] || [ ! -s intel-out/meta.json ]; then echo "no telegram destination or no meta — skipping send"; exit 0; fi
+          TOTAL=$(jq -r .total_iocs intel-out/meta.json)
+          SRC=$(jq -r '.sources | to_entries | map("\(.key): \(.value)") | join(" · ")' intel-out/meta.json)
+          MSG=$(printf '🧬 مزامنة معلومات التهديدات خلصت\nإجمالي المؤشرات (IOCs): %s\nالمصادر: %s\nالقاعدة اتحدثت على برانش intel-data (SQLite + STIX) — اسأل البوت عن أي IP/دومين/هاش/CVE وهيتجاوب منها.' "$TOTAL" "$SRC")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${DEST}" --data-urlencode "text=${MSG}"
