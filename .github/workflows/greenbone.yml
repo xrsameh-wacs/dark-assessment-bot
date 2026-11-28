@@ -1,0 +1,157 @@
+name: platform-greenbone
+# طبقة المنصات من غير سيرفر: فحص Greenbone/OpenVAS نوبتي على GitHub Actions.
+# الخلاصة (NASL + Notus) بتتسحب بـ greenbone-feed-sync وبتتحفظ في actions/cache
+# بين التشغيلات، والماسح بيشتغل بـ openvasd (HTTP API الرسمية) جوه نفس الشغلانة.
+# القيد الصارم: 10GB كاش لكل ريبو + 6 ساعات كحد أقصى للشغلانة — التصميم ملتزم بيهم.
+on:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: greenbone
+        required: true
+      domain:
+        description: domain approved by the owner in the bot
+        required: true
+      chat:
+        description: telegram chat id to send results to
+        required: true
+      ts:
+        description: signed timestamp from the bot
+        required: true
+      sig:
+        description: HMAC signature from the bot
+        required: true
+permissions:
+  contents: read
+jobs:
+  greenbone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate input, verify signed owner request, SSRF guard
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ "$TOOL" = "greenbone" ] || { say "رفضت الفحص: أداة غير مسموحة هنا"; exit 1; }
+          [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت الفحص: دومين غير صالح"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت الفحص: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت الفحص لـ ${DOMAIN}: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت الفحص لـ ${DOMAIN}: الطلب مش موقّع من البوت."; exit 1; fi
+          if ! python3 scanner/guard.py "$DOMAIN"; then say "رفضت الفحص لـ ${DOMAIN}: الدومين بيحل لعنوان غير عام (حماية SSRF)."; exit 1; fi
+          echo "signed greenbone request for ${DOMAIN}"
+      - name: Free disk space for feed and images
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          df -h / | tail -1
+      - name: Prepare feed directories
+        run: |
+          sudo mkdir -p /var/lib/openvas/plugins /var/lib/notus
+          sudo chown -R runner:runner /var/lib/openvas /var/lib/notus
+      - name: Restore Greenbone feed cache
+        id: feed-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /var/lib/openvas/plugins
+            /var/lib/notus
+          key: gvm-feed-v1-${{ github.run_id }}
+          restore-keys: |
+            gvm-feed-v1-
+      - name: Sync feed, start scanner stack, run scan
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { jq -nc --arg t "$1" --arg v "${2:-}" --arg s "$3" --arg r "${4:-}" --argjson d "${5:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" "" SUCCESS "" "$dur"; else mtool "$name" "" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          say "🛡 بدأ فحص Greenbone/OpenVAS على $DOMAIN — أول خطوة مزامنة خلاصة الثغرات (أول مرة بتاخد وقت، بعد كده من الكاش)"
+          # مزامنة الخلاصة: NASL (اختبارات الشبكة/الويب) + Notus (فحوص المنتجات)
+          run_tool feed-sync 3600 '
+            pip install -q greenbone-feed-sync || exit 1
+            command -v rsync >/dev/null 2>&1 || sudo apt-get install -y rsync >/dev/null 2>&1
+            sudo greenbone-feed-sync --type nvt || exit 1
+            sudo greenbone-feed-sync --type notus || true
+            sudo chown -R runner:runner /var/lib/openvas /var/lib/notus
+            echo "feed: $(find /var/lib/openvas/plugins -name "*.nasl" 2>/dev/null | wc -l) nasl files, $(du -sh /var/lib/openvas/plugins 2>/dev/null | cut -f1)"
+          '
+          grep -q '"feed-sync".*SUCCESS' "$MANIFEST" || { say "⚠️ فحص Greenbone على $DOMAIN وقف: مزامنة الخلاصة فشلت. التفاصيل في سجل الشغلانة."; exit 1; }
+          say "📥 الخلاصة جاهزة — بيتم تشغيل الماسح وبدء الفحص (ممكن ياخد من دقايق لساعات حسب حجم الهدف)"
+          # تشغيل مكوّنات الماسح: redis + ospd-openvas + openvasd (نفس معمارية Greenbone الموثقة)
+          KEY=$(openssl rand -hex 24); echo "$KEY" > "$HOME/.openvasd-key"
+          docker network create gvm-net >/dev/null 2>&1 || true
+          docker volume create redis-vol >/dev/null 2>&1 || true
+          docker volume create ospd-vol >/dev/null 2>&1 || true
+          docker run -d --name redis --network gvm-net -v redis-vol:/run/redis registry.community.greenbone.net/community/redis-server:latest >/dev/null
+          docker run -d --name ospd --network gvm-net \
+            -v redis-vol:/run/redis -v ospd-vol:/run/ospd \
+            -v /var/lib/openvas/plugins:/var/lib/openvas/plugins \
+            -v /var/lib/notus:/var/lib/notus \
+            registry.community.greenbone.net/community/ospd-openvas:latest >/dev/null
+          docker run -d --name openvasd --network gvm-net \
+            -v ospd-vol:/run/ospd \
+            -v /var/lib/openvas/plugins:/var/lib/openvas/plugins \
+            -v /var/lib/notus:/var/lib/notus \
+            -e OSPD_SOCKET=/run/ospd/ospd-openvas.sock \
+            -e FEED_PATH=/var/lib/openvas/plugins -e FEEED_PATH=/var/lib/openvas/plugins \
+            -e API_KEY="$KEY" -e LISTENING=0.0.0.0:3000 -e ENABLE_GET_SCANS=true \
+            -p 127.0.0.1:3000:3000 \
+            registry.community.greenbone.net/community/openvasd:latest >/dev/null
+          echo "openvasd stack started"
+          # الفحص نفسه عبر الـ API — الاستبعادات (محلي/رفض خدمة/تخمين) جوه openvasd_run.py
+          st=$(date +%s)
+          if python3 ../platform/openvasd_run.py --base http://127.0.0.1:3000 --api-key "$KEY" --host "$DOMAIN" --out results.json --vts-out vts.json --ready-timeout 1500 --scan-timeout 7200; then
+            mtool openvasd "openvasd (community)" SUCCESS "" $(( $(date +%s) - st ))
+          else
+            rc=$?
+            mtool openvasd "openvasd (community)" FAILED "exit $rc — شوف خطوة سجلات الماسح" $(( $(date +%s) - st ))
+            { echo "== ospd tail =="; docker logs --tail 30 ospd 2>&1; echo "== openvasd tail =="; docker logs --tail 30 openvasd 2>&1; } > scanner-logs.txt
+          fi
+          if [ -s results.json ]; then
+            python3 ../platform/convert.py greenbone results.json vts.json sec-greenbone || true
+          fi
+          touch sec-greenbone.findings.txt sec-greenbone.counts.json
+      - name: Save Greenbone feed cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /var/lib/openvas/plugins
+            /var/lib/notus
+          key: gvm-feed-v1-${{ github.run_id }}
+      - name: Build summary and report
+        if: always()
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch sec-greenbone.findings.txt
+          NOTE=""
+          if grep -q '"feed-sync".*SUCCESS' tools-manifest.jsonl 2>/dev/null; then NOTE="الخلاصة: متزامنة ومحفوظة في الكاش للتشغيلات الجاية"; fi
+          python3 ../platform/send_summary.py --title "🛡 فحص Greenbone/OpenVAS على $DOMAIN (فحص شبكة/ويب غير معتمَد — من غير بيانات دخول)" --findings sec-greenbone.findings.txt --counts sec-greenbone.counts.json ${NOTE:+--note "$NOTE"} || true
+          { echo "Greenbone/OpenVAS — $DOMAIN"; echo; cat sec-greenbone.findings.txt; echo; echo "== manifest =="; cat tools-manifest.jsonl 2>/dev/null; echo; echo "== scanner logs (لو موجودة) =="; cat scanner-logs.txt 2>/dev/null; } > report.txt
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+      - name: Send result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --arg rs "rs:${TOOL}:${DOMAIN}" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"🔄 إعادة فحص", callback_data:$rs}, {text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⚠️ فحص Greenbone على ${DOMAIN} خلص من غير ملخص — راجع سجل الشغلانة."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=greenbone-${DOMAIN}.txt"
