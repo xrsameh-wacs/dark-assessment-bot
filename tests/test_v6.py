@@ -218,8 +218,8 @@ def main():
             B.handle_callback(cb)
 
         kb_rows_texts = [[b['text'] for b in row] for row in B.KB['keyboard']]
-        check('v6 كيبورد: KB دائمة (is_persistent) وصفوفها هي KBROWS بالظبط',
-              B.KB.get('is_persistent') is True and kb_rows_texts == B.KBROWS
+        check('v6 كيبورد: KB مش دائمة (is_persistent False — v8) وصفوفها هي KBROWS بالظبط',
+              B.KB.get('is_persistent') is False and kb_rows_texts == B.KBROWS
               and sum(len(r) for r in kb_rows_texts) == 12)
 
         reset()
