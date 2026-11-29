@@ -521,7 +521,27 @@ def result_kb(tool, domain):
 
 
 # -------------------------------------------------------------------- GitHub --
+_gh_last_error = None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """يمنع urllib من متابعة إعادة التوجيه تلقائيًا بنفس الهيدرز: المتابعة
+    التلقائية كانت بتسرّب توكن GitHub لمضيف التخزين الخارجي (سبب عطل
+    التصفح v9 — تنزيل الـ artifact بيتحوّل لتخزين Azure المؤقّت، والتخزين
+    بيرفض الطلب اللي شايل Authorization غريب بـ 403)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_gh_opener = urllib.request.build_opener(_NoRedirect())
+
+
 def gh(method, path, params=None, raw=False):
+    """طلب GitHub API. بيرجع الرد أو None عند الفشل، وبيسجّل سبب الفشل
+    التقني في _gh_last_error عشان الواجهة تشرحه للمستخدم بدل الصمت (v9).
+    إعادة التوجيه بتتتابع يدويًا، وبره api.github.com من غير التوكن."""
+    global _gh_last_error
+    _gh_last_error = None
     url = GH_API + path
     data = None
     headers = {'Authorization': 'Bearer ' + GH_TOKEN,
@@ -530,17 +550,31 @@ def gh(method, path, params=None, raw=False):
     if params is not None:
         data = json.dumps(params).encode('utf-8')
         headers['Content-Type'] = 'application/json'
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            b = r.read()
-            return b if raw else json.loads(b.decode('utf-8') or '{}')
-    except urllib.error.HTTPError as e:
-        print('gh %s %s -> HTTP %s' % (method, path, e.code), file=sys.stderr)
-        return None
-    except Exception as e:
-        print('gh %s %s failed: %s' % (method, path, e), file=sys.stderr)
-        return None
+    for _hop in range(4):
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with _gh_opener.open(req, timeout=60) as r:
+                b = r.read()
+                return b if raw else json.loads(b.decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308):
+                loc = e.headers.get('Location') if e.headers else None
+                if loc:
+                    url = loc
+                    data = None
+                    method = 'GET'
+                    headers = {}
+                    continue
+            _gh_last_error = 'HTTP %s' % e.code
+            print('gh %s %s -> HTTP %s' % (method, path, e.code), file=sys.stderr)
+            return None
+        except Exception as e:
+            _gh_last_error = '%s: %s' % (type(e).__name__, e)
+            print('gh %s %s failed: %s' % (method, path, e), file=sys.stderr)
+            return None
+    _gh_last_error = 'إعادة توجيه متكررة'
+    print('gh %s %s failed: too many redirects' % (method, path), file=sys.stderr)
+    return None
 
 
 def missing_config():
@@ -605,26 +639,49 @@ EXPLAINED_SEP = '<<<PAGEBREAK>>>'
 
 def run_files(run_id):
     """تنزيل artifact التشغيلة وقراءة findings.txt و report_ar.txt و
-    explained.txt (صفحات الشرح بالمصري الجاهزة — v7) منها."""
+    explained.txt (صفحات الشرح بالمصري الجاهزة — v7) منها.
+    بيرجع dict بالملفات + 'error': None لو تمام، أو سبب تقني مختصر يقدر
+    يتعرض على المستخدم لو أي خطوة فشلت (v9 — مفيش فشل صامت بعد كده).
+    الفشل مش بيتحفظ في الكاش: محاولة تانية بعد إصلاح السبب ممكن تنجح."""
     if run_id in _artifact_cache:
         return _artifact_cache[run_id]
-    out = {'findings': None, 'report_ar': None, 'explained': None}
+    out = {'findings': None, 'report_ar': None, 'explained': None, 'error': None}
     data = gh('GET', '/repos/%s/actions/runs/%s/artifacts' % (GH_REPO, run_id))
-    if data and data.get('artifacts'):
-        art = data['artifacts'][0]
-        blob = gh('GET', '/repos/%s/actions/artifacts/%s/zip' % (GH_REPO, art['id']), raw=True)
-        if blob:
-            try:
-                zf = zipfile.ZipFile(io.BytesIO(blob))
-                for name in zf.namelist():
-                    if name.endswith('findings.txt'):
-                        out['findings'] = zf.read(name).decode('utf-8', 'replace')
-                    elif name.endswith('report_ar.txt'):
-                        out['report_ar'] = zf.read(name)
-                    elif name.endswith('explained.txt'):
-                        out['explained'] = zf.read(name).decode('utf-8', 'replace')
-            except Exception as e:
-                print('artifact zip failed: %s' % e, file=sys.stderr)
+    if data is None:
+        out['error'] = 'مش قادر أوصل لقائمة ملفات التشغيلة على GitHub (%s)' % (
+            _gh_last_error or 'خطأ غير معروف')
+        print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
+        return out
+    arts = [a for a in data.get('artifacts', []) if not a.get('expired')]
+    if not arts:
+        out['error'] = ('التشغيلة دي مفيهاش ملفات محفوظة عند GitHub '
+                        '(ممكن تكون قديمة واتمسحت — مدة الاحتفاظ 90 يوم)')
+        print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
+        return out
+    art = next((a for a in arts if str(a.get('name', '')).startswith('audit-')), arts[0])
+    blob = gh('GET', '/repos/%s/actions/artifacts/%s/zip' % (GH_REPO, art['id']), raw=True)
+    if not blob:
+        out['error'] = 'تنزيل ملف نتائج التشغيلة من GitHub فشل (%s)' % (
+            _gh_last_error or 'خطأ غير معروف')
+        print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
+        return out
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(blob))
+        for name in zf.namelist():
+            if name.endswith('findings.txt'):
+                out['findings'] = zf.read(name).decode('utf-8', 'replace')
+            elif name.endswith('report_ar.txt'):
+                out['report_ar'] = zf.read(name)
+            elif name.endswith('explained.txt'):
+                out['explained'] = zf.read(name).decode('utf-8', 'replace')
+    except Exception as e:
+        out['error'] = 'ملف النتائج اللي نزل من GitHub مش سليم (%s)' % e
+        print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
+        return out
+    if out['findings'] is None and out['report_ar'] is None and out['explained'] is None:
+        out['error'] = 'ملف نتائج التشغيلة نزل بس مفيهوش الملفات المتوقعة (findings/report)'
+        print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
+        return out
     _artifact_cache[run_id] = out
     return out
 
@@ -946,6 +1003,9 @@ def handle_command(chat_id, user_id, text):
         if files.get('report_ar'):
             tg_document(chat_id, 'report-ar-%s.txt' % j[4], files['report_ar'],
                         '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], j[4]))
+        elif files.get('error'):
+            # v9: سبب تقني واضح بدل رسالة عامة
+            send(chat_id, '⚠️ ملف التقرير مش متاح دلوقتي.\nالسبب: %s' % files['error'])
         else:
             send(chat_id, 'ملف التقرير مش متاح في artifact التشغيلة دي (ممكن تكون قديمة واتمسحت — مدة الاحتفاظ 90 يوم).')
     else:
@@ -1108,7 +1168,16 @@ def show_page(cb, chat_id, msg_id, run_id, page):
     files = run_files(run_id)
     text = files.get('findings')
     if not text:
-        answer_cb(cb['id'], 'ملف النتائج مش متاح — راجع الملف المرفق في رسالة النتيجة.')
+        err = files.get('error')
+        if err:
+            # v9: الفشل لازم يبقى باين — رسالة كاملة بالسبب، مش توست بيختفي
+            answer_cb(cb['id'], 'النتائج ما اتفتحتش — بعتلك السبب في رسالة ⚠️')
+            send(chat_id, '⚠️ مش قادر أفتح نتائج التشغيلة دي دلوقتي.\n'
+                          'السبب: %s\n'
+                          'دوس «التالي» تاني كمان شوية — ولو المشكلة فضلت، '
+                          'التقرير الكامل موجود في الملفات اللي وصلتك مع نتيجة الفحص، أو جرّب /report.' % err)
+        else:
+            answer_cb(cb['id'], 'ملف النتائج مش متاح — راجع الملف المرفق في رسالة النتيجة.')
         return
     lines = text.splitlines()
     pages = max(1, (len(lines) + 9) // 10)
@@ -1152,7 +1221,15 @@ def show_explained_page(cb, chat_id, msg_id, run_id, page):
     files = run_files(run_id)
     text = files.get('explained')
     if not text:
-        answer_cb(cb['id'], 'الشرح بالمصري مش متاح في التشغيلة دي — راجع ملف التقرير العربي المرفق.')
+        err = files.get('error')
+        if err:
+            # v9: الفشل باين بسبب تقني — مش صمت
+            answer_cb(cb['id'], 'الشرح ما اتفتحش — بعتلك السبب في رسالة ⚠️')
+            send(chat_id, '⚠️ مش قادر أفتح الشرح بالمصري للتشغيلة دي دلوقتي.\n'
+                          'السبب: %s\n'
+                          'جرّب تاني كمان شوية — والتقرير العربي الكامل موجود في الملفات المرفقة مع نتيجة الفحص.' % err)
+        else:
+            answer_cb(cb['id'], 'الشرح بالمصري مش متاح في التشغيلة دي — راجع ملف التقرير العربي المرفق.')
         return
     pages = [p for p in (x.strip() for x in text.split(EXPLAINED_SEP)) if p]
     if not pages:
