@@ -1,0 +1,29 @@
+name: quiz-nudge
+# تذكير اختبار الوعي الأمني (v45): كل خميس 10:23 UTC بيبعت
+# للمالك دعوة سطر واحد يلعب جولة «اختبار الوعي الأمني» في
+# البوت (/quiz). الـ workflow ده دعوة بس — مفيهوش أي محتوى
+# أسئلة إطلاقًا: بنك الأسئلة عايش في bot/bot.py بس، والجولة
+# نفسها بتتلعب جوه البوت. التشغيل اليدوي من صفحة Actions
+# (workflow_dispatch) بيبعت نفس الدعوة فورًا. ملحوظة موثقة
+# زي باقي الجداول: جداول GitHub المجدولة best-effort وممكن
+# تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط في
+# الريبو — نشاط الريبو المعتاد بيخليها حية.
+on:
+  schedule:
+    - cron: "23 10 * * 4"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nudge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - name: Send the weekly quiz invitation to Telegram
+        run: |
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — الدعوة مش هتتبعت"; exit 0; fi
+          MSG="🧠 تذكير أسبوعي: جرّب «اختبار الوعي الأمني» — جولة ٥ أسئلة سريعة بالمصري هتعلّمك حاجة جديدة كل مرة. ابدأ من البوت بـ /quiz"
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"

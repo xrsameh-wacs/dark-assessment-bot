@@ -1,0 +1,45 @@
+name: nightwatch
+# الحارس الليلي (v29): فحص شامل أسبوعي تلقائي لدومينات المالك
+# المعتمدة المسجلة في nightwatch.json على برانش intel-data —
+# التسجيل/الإيقاف من وظيفة nightwatch في scan.yml لما المالك
+# يدوس «تأكيد + تفعيل الحارس» أو «إيقاف الحارس» في /nightwatch.
+# المشغّل (scanner/nightwatch_run.py) بيبعت لكل دومين مسجل طلب
+# workflow_dispatch لـ scan.yml بأداة full بنفس توقيع HMAC
+# بتاع البوت (SCAN_KEY)، فكل فحص بيجري بالمسار العادي وبيبعت
+# نتائجه لتيليجرام بنفسه. الحارس موقوف أو القائمة فاضية =
+# خروج صامت (المشغّل مش بيبعت أي حاجة). صلاحيات الـ workflow:
+# contents: read (قراءة الكود وملف القائمة) + actions: write
+# (إرسال طلبات scan.yml) بس — مفيش كتابة محتوى هنا إطلاقًا.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن تتأخر،
+# وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط في الريبو —
+# كوميتات برانش intel-data نفسه بتعد نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "17 2 * * 0"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  nightwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the nightwatch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:nightwatch.json > nightwatch.json 2>/dev/null || echo "no nightwatch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — night watch never registered"
+          fi
+          [ -s nightwatch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > nightwatch.json
+          cat nightwatch.json
+      - name: Dispatch weekly full scans for registered domains
+        run: python3 scanner/nightwatch_run.py nightwatch.json

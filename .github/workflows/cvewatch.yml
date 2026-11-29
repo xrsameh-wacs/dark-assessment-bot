@@ -1,0 +1,68 @@
+name: cvewatch
+# تنبيهات ثغرات تقنيات المالك اليومية (v24): بيعيد استطلاع NVD
+# بالكلمات المفتاحية لكل منتج متابَع في stack-watch.json على برانش
+# intel-data — خط الأساس بيتسجل من وظيفة stack في scan.yml لما
+# المالك يدوس «تأكيد + تتبّع الثغرات» في /stack — وبيبعت تنبيه
+# تيليجرام للمالك بس بالثغرات الجديدة المستحقة (درجة CVSS ‏≥ 7
+# أو وصف بيذكر إصداره المتتبَّع بالحرف)، وبعدين بيحدّث خط
+# الأساس. مفيش جديد = صمت. NVD من غير مفتاح: سقف 5 طلبات كل
+# 30 ثانية — cve_track.py بينام 7 ثواني بين الطلبات، والمنتجات
+# سقفها 12. فشل NVD لمنتج بيخلّي أساسه زي ما هو (مفيش فيضان
+# تنبيهات كاذبة بعده). ملحوظة موثقة: جداول GitHub المجدولة
+# best-effort وممكن تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم
+# من غير نشاط في الريبو — كوميتات برانش intel-data نفسه بتعد
+# نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "29 8 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cvewatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:stack-watch.json > stack-watch.json 2>/dev/null || echo "no stack-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s stack-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat stack-watch.json
+          fi
+      - name: Re-poll NVD for watched products (keyless, rate-limited)
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/cve_track.py check stack-watch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when there are new worthy CVEs)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new CVEs — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '🛡️ تنبيه ثغرات تقنياتك — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated watch file back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "cve-track"
+          git config user.email "cve-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/stack-watch.json wt/stack-watch.json
+          cd wt
+          git add stack-watch.json
+          git commit -m "stack-watch: daily NVD re-poll $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data

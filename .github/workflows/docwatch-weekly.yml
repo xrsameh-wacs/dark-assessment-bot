@@ -1,0 +1,74 @@
+name: docwatch-weekly
+# «رادار المستندات» الأسبوعي (v37): بيعيد سؤال المصادر عن
+# معرّفات المالك المتسجلة للمتابعة من البوت (ملف
+# doc-watch.json على برانش intel-data — خط الأساس بيتزرع
+# من وظيفة docwatch في scan.yml لما المالك يختار «تأكيد +
+# تتبّع المستندات»)، وبيبعت تنبيه تيليجرام عند ظهور مستند
+# علني جديد مفهرس فيه معرّف متابَع بس — مفيش جديد = صمت.
+# المصادر: فهرس مستندات archive.org العلني (أساسي — مجاني
+# من غير مفتاح ومتوثق) + مستندات الويب المفهرسة في نتائج
+# DuckDuckGo العامة (best-effort — ممكن يتحجب بصفحة تحدّي،
+# وفشله صامت ومش بيوقف archive.org).
+# قاعدة صارمة: الفحص بيقرا نتائج البحث الوصفية بس — محتوى
+# أي مستند مش بيتفتح ولا بيتنزّل أبدًا، والتنبيه فيه
+# العنوان والمصدر والتاريخ والرابط بس.
+# الصدق في النطاق: التغطية هي الفهارس المسماة بس — مش
+# الويب كله، وظهور معرّف في مستند مش إثبات غلط.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن
+# تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط
+# في الريبو — كوميتات برانش intel-data نفسه بتعد نشاط
+# وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "7 9 * * 6"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  docwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:doc-watch.json > doc-watch.json 2>/dev/null || echo "no doc-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s doc-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat doc-watch.json
+          fi
+      - name: Re-check watched identifiers and diff against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/doc_track.py check doc-watch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW document appeared)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new documents — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '📄 تنبيه رادار المستندات — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "doc-track"
+          git config user.email "doc-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/doc-watch.json wt/doc-watch.json
+          cd wt
+          git add doc-watch.json
+          git commit -m "doc-watch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data

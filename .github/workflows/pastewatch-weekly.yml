@@ -1,0 +1,74 @@
+name: pastewatch-weekly
+# «رادار اللصقات» الأسبوعي (v35): بيعيد سؤال المصادر عن
+# إيميلات/أرقام المالك المتسجلة للمتابعة من البوت (ملف
+# paste-watch.json على برانش intel-data — خط الأساس بيتزرع
+# من وظيفة pastewatch في scan.yml لما المالك يختار «تأكيد +
+# تتبّع اللصقات»)، وبيبعت تنبيه تيليجرام عند ظهور لصقة
+# علنية جديدة فيها معرّف متابَع بس — مفيش جديد = صمت.
+# المصادر: فهرس psbdmp للصقات Pastebin العلنية (أساسي —
+# مجاني من غير مفتاح) + لصقات Pastebin المفهرسة في نتائج
+# DuckDuckGo العامة (best-effort — ممكن يتحجب بصفحة تحدّي،
+# وفشله صامت ومش بيوقف psbdmp).
+# قاعدة صارمة: الفحص بيقرا نتائج البحث الوصفية بس — محتوى
+# أي لصقة مش بيتفتح ولا بيتنزّل أبدًا، والتنبيه فيه الرابط
+# والمصدر والتاريخ بس.
+# الصدق في النطاق: التغطية هي المصادر المسماة بس — مش
+# الويب كله، وظهور معرّف في لصقة مش إثبات غلط.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن
+# تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط
+# في الريبو — كوميتات برانش intel-data نفسه بتعد نشاط
+# وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "43 8 * * 4"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pastewatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:paste-watch.json > paste-watch.json 2>/dev/null || echo "no paste-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s paste-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat paste-watch.json
+          fi
+      - name: Re-check watched identifiers and diff against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/paste_track.py check paste-watch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW paste appeared)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new pastes — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '📡 تنبيه رادار اللصقات — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "paste-track"
+          git config user.email "paste-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/paste-watch.json wt/paste-watch.json
+          cd wt
+          git add paste-watch.json
+          git commit -m "paste-watch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data

@@ -1,0 +1,97 @@
+name: impersonate-weekly
+# «مراقبة انتحال أسماء المستخدم» الأسبوعي (v32): بيعيد تشغيل
+# نفس جامعين فحص الهوية (Sherlock + Maigret + Social-Analyzer)
+# على أسماء مستخدم المالك المتسجلة للمتابعة من البوت (ملف
+# impersonate-watch.json على برانش intel-data — خط الأساس
+# بيتزرع من وظيفة impersonate في scan.yml لما المالك يختار
+# «تأكيد + تتبّع الأسماء»)، وبيبعت تنبيه تيليجرام عند ظهور
+# حساب جديد بنفس الاسم بس — مفيش جديد = صمت.
+# الصدق في النطاق: حساب جديد بنفس الاسم مش إثبات انتحال
+# (ممكن صدفة أو شخص تاني بنفس الاسم) — التنبيه بيقول
+# «راجعها» بالنص، والتغطية هي مصادر الجامعين العلنية بس.
+# فشل الجمع لاسم معيّن بيخلي أساسه زي ما هو (مفيش تنبيهات
+# كاذبة)، واسم لسه متزرعش بيتزرع بصمت في أول جمع ناجح.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن
+# تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط
+# في الريبو — كوميتات برانش intel-data نفسه بتعد نشاط
+# وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "19 7 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  impersonate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+          key: identity-tools-v4-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            identity-tools-v4-${{ runner.os }}-
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:impersonate-watch.json > impersonate-watch.json 2>/dev/null || echo "no impersonate-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s impersonate-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat impersonate-watch.json
+          fi
+      - name: Re-run identity collectors for each watched username
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          python3 -c "import json; [print(u) for u in json.load(open('impersonate-watch.json')).get('watched', {})]" > usernames.txt
+          cat usernames.txt
+          while IFS= read -r U; do
+            [ -n "$U" ] || continue
+            mkdir -p "results/$U"; cd "results/$U"
+            TARGET="$U"; export TARGET
+            timeout 900 bash -c 'pip install -q sherlock-project >/dev/null 2>&1; sherlock "$TARGET" --print-found --timeout 20 > sherlock.txt 2>/dev/null || true' &
+            timeout 1200 bash -c 'pip install -q maigret >/dev/null 2>&1; maigret "$TARGET" --json report --no-color --timeout 20 >/dev/null 2>&1 || true' &
+            timeout 900 bash -c 'pip install -q social-analyzer >/dev/null 2>&1; social-analyzer --username "$TARGET" --websites "github,gitlab,bitbucket,twitter,instagram,facebook,reddit,youtube,tiktok,telegram,steam,twitch,medium,devto,stackoverflow" --output json > social.json 2>/dev/null || true' &
+            wait
+            find . -name "report_*_simple.json" 2>/dev/null | head -1 | xargs -r -I{} cp {} maigret.json
+            cd ../..
+          done < usernames.txt
+      - name: Diff fresh accounts against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/impersonate_track.py check impersonate-watch.json out results
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW account appeared)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new accounts — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '🎭 تنبيه مراقبة الانتحال — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "impersonate-track"
+          git config user.email "impersonate-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/impersonate-watch.json wt/impersonate-watch.json
+          cd wt
+          git add impersonate-watch.json
+          git commit -m "impersonate-watch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data

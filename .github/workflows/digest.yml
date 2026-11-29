@@ -1,0 +1,51 @@
+name: digest
+# الملخص الأسبوعي (v23): كل جمعة 07:13 UTC بيجمّع حالة المتابعات
+# الأربعة من ملفاتها على برانش intel-data (leak-watch /
+# footprint-watch / expiry-watch / lookalike-watch) في رسالة
+# تيليجرام واحدة للمالك: الأقرب للانتهاء + عدّادات التسريبات
+# والبصمة والشبيهات. الملخص انعكاس لآخر حالة معروفة — مش فحص
+# جديد (scanner/digest.py مفيهوش أي جلب شبكي). بيتبعت دايمًا
+# حتى لو مفيش أي متابعة مفعّلة (نسخة هادية قصيرة = نبضة أسبوعية).
+# التشغيل اليدوي: من البوت بـ /digest (workflow_dispatch بالـ PAT
+# بتاع البوت — الإرسال نفسه هو البوابة، فالـ workflow ده مش
+# مربوط بـ HMAC زي scan.yml اللي بيستقبل مدخلات مستخدم) أو من
+# صفحة Actions. ملحوظة موثقة: جداول GitHub المجدولة best-effort
+# وممكن تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط
+# في الريبو — كوميتات برانش intel-data نفسه بتعد نشاط وبتخلي
+# الجدولة حية.
+on:
+  schedule:
+    - cron: "13 7 * * 5"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch files from the intel-data branch
+        run: |
+          mkdir -p watch
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            for f in leak-watch.json footprint-watch.json expiry-watch.json lookalike-watch.json; do
+              git show "origin/intel-data:$f" > "watch/$f" 2>/dev/null || echo "no $f on intel-data yet"
+            done
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          ls -la watch/ || true
+      - name: Compose the weekly digest from the watch files
+        run: |
+          python3 scanner/digest.py compose watch digest.txt
+          cat digest.txt
+      - name: Send the digest to Telegram (always — weekly heartbeat)
+        run: |
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — الملخص مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(head -c 3500 digest.txt)
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
