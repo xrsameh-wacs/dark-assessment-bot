@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -730,6 +730,152 @@ jobs:
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-leaks.txt"; fi
           if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-leaks.json"; fi
 
+  selfreport:
+    if: ${{ inputs.tool == 'selfreport' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+          key: selfreport-tools-v14-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            selfreport-tools-v14-${{ runner.os }}-
+      - name: Validate selfreport target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          # الهدف القانوني: رموز u:<اسم> و e:<إيميل> و p:<رقم> مفصولة
+          # بفواصل، وحدود كل نوع (أسماء ≤5، إيميلات ≤10، أرقام ≤10).
+          ok=1; NU=0; NE=0; NP=0
+          IFS=',' read -ra TOKS <<< "$DOMAIN"
+          [ ${#TOKS[@]} -ge 1 ] || ok=0
+          for t in "${TOKS[@]}"; do
+            case "$t" in
+              u:*) v="${t#u:}"; if [[ "$v" =~ ^[A-Za-z0-9_.-]{2,40}$ ]]; then NU=$((NU+1)); else ok=0; fi ;;
+              e:*) v="${t#e:}"; if [[ "$v" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then NE=$((NE+1)); else ok=0; fi ;;
+              p:*) v="${t#p:}"; if [[ "$v" =~ ^\+[0-9]{7,15}$ ]]; then NP=$((NP+1)); else ok=0; fi ;;
+              *) ok=0 ;;
+            esac
+          done
+          { [ "$NU" -le 5 ] && [ "$NE" -le 10 ] && [ "$NP" -le 10 ]; } || ok=0
+          [ "$ok" = 1 ] || { say "رفضت تقرير البصمة: قائمة المعرّفات مش سليمة أو عدت حدود التشغيلة (أسماء ≤5، إيميلات ≤10، أرقام ≤10)"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت تقرير البصمة: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت تقرير البصمة: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت تقرير البصمة: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed selfreport request"
+      - name: Run selfreport collectors (identity + leaks + numbers into one out/)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          # تقسيم الهدف القانوني لقوائم الأنواع التلاتة
+          : > users.txt; : > emails.txt; : > phones.txt
+          IFS=',' read -ra TOKS <<< "$DOMAIN"
+          for t in "${TOKS[@]}"; do
+            case "$t" in
+              u:*) echo "${t#u:}" >> users.txt ;;
+              e:*) echo "${t#e:}" >> emails.txt ;;
+              p:*) echo "${t#p:}" >> phones.txt ;;
+            esac
+          done
+          paste -sd, emails.txt > emails.csv; paste -sd, phones.txt > phones.csv
+          NU=$(grep -c '' users.txt || true); NE=0; NP=0
+          [ -s emails.csv ] && NE=$(awk -F, '{print NF}' emails.csv)
+          [ -s phones.csv ] && NP=$(awk -F, '{print NF}' phones.csv)
+          say "🪪 بدأ تقرير بصمتك الرقمية — ${NU} اسم مستخدم + ${NE} إيميل + ${NP} رقم في تشغيلة واحدة: حسابات علنية + تسريبات + بصمة أرقام"
+          : > report.txt
+          # ---------- أسماء المستخدمين: نفس مجمّعات وضع الهوية ----------
+          if [ -s users.txt ]; then
+            run_tool sherlock 2400 'pip install -q sherlock-project >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); sherlock "$u" --print-found --timeout 20 > "sherlock-$i.txt" 2>/dev/null || true; python3 ../scanner/summarize.py --convert sherlock "sherlock-$i.txt" "sec-sherlock-$i.txt" || true; done < users.txt; echo "sherlock (pip sherlock-project)" > ver-sherlock.txt' & run_tool maigret 3600 'pip install -q maigret >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); rm -f report_*_simple.json; maigret "$u" --json report --no-color --timeout 20 >/dev/null 2>&1 || true; find . -maxdepth 1 -name "report_*_simple.json" 2>/dev/null | head -1 | xargs -r -I{} cp {} "maigret-$i.json"; rm -f report_*_simple.json; python3 ../scanner/summarize.py --convert maigret "maigret-$i.json" "sec-maigret-$i.txt" || true; done < users.txt; echo "maigret (pip)" > ver-maigret.txt' & run_tool socialanalyzer 2400 'pip install -q social-analyzer >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); social-analyzer --username "$u" --websites "github,gitlab,bitbucket,twitter,instagram,facebook,reddit,youtube,tiktok,telegram,steam,twitch,medium,devto,stackoverflow" --output json > "social-$i.json" 2>/dev/null || true; python3 ../scanner/summarize.py --convert socialanalyzer "social-$i.json" "sec-socialanalyzer-$i.txt" || true; done < users.txt; echo "social-analyzer (pip)" > ver-socialanalyzer.txt' & wait
+            i=0
+            while IFS= read -r u; do
+              [ -n "$u" ] || continue
+              i=$((i+1))
+              for t in sherlock maigret socialanalyzer; do
+                if [ -f "sec-$t-$i.txt" ]; then { echo "=== $t ==="; echo "USER $u"; cat "sec-$t-$i.txt"; echo; } >> report.txt; fi
+              done
+            done < users.txt
+          else
+            skip_tool sherlock "مفيش أسماء مستخدمين في الإدخال — قسمها اتخطّى"
+            skip_tool maigret "مفيش أسماء مستخدمين في الإدخال — قسمها اتخطّى"
+            skip_tool socialanalyzer "مفيش أسماء مستخدمين في الإدخال — قسمها اتخطّى"
+          fi
+          # ---------- الإيميلات: نفس مجمّع وضع التسريبات (إيميلات بس) ----------
+          if [ -s emails.csv ]; then
+            export EMAILS=$(cat emails.csv)
+            run_tool leakscheck 900 'python3 ../scanner/leaks_check.py "$EMAILS" leaks.json || true; echo "XposedOrNot API (مجاني من غير مفتاح — breach-analytics + check-email)" > ver-leakscheck.txt'
+            skip_tool hibp "مش مفعّلة: واجهة Have I Been Pwned مدفوعة المفتاح — المصدر المجاني المستخدم هنا XposedOrNot"
+          else
+            skip_tool leakscheck "مفيش إيميلات في الإدخال — قسمها اتخطّى"
+          fi
+          # ---------- الأرقام: نفس مجمّعات وضع الأرقام ----------
+          if [ -s phones.csv ]; then
+            export PHONES=$(cat phones.csv)
+            run_tool numberscheck 600 'pip install -q phonenumbers >/dev/null 2>&1; python3 ../scanner/numbers_check.py "$PHONES" numbers.json numbers-valid.txt || true; echo "phonenumbers (offline validation — خطة ترقيم بس، من غير HLR)" > ver-numberscheck.txt'
+            if [ -s numbers-valid.txt ]; then
+              export VALID=$(cat numbers-valid.txt)
+              # ملحوظة: أقسام phoneinfoga بتتلحق على report.txt (فيه أقسام
+              # الهوية) — مفيش : > report.txt هنا زي وظيفة الأرقام.
+              run_tool phoneinfoga 1800 'mkdir -p pi; command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || { export PATH="$PATH:$HOME/go/bin"; go install github.com/sundowndev/phoneinfoga/v2@latest >/dev/null 2>&1; }; }; export PATH="$PATH:$HOME/go/bin"; printf "%s" "$VALID" | tr "," "\n" | xargs -P 4 -I{} bash -c "timeout 180 phoneinfoga scan -n {} > pi/{}.txt 2>&1 || true"; for f in pi/*.txt; do sed -i "s/\x1b\[[0-9;]*m//g" "$f"; done; for f in pi/*.txt; do n=$(basename "$f" .txt); { echo "=== phoneinfoga ==="; echo "NUMBER $n"; cat "$f"; echo; } >> report.txt; done; echo "phoneinfoga 2.x (scan لكل رقم صالح، توازي ×4 — من غير أي APIs خارجية مدفوعة)" > ver-phoneinfoga.txt'
+            else
+              skip_tool phoneinfoga "مفيش أرقام صالحة في القائمة — البصمة العامة للأرقام الصالحة بس"
+            fi
+            skip_tool whatsapp "مش متاح رسميًا: Meta مفيش عندها API مجاني لفحص تسجيل رقم على واتساب (الـ contacts بتاع On-Premises اتقفل 2025) — والطرق غير الرسمية ممنوعة هنا"
+            skip_tool savedas "مش متاح رسميًا: قواعد GetContact/Truecaller الجماعية ملهاش API رسمي مجاني"
+          else
+            skip_tool numberscheck "مفيش أرقام في الإدخال — قسمها اتخطّى"
+            skip_tool phoneinfoga "مفيش أرقام في الإدخال — قسمها اتخطّى"
+          fi
+          stage_mark 1-selfreport
+          touch report.txt
+      - name: Build selfreport report
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send selfreport result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص تقرير بصمتك الرقمية. التقرير الكامل في الملف التالي."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=selfreport-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-selfreport.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-selfreport.json"; fi
+
   watch:
     if: ${{ inputs.tool == 'watch' }}
     runs-on: ubuntu-latest
@@ -806,3 +952,77 @@ jobs:
           fi
           curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=watch-${DOMAIN}.txt"
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-watch.txt"; fi
+
+  expiry:
+    if: ${{ inputs.tool == 'expiry' }}
+    # contents: write مطلوبة هنا بس: خطوة التتبّع الاختيارية بتدفع ملف
+    # المتابعة expiry-watch.json لبرانش intel-data (نفس نمط leaks).
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain list and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          DOMS="${DOMAIN#track:}"
+          [[ "$DOMS" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(,([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}){0,19}$ ]] || { say "رفضت فحص الانتهاء: القائمة لازم تكون من 1 لـ 20 دومين بصيغة example.com مفصولة بفواصل"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص الانتهاء: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص الانتهاء: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص الانتهاء: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed expiry request"
+      - name: Fetch current expiry watch file (tracking runs only)
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "not a tracking run — no watch file needed"; exit 0; fi
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:expiry-watch.json > expiry-watch.json 2>/dev/null || echo "no expiry-watch.json on intel-data yet"
+          fi
+          [ -s expiry-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > expiry-watch.json
+          cat expiry-watch.json
+      - name: Check expiry status (cert via TLS + domain via RDAP) and register tracking baseline
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          DOMS="${DOMAIN#track:}"
+          NCOUNT=$(printf '%s' "$DOMS" | awk -F, '{print NF}')
+          say "⏰ بدأ فحص انتهاء الشهادات والدومينات — ${NCOUNT} دومين: شهادة TLS من الخادم نفسه + تاريخ التسجيل من RDAP الرسمي"
+          [ -s expiry-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > expiry-watch.json
+          python3 scanner/expiry_track.py register "$DOMS" expiry-watch.json status.txt
+          cat status.txt
+      - name: Save expiry watch file to intel-data (tracking runs only)
+        if: always()
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "tracking not requested — watch file stays local to this run"; exit 0; fi
+          [ -s expiry-watch.json ] || { echo "no expiry-watch.json — nothing to save"; exit 0; }
+          git config user.name "expiry-track"
+          git config user.email "expiry-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp expiry-watch.json wt/expiry-watch.json
+          cd wt
+          git add expiry-watch.json
+          git commit -m "expiry-watch: register/update baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send expiry status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⏰ فحص الانتهاء خلص بس حالة الدومينات ما اتبنتش — حاول تاني."
+          fi
