@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, asm, exposure, apicheck, sessioncheck, jssecrets, sast, ransom, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'lookalike' && inputs.tool != 'stack' && inputs.tool != 'nightwatch' && inputs.tool != 'namewatch' && inputs.tool != 'impersonate' && inputs.tool != 'pastewatch' && inputs.tool != 'investigate' && inputs.tool != 'docwatch' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'lookalike' && inputs.tool != 'stack' && inputs.tool != 'nightwatch' && inputs.tool != 'namewatch' && inputs.tool != 'impersonate' && inputs.tool != 'pastewatch' && inputs.tool != 'investigate' && inputs.tool != 'docwatch' && inputs.tool != 'asm' && inputs.tool != 'exposure' && inputs.tool != 'ransom' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -116,7 +116,7 @@ jobs:
           CMD_FEROX='curl -sL -o ferox.zip "https://github.com/epi052/feroxbuster/releases/download/v2.10.4/x86_64-linux-feroxbuster.zip" && unzip -oq ferox.zip feroxbuster && chmod +x feroxbuster; ./feroxbuster -u "https://$DOMAIN" -w words.txt --rate-limit 8 -t 10 --depth 1 --no-recursion --status-codes 200,204,301,302,307,401,403 -o ferox-raw.txt --quiet >/dev/null 2>&1 || true; grep -E "^[0-9]{3} " ferox-raw.txt > sec-ferox.txt 2>/dev/null || true; ./feroxbuster --version 2>/dev/null | head -1 > ver-ferox.txt'
           CMD_GOBUSTER='curl -sL "https://github.com/OJ/gobuster/releases/download/v3.6.0/gobuster_Linux_x86_64.tar.gz" | tar xz gobuster; ./gobuster dir -u "https://$DOMAIN" -w words.txt -t 5 --delay 100ms --no-progress -o sec-gobuster.txt >/dev/null 2>&1 || true; ./gobuster version 2>/dev/null | head -1 > ver-gobuster.txt'
           CMD_DIRSEARCH='pip install -q dirsearch >/dev/null 2>&1; dirsearch -u "https://$DOMAIN" -w words.txt -t 5 --format plain 2>/dev/null | grep -E "\] [0-9]{3} - " > sec-dirsearch.txt || true; echo "dirsearch (pip)" > ver-dirsearch.txt'
-          CMD_DALFOX='export PATH="$PATH:$HOME/go/bin"; go install github.com/hahwul/dalfox/v2@latest >/dev/null 2>&1; : > sec-dalfox.txt; grep -oE "https?://[^ ]*\?[^ ]*" sec-recon.txt 2>/dev/null | sort -u | head -20 | while read -r u; do timeout 120 dalfox url "$u" --silence --no-color --timeout 10 --worker 5 2>/dev/null; done >> sec-dalfox.txt || true; echo "dalfox v2 (go install)" > ver-dalfox.txt'
+          CMD_DALFOX='export PATH="$PATH:$HOME/go/bin"; go install github.com/hahwul/dalfox/v2@latest >/dev/null 2>&1; : > sec-dalfox.txt; grep -oE "https?://[^ ]*\?[^ ]*" sec-recon.txt 2>/dev/null | sort -u | head -40 > dalfox-urls.txt; while read -r u; do timeout 120 dalfox url "$u" --silence --no-color --timeout 10 --worker 5 2>/dev/null; done < dalfox-urls.txt >> sec-dalfox.txt || true; timeout 600 dalfox file dalfox-urls.txt --silence --no-color --timeout 10 --worker 5 --format json -o dalfox.json >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert dalfox dalfox.json dalfox-conv.txt >/dev/null 2>&1 && cat dalfox-conv.txt >> sec-dalfox.txt || true; echo "dalfox v2 (go install) + JSON (v53)" > ver-dalfox.txt'
           CMD_ZAPAPI='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py -t "$SCHEMA_URL" -f openapi -r zapapi.md -I >/dev/null 2>&1 || true; cp zapapi.md sec-zapapi.txt 2>/dev/null || true; echo "zaproxy stable (api-scan)" > ver-zapapi.txt'
           CMD_SCHEM='pip install -q schemathesis >/dev/null 2>&1; schemathesis run "$SCHEMA_URL" --base-url "https://$DOMAIN" --checks not_a_server_error,status_code_conformance --hypothesis-max-examples 5 --junit-xml schem.xml >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert schemathesis schem.xml sec-schemathesis.txt || true; schemathesis --version 2>/dev/null | head -1 > ver-schemathesis.txt'
           CMD_KITE='export PATH="$PATH:$HOME/go/bin"; go install github.com/assetnote/kiterunner/cmd/kr@latest >/dev/null 2>&1; kr scan "https://$DOMAIN" -a routes-small -x 5 > sec-kiterunner.txt 2>/dev/null || true; echo "kiterunner (routes-small, discovery only)" > ver-kiterunner.txt'
@@ -1794,3 +1794,394 @@ jobs:
           curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=investigate-list.txt"
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-investigate.txt"; fi
           if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-investigate.json"; fi
+
+  asm:
+    if: ${{ inputs.tool == 'asm' }}
+    # contents: write مطلوبة هنا بس: خطوات الإدارة/التشغيل بتدفع
+    # asm-state.json لبرانش intel-data (نفس نمط nightwatch).
+    # المتابعة اليومية نفسها من asmwatch.yml.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate ASM target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب مراقبة سطح الهجوم: الهدف لازم يكون add: أو del: وبعده دومينات سليمة بفواصل، أو list: أو run:"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          dom = r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
+          ok = t in ('list:', 'run:') or bool(re.fullmatch(r'(add|del):' + dom + r'(,' + dom + r'){0,9}', t))
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب مراقبة سطح الهجوم: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب مراقبة سطح الهجوم: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب مراقبة سطح الهجوم: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed asm request"
+      - name: Fetch current ASM state
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:asm-state.json > asm-state.json 2>/dev/null || echo "no asm-state.json on intel-data yet"
+          fi
+          [ -s asm-state.json ] || echo '{"version": 1, "updated": "", "targets": [], "hosts": {}}' > asm-state.json
+          cat asm-state.json
+      - name: Apply the list command or run a snapshot now
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          if [[ "$DOMAIN" == "run:" ]]; then
+            say "🛰️ بدأت لقطة سطح هجوم فورية — اكتشاف نطاقات فرعية ولقطة خدمات وشهادات (بتاخد دقايق حسب عدد المضيفين)"
+            mkdir -p out
+            python3 scanner/asm_track.py run asm-state.json out
+            cp out/asm-state.json asm-state.json
+            if [ -s out/alerts.txt ]; then cp out/alerts.txt status.txt; else cp out/summary.txt status.txt; fi
+          else
+            python3 scanner/asm_track.py apply "$DOMAIN" asm-state.json status.txt
+          fi
+          cat status.txt
+      - name: Save ASM state to intel-data
+        if: always()
+        run: |
+          [ -s asm-state.json ] || { echo "no asm-state.json — nothing to save"; exit 0; }
+          git config user.name "asm-track"
+          git config user.email "asm-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp asm-state.json wt/asm-state.json
+          cd wt
+          git add asm-state.json
+          git commit -m "asm-state: list/snapshot update $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send ASM status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🛰️ طلب مراقبة سطح الهجوم خلص بس الحالة ما اتبنتش — حاول تاني."
+          fi
+
+  exposure:
+    if: ${{ inputs.tool == 'exposure' }}
+    # فحص النطاقات المتدلية والتعرّض السحابي (v48): قراءة DNS
+    # عامة + طلبات HTTP لحالة الحاويات بس — مفيش كتابة في أي
+    # حتة، فالصلاحية قراءة بس زي باقي أوضاع الفحص.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت فحص التعرّض: الهدف لازم يكون دومين سليم بصيغة example.com"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص التعرّض: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص التعرّض: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص التعرّض: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed exposure request"
+      - name: Run the dangling-CNAME and cloud-storage exposure check
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧭 بدأ فحص النطاقات المتدلية والتعرّض السحابي على ${DOMAIN} — سجلات CNAME العامة + حالة حاويات S3/Azure/GCS المرشحة"
+          python3 scanner/exposure_check.py check "$DOMAIN" status.txt
+          cat status.txt
+      - name: Send exposure status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🧭 فحص التعرّض خلص بس النتيجة ما اتبنتش — حاول تاني."
+          fi
+
+  apicheck:
+    if: ${{ inputs.tool == 'apicheck' }}
+    # فحص API وGraphQL (v54): اكتشاف وثائق OpenAPI + GET من
+    # غير مصادقة (بيانات الرد مش بتتخزن — حالة/نوع/حجم بس)
+    # + استعلام Introspection واحد. قراءة بس.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت فحص API: الهدف لازم يكون دومين سليم بصيغة example.com"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص API: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص API: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص API: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed apicheck request"
+      - name: Run the API and GraphQL check
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧭 بدأ فحص النطاقات المتدلية والتعرّض السحابي على ${DOMAIN} — سجلات CNAME العامة + حالة حاويات S3/Azure/GCS المرشحة"
+          python3 scanner/api_check.py check "$DOMAIN" status.txt
+          cat status.txt
+      - name: Send apicheck status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🧩 فحص API خلص بس النتيجة ما اتبنتش — حاول تاني."
+          fi
+
+  sessioncheck:
+    if: ${{ inputs.tool == 'sessioncheck' }}
+    # تحليل الجلسات وJWT (v55): تحليل سلبي لكوكيز
+    # الموقع نفسه وتوكناته العامة — فك ترميز بس، مفيش
+    # تزوير ولا تخمين أسرار. قراءة بس.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت تحليل الجلسات: الهدف لازم يكون دومين سليم بصيغة example.com"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت تحليل الجلسات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت تحليل الجلسات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت تحليل الجلسات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed sessioncheck request"
+      - name: Run the session and JWT analysis
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧭 بدأ فحص النطاقات المتدلية والتعرّض السحابي على ${DOMAIN} — سجلات CNAME العامة + حالة حاويات S3/Azure/GCS المرشحة"
+          python3 scanner/session_check.py check "$DOMAIN" status.txt
+          cat status.txt
+      - name: Send sessioncheck status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🔐 تحليل الجلسات خلص بس النتيجة ما اتبنتش — حاول تاني."
+          fi
+
+  jssecrets:
+    if: ${{ inputs.tool == 'jssecrets' }}
+    # صيّاد أسرار الجافاسكربت (v56): زحف ملفات JS
+    # العامة لنفس الأصل + أنماط أسرار — القيم مش
+    # بتتطبع إطلاقًا (عدد/ملف/نمط/سطر بس). قراءة بس.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { say "رفضت صيد الأسرار: الهدف لازم يكون دومين سليم بصيغة example.com"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت صيد الأسرار: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت صيد الأسرار: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت صيد الأسرار: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed jssecrets request"
+      - name: Run the JavaScript secrets hunt
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧭 بدأ فحص النطاقات المتدلية والتعرّض السحابي على ${DOMAIN} — سجلات CNAME العامة + حالة حاويات S3/Azure/GCS المرشحة"
+          python3 scanner/js_secrets.py check "$DOMAIN" status.txt
+          cat status.txt
+      - name: Send jssecrets status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🕵️ صيد الأسرار خلص بس النتيجة ما اتبنتش — حاول تاني."
+          fi
+
+  sast:
+    if: ${{ inputs.tool == 'sast' }}
+    # فحص الكود المركّز SAST (v57): Semgrep + CodeQL بس على
+    # ريبو عام بتاع المالك (الهدف = owner/repo في حقل
+    # الدومين). تحليل ثابت — مفيش بناء ولا تشغيل للكود.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate repo slug and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { say "رفضت فحص SAST: الهدف لازم يكون ريبو بصيغة owner/repo"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص SAST: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص SAST: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص SAST: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed sast request"
+      - name: Clone the target repo and run Semgrep + CodeQL
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧬 بدأ فحص كود SAST على ${DOMAIN} — Semgrep + CodeQL (تحليل ثابت بس)"
+          mkdir -p work && cd work
+          git clone --depth 1 "https://github.com/${DOMAIN}.git" src 2>/dev/null || { say "⚠️ مقدرتش أكلون الريبو ${DOMAIN} — اتأكد إنه عام وموجود."; echo "تعذّر استنساخ الريبو" > ../status.txt; exit 0; }
+          cd src
+          HAS_PY=$(find . -name '*.py' -not -path './.git/*' | head -1)
+          HAS_JS=$(find . \( -name '*.js' -o -name '*.ts' \) -not -path './.git/*' -not -path '*/node_modules/*' | head -1)
+          if [ -z "$HAS_PY" ] && [ -z "$HAS_JS" ]; then echo none > ../codeql-state.txt; else echo supported > ../codeql-state.txt; fi
+          pip install -q semgrep >/dev/null 2>&1 || true
+          semgrep --config p/security-audit --config p/owasp-top-ten --json --output ../semgrep.json . >/dev/null 2>&1 || true
+          if [ -s ../codeql-state.txt ] && [ "$(cat ../codeql-state.txt)" = "supported" ]; then
+            mkdir -p "$HOME/.tools-bin/codeql-cli"
+            curl -sL -o /tmp/codeql.zip "https://github.com/github/codeql-cli-binaries/releases/download/v2.27.6/codeql-linux64.zip" && unzip -oq /tmp/codeql.zip -d "$HOME/.tools-bin/codeql-cli" || true
+            CQ="$HOME/.tools-bin/codeql-cli/codeql/codeql"
+            if [ -x "$CQ" ]; then
+              [ -d "$HOME/.tools-bin/codeql-repo" ] || { curl -sL "https://github.com/github/codeql/archive/refs/tags/codeql-cli/v2.27.6.tar.gz" | tar xz -C "$HOME/.tools-bin" && mv "$HOME/.tools-bin/codeql-codeql-cli-v2.27.6" "$HOME/.tools-bin/codeql-repo"; }
+              RP="$HOME/.tools-bin/codeql-repo"
+              rm -f /tmp/cq-py.sarif /tmp/cq-js.sarif
+              if [ -n "$HAS_PY" ]; then "$CQ" database create /tmp/cqdb-py --language=python --source-root . --overwrite >/dev/null 2>&1 && "$CQ" database analyze /tmp/cqdb-py "$RP/python/ql/src/codeql-suites/python-code-scanning.qls" --search-path "$RP" --format=sarif-latest --output /tmp/cq-py.sarif >/dev/null 2>&1 || true; fi
+              if [ -n "$HAS_JS" ]; then "$CQ" database create /tmp/cqdb-js --language=javascript --source-root . --overwrite >/dev/null 2>&1 && "$CQ" database analyze /tmp/cqdb-js "$RP/javascript/ql/src/codeql-suites/javascript-code-scanning.qls" --search-path "$RP" --format=sarif-latest --output /tmp/cq-js.sarif >/dev/null 2>&1 || true; fi
+              jq -s "{version:\"2.1.0\", runs: (map(.runs[0]) | map(select(. != null)))}" /tmp/cq-py.sarif /tmp/cq-js.sarif > ../codeql.sarif 2>/dev/null || echo "{\"version\":\"2.1.0\",\"runs\":[]}" > ../codeql.sarif
+            fi
+          fi
+          cd ../..
+          python3 scanner/sast_report.py build "$DOMAIN" work status.txt
+          cat status.txt
+      - name: Send SAST status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🧬 فحص SAST خلص بس النتيجة ما اتبنتش — حاول تاني."
+          fi
+
+  ransom:
+    if: ${{ inputs.tool == 'ransom' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتزرع خط أساس
+    # ransomwatch.json على برانش intel-data (نفس نمط namewatch).
+    # الفحص الأسبوعي نفسه من ransomwatch.yml.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate terms target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب رادار الفدية: الهدف لازم يكون terms: وبعده من 1 لـ 5 مصطلحات مفصولة بـ |"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('terms:')
+          terms = [n.strip() for n in t[len('terms:'):].split('|') if n.strip()] if ok else []
+          ok = ok and 1 <= len(terms) <= 5 and len(set(terms)) == len(terms) \
+              and all(2 <= len(n) <= 80 and not any(ord(c) < 32 or ord(c) == 127 for c in n) for n in terms)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب رادار الفدية: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب رادار الفدية: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب رادار الفدية: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed ransom request"
+      - name: Fetch current ransomwatch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:ransomwatch.json > ransomwatch.json 2>/dev/null || echo "no ransomwatch.json on intel-data yet"
+          fi
+          [ -s ransomwatch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > ransomwatch.json
+          cat ransomwatch.json
+      - name: Register terms and seed the appearance baseline
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "💀 بيتم تسجيل رادار الفدية — زرع خط الأساس من الظهور الحالي في قوائم الضحايا العلنية"
+          python3 scanner/ransom_track.py register "$DOMAIN" ransomwatch.json status.txt
+          cat status.txt
+      - name: Save ransomwatch file to intel-data
+        if: always()
+        run: |
+          [ -s ransomwatch.json ] || { echo "no ransomwatch.json — nothing to save"; exit 0; }
+          git config user.name "ransom-track"
+          git config user.email "ransom-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp ransomwatch.json wt/ransomwatch.json
+          cd wt
+          git add ransomwatch.json
+          git commit -m "ransomwatch: register baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send ransom status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=💀 طلب رادار الفدية خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
