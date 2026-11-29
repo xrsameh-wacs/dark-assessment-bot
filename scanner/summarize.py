@@ -20,6 +20,10 @@ summarize.py — محرك الملخص والشرح والتقارير لمنص�
          بيصفحه بزر «📖 الشرح بالمصري» فالشرح يوصل في الرسالة نفسها مش
          في الملف بس. بيترفع مع الـ artifact تلقائيًا (out/) من غير ما
          الـ workflow يتغير.
+       - report.pdf     : (v11) نسخة PDF عربية منسّقة من نفس التقرير
+         (scanner/pdfreport.py) — البوت بيبعتها بزر «📄 تقرير PDF».
+         ملف إضافي في out/ بيترفع مع الـ artifact تلقائيًا، وأي فشل في
+         توليده بيتخطّى بهدوء من غير ما باقي المخرجات تتأثر.
      وبيكتب FIND_PAGES و ART_NAME في GITHUB_ENV لو موجود.
 
 ملحوظة تصميم (بديل sqlmap): مفيش sqlmap في المنصة خالص. كشف حقن SQL بيتم
@@ -2824,6 +2828,198 @@ def build_explained_text(tool, domain, structured, when=None):
         build_explained_pages(tool, domain, structured, when))
 
 
+# ------------------------------------------------------ تقرير PDF (v11) --
+# v11: نسخة PDF عربية منسّقة من التقرير (طلب المالك 2026-11-29: «تصدير
+# التقرير PDF منسق») — بتتبني هنا كقائمة كتل وصفية من نفس بيانات
+# report_ar.txt بالظبط، وبيتولّى رسمها scanner/pdfreport.py (fpdf2 +
+# خطوط Noto مدمجة + تشكيل وبيدي). ملف report.pdf بيتحط في نفس مجلد
+# المخرجات (out/) فبيترفع مع الـ artifact تلقائيًا — من غير أي تعديل
+# في الـ workflow — والبوت بيبعته بزر «📄 تقرير PDF». التيار إضافي
+# بالكامل: أي فشل في توليد الـ PDF بيتخطّى بهدوء وباقي المخرجات سليمة.
+SEV_COLORS = {'حرجة': (176, 0, 32), 'عالية': (230, 81, 0),
+              'متوسطة': (176, 124, 0), 'منخفضة': (21, 101, 192),
+              'معلوماتية': (97, 97, 97)}
+PDF_BOT_LINE = 'البوت: Dark Assessment — تقييم أمان آلي لمواقعك'
+
+
+def _pdf_labeled(line):
+    """تفكيك سطر من كتلة الشرح الرباعية («يعني إيه؟ ...») لـ (لابل، نص)."""
+    i = line.find('؟ ')
+    if i < 0:
+        return '', line
+    return line[:i + 1], line[i + 2:]
+
+
+def _pdf_blocks_from_ar_text(text):
+    """تحويل نص عربي مقسّم بعناوين === ... === لكتل PDF (قسم + أسطر)."""
+    blocks = []
+    for raw in text.splitlines():
+        ln = raw.strip()
+        if not ln:
+            continue
+        m = re.match(r'^=== (.+) ===$', ln)
+        if m:
+            blocks.append({'kind': 'section', 'text': m.group(1)})
+        else:
+            blocks.append({'kind': 'line', 'text': ln})
+    return blocks
+
+
+def _pdf_status(f):
+    return 'مؤكدة' if f['status'] == 'Confirmed' else 'محتملة (محتاجة تحقق يدوي)'
+
+
+def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None):
+    """كتل PDF الفحص العادي: غلاف + ملخص + حكم + نتائج مجمعة حسب الخطورة
+    (كتل الشرح الرباعية كاملة من غير قصّ + سطر حالة/دليل لكل نتيجة) +
+    الأقسام الختامية من report_ar بالنص (بنية تحتية + حالة أدوات)."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    crit, high, med, low = counts
+    conf = len([f for f in structured if f['status'] == 'Confirmed'])
+    band_counts = {b: 0 for b in SEV_ORDER}
+    for f in structured:
+        if f['severity'] in band_counts:
+            band_counts[f['severity']] += 1
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير فحص أمني'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الهدف: %s' % domain},
+        {'kind': 'cover', 'text': 'وضع الفحص: %s' % tool},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص النتائج'},
+        {'kind': 'box_line', 'text':
+            'إجمالي النتائج الموحدة بعد إزالة التكرار: %d (مؤكدة %d | محتملة %d)'
+            % (len(structured), conf, len(structured) - conf)},
+        {'kind': 'box_line', 'text': 'الخطورة: ' + ' | '.join(
+            '%s %d' % (b, band_counts[b]) for b in SEV_ORDER)},
+    ]
+    if crit or high:
+        verdict = ('الحكم: فيه نتائج خطيرة تستاهل تراجعها الأول — '
+                   'شرحها بالتفصيل تحت.')
+    elif structured:
+        verdict = ('الحكم: مفيش أي ثغرة مؤكدة قابلة للاستغلال المباشر. '
+                   'اللي تحت ده مشاكل إعدادات وحماية ناقصة ونتائج مسجلة، '
+                   'كل واحدة مشروحة: يعني إيه، وتتستغل إزاي، وتوصل لإيه، '
+                   'وتتصلح إزاي.')
+    else:
+        verdict = 'الحكم: الفحص ما سجلش أي نتائج بمستوى خطورة.'
+    blocks.append({'kind': 'box_bold', 'text': verdict})
+    blocks.append({'kind': 'space', 'h': 3})
+    if not structured:
+        blocks.append({'kind': 'para',
+                       'text': 'تمام: مفيش نتائج مسجلة بمستوى خطورة في '
+                               'الفحص ده — مفيش حاجة تتشرح.'})
+    by_id = {e['id']: e for e in EXPLAINERS}
+    groups = {}
+    group_order = []
+    unexplained = []
+    for f in structured:
+        eid = f.get('explainer_id')
+        if eid and eid in by_id:
+            if eid not in groups:
+                groups[eid] = []
+                group_order.append(eid)
+            groups[eid].append(f)
+        else:
+            unexplained.append(f)
+
+    def band_of(items):
+        return cvss_band(max(i['cvss'] for i in items))
+
+    for band in SEV_ORDER:
+        band_groups = [eid for eid in group_order if band_of(groups[eid]) == band]
+        band_groups.sort(key=lambda eid: -max(i['cvss'] for i in groups[eid]))
+        band_singles = sorted([f for f in unexplained if f['severity'] == band],
+                              key=lambda x: -x['cvss'])
+        if not band_groups and not band_singles:
+            continue
+        n = sum(len(groups[e]) for e in band_groups) + len(band_singles)
+        blocks.append({'kind': 'band', 'text': 'نتائج %s — %d نتيجة' % (band, n),
+                       'color': SEV_COLORS[band]})
+        for eid in band_groups:
+            e = by_id[eid]
+            items = groups[eid]
+            blocks.append({'kind': 'title', 'text': e['title'],
+                           'color': SEV_COLORS[band]})
+            for lbl_line in explainer_block(e):
+                lab, txt = _pdf_labeled(lbl_line)
+                blocks.append({'kind': 'labeled', 'label': lab, 'text': txt})
+            if e.get('retest'):
+                blocks.append({'kind': 'labeled', 'label': 'إعادة الاختبار:',
+                               'text': e['retest'].replace('{domain}', domain)})
+            for i in items:
+                blocks.append({'kind': 'meta', 'text':
+                    'على %s — %s | CVSS تقديري %.1f | من: %s | الدليل: %s' % (
+                        i['target'], _pdf_status(i), i['cvss'],
+                        '/'.join(i['tools']), mask_evidence(i['evidence'])[:160])})
+        for f in band_singles:
+            blocks.append({'kind': 'title', 'text': f['title'],
+                           'color': SEV_COLORS[band]})
+            blocks.append({'kind': 'meta', 'text':
+                'على %s — %s | CVSS تقديري %.1f | من: %s | الدليل: %s' % (
+                    f['target'], _pdf_status(f), f['cvss'],
+                    '/'.join(f['tools']), mask_evidence(f['evidence'])[:140])})
+    # الأقسام الختامية من report_ar بالنص — مصدر واحد للحقيقة، مفيش فقد
+    idx = report_ar_text.find('=== الاستطلاع والبنية التحتية ===')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def build_numbers_pdf_blocks(records, summary, report_ar_text, when=None):
+    """كتل PDF وضع الأرقام: غلاف + ملخص + حكم، والجسم من report_ar نفسه
+    (تفاصيل كل رقم + حدود الفحص) محوّل من أول عنوان قسم."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    total = summary.get('total', len(records))
+    valid_n = summary.get('valid', len([r for r in records if r.get('valid')]))
+    invalid_n = summary.get('invalid', total - valid_n)
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير فحص أرقامك'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الهدف: قائمة أرقامك (%d رقم)' % total},
+        {'kind': 'cover', 'text': 'وضع الفحص: numbers'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص النتائج'},
+        {'kind': 'box_line', 'text': 'إجمالي الأرقام: %d | صالحة %d | مش صالحة %d'
+                                     % (total, valid_n, invalid_n)},
+    ]
+    if invalid_n:
+        verdict = ('الحكم: أغلب الأرقام سليمة، وفيه %d رقم مش صالح محتاج '
+                   'يتصحح أو يتشال من القائمة — تفاصيلهم تحت.' % invalid_n)
+    elif records:
+        verdict = ('الحكم: كل الأرقام اللي بعتها سليمة حسب خطة الترقيم '
+                   'ومتوزعة على الشركات زي ما هو مكتوب تحت.')
+    else:
+        verdict = ('الحكم: مفيش بيانات أرقام وصلت في التشغيلة دي '
+                   '(ملف الفحص الأوفلاين مش موجود).')
+    blocks.append({'kind': 'box_bold', 'text': verdict})
+    blocks.append({'kind': 'space', 'h': 3})
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def _write_pdf(blocks, out_path='report.pdf'):
+    """كتابة report.pdf عبر pdfreport — أي فشل بيتخطّى بهدوء (None)."""
+    try:
+        try:
+            import pdfreport
+        except ImportError:
+            if HERE not in sys.path:
+                sys.path.insert(0, HERE)
+            import pdfreport
+        if pdfreport.render_pdf(blocks, out_path):
+            return out_path
+    except Exception as e:
+        print('pdf: %s' % e, file=sys.stderr)
+    return None
+
+
 # ------------------------------------------------- وضع «فحص أرقامي» (v10) --
 # فحص جماعي لأرقام المالك نفسه (طلب المالك 2026-11-29): صلاحية وشركة ونوع
 # خط من مكتبة phonenumbers أوفلاين (scanner/numbers_check.py بيكتب
@@ -3065,11 +3261,13 @@ def main_numbers(domain, rep, manifest):
         'counts': {'total': total, 'valid': valid_n, 'invalid': invalid_n},
         'numbers': records, 'summary': summary,
     }, ensure_ascii=False, indent=1))
-    open('report_ar.txt', 'w', encoding='utf-8').write(
-        build_numbers_report_ar(records, footprints, manifest))
+    numbers_ar_text = build_numbers_report_ar(records, footprints, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(numbers_ar_text)
     pages_txt = build_numbers_explained(records, footprints, summary)
     open('explained.txt', 'w', encoding='utf-8').write(
         ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    # v11: نسخة PDF منسّقة لتقرير الأرقام كمان — نفس مسار الفحص العادي.
+    _write_pdf(build_numbers_pdf_blocks(records, summary, numbers_ar_text))
     gh_env = os.environ.get('GITHUB_ENV')
     if gh_env:
         ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
@@ -3188,13 +3386,19 @@ def main():
         txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
     open('summary.txt', 'w', encoding='utf-8').write(txt)
 
-    open('report_ar.txt', 'w', encoding='utf-8').write(
-        build_report_ar(tool, domain, rep, findings, counts, structured, manifest))
+    report_ar_text = build_report_ar(tool, domain, rep, findings, counts,
+                                     structured, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(report_ar_text)
 
     # v7: تيار الشرح بالمصري للرسائل نفسها — ملف إضافي في نفس مجلد المخرجات،
     # بيترفع مع الـ artifact تلقائيًا والبوت بيصفحه بزر «📖 الشرح بالمصري».
     open('explained.txt', 'w', encoding='utf-8').write(
         build_explained_text(tool, domain, structured) + '\n')
+
+    # v11: نسخة PDF عربية منسّقة من نفس التقرير — ملف إضافي في نفس مجلد
+    # المخرجات، بيترفع مع الـ artifact تلقائيًا والبوت بيبعته بزر
+    # «📄 تقرير PDF». أي فشل في توليده بيتخطّى بهدوء (باقي المخرجات سليمة).
+    _write_pdf(build_pdf_blocks(tool, domain, structured, counts, report_ar_text))
 
     gh_env = os.environ.get('GITHUB_ENV')
     if gh_env:
