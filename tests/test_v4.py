@@ -380,7 +380,11 @@ def main():
     # was added to the workflow by design — the set is now 5 jobs.
     # v12 adaptation (documented in TESTS-V12.md): a dedicated 'leaks' job
     # was added the same way — the set is now 6 jobs.
-    check('workflow: 6 وظايف (scan/code/identity/numbers/leaks/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'watch'})
+    # v14 adaptation (documented in TESTS-V14.md): a dedicated 'selfreport'
+    # job was added the same way — the set is now 7 jobs.
+    # v19 adaptation (documented in TESTS-V19.md): a dedicated 'expiry'
+    # job was added the same way — the set is now 8 jobs.
+    check('workflow: 8 وظايف (scan/code/identity/numbers/leaks/selfreport/expiry/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport', 'expiry', 'watch'})
     check('workflow: kingfisher بـ --no-validate (مفيش تحقق خارجي)', '--no-validate' in wf)
     check('workflow: مفاتيح كاش v4', 'scan-tools-v4' in wf and 'code-tools-v4' in wf)
     for banned in ('sqlmap', 'hydra', 'metasploit', 'hashcat'):
