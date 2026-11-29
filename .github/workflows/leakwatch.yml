@@ -1,0 +1,64 @@
+name: leakwatch
+# تتبّع التسريبات الأسبوعي (وضع «تسريباتي» v12): بيعيد فحص الإيميلات
+# المتسجلة للمتابعة من البوت (ملف leak-watch.json على برانش intel-data —
+# خط الأساس بيتسجل من وظيفة leaks في scan.yml لما المالك يختار
+# «تأكيد + تتبّع»)، وبيبعت تنبيه تيليجرام عند ظهور اختراق جديد بس —
+# مفيش جديد = صمت. المصدر: XposedOrNot المجاني (أسماء اختراقات
+# وتواريخ وأنواع بيانات بس — مفيش أي قيم مسرّبة في أي حتة).
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن تتأخر،
+# وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط في الريبو —
+# كوميتات برانش intel-data نفسه بتعد نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  leakwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:leak-watch.json > leak-watch.json 2>/dev/null || echo "no leak-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s leak-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat leak-watch.json
+          fi
+      - name: Re-check watched emails and diff against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/leak_track.py check leak-watch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW breach appeared)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new breaches — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '🕳️ تنبيه تسريبات — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "leak-track"
+          git config user.email "leak-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/leak-watch.json wt/leak-watch.json
+          cd wt
+          git add leak-watch.json
+          git commit -m "leak-watch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
