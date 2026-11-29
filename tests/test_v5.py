@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory() as td:
     B.start_identity_scan = lambda c, u, tgt: started.append(('identity', 'identity', tgt))
     # v10: مسجّل لوضع الأرقام الجديد (تكييف موثّق في TESTS-V10.md)
     B.start_numbers_scan = lambda c, u, tgt: started.append(('numbers', 'numbers', tgt))
+    # v12: مسجّل لوضع التسريبات الجديد (تكييف موثّق في TESTS-V12.md)
+    B.start_leaks_scan = lambda c, u, tgt: started.append(('leaks', 'leaks', tgt))
 
     def reset():
         sent.clear(); edited.clear(); answered.clear(); started.clear()
@@ -157,7 +159,8 @@ with tempfile.TemporaryDirectory() as td:
     for m in B.TOOL_NAMES:
         inputs[m] = ('myuser/myrepo' if m == 'code' else
                      'someuser' if m == 'identity' else
-                     '+201012345678' if m == 'numbers' else 'example.com')
+                     '+201012345678' if m == 'numbers' else
+                     'owner@example.com' if m == 'leaks' else 'example.com')
     for mode in sorted(B.TOOL_NAMES):
         reset()
         tap('s:t:all:%d' % all_idx[mode])
@@ -172,7 +175,8 @@ with tempfile.TemporaryDirectory() as td:
             and any('تأكيد التشغيل' in s[1] for s in sent)
         tap('cfm')
         want = ('code' if mode == 'code' else 'identity' if mode == 'identity'
-                else 'numbers' if mode == 'numbers' else 'scan')
+                else 'numbers' if mode == 'numbers' else
+                'leaks' if mode == 'leaks' else 'scan')
         ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
         check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
               ok_card and ok_prompt and ok_conf and ok_go,

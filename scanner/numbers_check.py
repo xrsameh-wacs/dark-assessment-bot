@@ -42,6 +42,12 @@ except ImportError:
 # حالة ثابتة صادقة للفحوص اللي ملهاش مصدر رسمي مجاني (واتساب + «مسجلاك إيه»)
 UNAVAILABLE = 'unavailable_official'
 
+# حالة ثابتة صادقة لفحص تسريبات الرقم (v12): مفيش مصدر مجاني موثّق
+# بيدعم فحص تسريبات أرقام الهواتف — XposedOrNot (المصدر المجاني
+# المستخدم في وضع «تسريباتي») للإيميلات بس ومفيهوش endpoint للأرقام
+# أصلًا، وHave I Been Pwned اللي بيدعم الأرقام مدفوع المفتاح.
+BREACH_UNAVAILABLE = 'unsupported'
+
 TYPE_AR = {
     PhoneNumberType.MOBILE: 'موبايل',
     PhoneNumberType.FIXED_LINE: 'خط أرضي',
@@ -74,7 +80,8 @@ def check_one(raw):
            'carrier': '', 'carrier_ar': CARRIER_AR[''],
            'type': 'UNKNOWN', 'type_ar': TYPE_AR[PhoneNumberType.UNKNOWN],
            'reason': '',
-           'whatsapp': UNAVAILABLE, 'saved_as': UNAVAILABLE}
+           'whatsapp': UNAVAILABLE, 'saved_as': UNAVAILABLE,
+           'breach': BREACH_UNAVAILABLE}
     try:
         n = phonenumbers.parse(raw, None if raw.startswith('+') else 'EG')
     except Exception:
@@ -121,7 +128,8 @@ def check_list(csv_text):
     summary = {'total': len(records), 'valid': len(valid),
                'invalid': len(records) - len(valid),
                'carriers': carriers, 'types': types,
-               'whatsapp': UNAVAILABLE, 'saved_as': UNAVAILABLE}
+               'whatsapp': UNAVAILABLE, 'saved_as': UNAVAILABLE,
+               'breach': BREACH_UNAVAILABLE}
     return records, summary
 
 

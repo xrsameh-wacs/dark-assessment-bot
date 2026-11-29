@@ -90,7 +90,8 @@ TOOL_NAMES = {k: v for k, v in TOOLS}
 TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck + أدوات v4)'
 TOOL_NAMES['identity'] = '🪪 فحص هوية OSINT (حسابات علنية لاسم مستخدم أو بيانات رقم هاتف)'
 TOOL_NAMES['numbers'] = '📱 فحص أرقامي (قائمة أرقام: صلاحية وشركة وبصمة عامة)'
-TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
+TOOL_NAMES['leaks'] = '🕳️ تسريباتي (ظهور إيميلاتك/أرقامك في التسريبات المعروفة)'
+TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'leaks': 1800, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -153,6 +154,8 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/identity <اسم مستخدم> — بحث حسابات علنية لنفس اسم المستخدم (Sherlock + Maigret + Social-Analyzer)\n'
         '/identity <+رقم هاتف دولي> — بيانات علنية عن الرقم (بلد/شركة/نوع خط — PhoneInfoga)\n'
         '/numbers — فحص قائمة أرقامك دفعة واحدة (لحد 20 رقم): صلاحية وشركة ونوع خط وبصمة عامة لكل رقم\n'
+        '/leaks — فحص تسريباتي: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه أنواع البيانات اللي اتسربت (XposedOrNot المجاني) + إمكانية التتبّع الأسبوعي\n'
+        '/passcheck — افحص باسوردي: هل كلمة مرور ظهرت في تسريبات قبل كده؟ (فحص آمن ببصمة جزئية — الباسورد نفسه مبيطلعش من هنا ومبيتخزنش)\n'
         '/watch <دومين> — لقطة للصفحة الرئيسية ومقارنة بالتغييرات من آخر لقطة (urlwatch)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
@@ -163,7 +166,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
         '/menu — القائمة الرئيسية (12 قسم بأزرار)\n'
         '/buttons — إظهار أزرار الأقسام اللي تحت الشات\n\n'
-        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, watch\n'
+        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, watch\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
@@ -190,7 +193,7 @@ SEC_TEXT = {
  'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
  'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\nاختار الوضع اللي محتاجه:',
  'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.',
- 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.',
+ 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.\n• وضع «تسريباتي» جوه القسم ده: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه اللي اتسرب فيها (أسماء وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، مع تتبّع أسبوعي اختياري بينبهك بأي اختراق جديد.',
  'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.',
  'platform': '🖥 طبقة المنصات\nالمنصات التقيلة بتشتغل نوبتياً (Episodic) على GitHub Actions — بتقوم جوه تشغيلة عند الطلب أو على جدول، تخلص شغلها وتبعت النتيجة هنا، من غير سيرفر دائم.\n\nاختار منصة عشان تشوف بطاقتها وحالتها:',
  'all': '🧰 كل الأوضاع\nكل أوضاع الفحص والكشف في قائمة واحدة — اختار أي وضع عشان تشوف بطاقته وتشغّله.',
@@ -230,9 +233,10 @@ MODE_CARD = {
  'code': ('فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات + بنية)', 'بيشغّل عشرات أدوات فحص الكود في تشغيلة واحدة: تحليل ثابت وكشف أسرار وفحص اعتماديات وSBOM وIaC وK8s وIAM', 'ريبو عام بصيغة owner/repo', 'نتائج كل الأدوات مجمعة بشرح مصري — قيم الأسرار مش بتظهر أبداً، أسماء القواعد والعدّ بس', _WHERE, 'مش محتاج', 'ريبهاتك العامة بس — اعتماد بإقرار الملكية قبل التشغيل', 'ابعت الريبو بصيغة owner/repo (مثال: myuser/myrepo)'),
  'identity': ('بحث هوية OSINT في البيانات العلنية', 'بيدوّر على حسابات عامة بنفس اسم المستخدم (Sherlock وMaigret وSocial-Analyzer) أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط)', 'اسم مستخدم أو رقم هاتف دولي (+...)', 'الحسابات العلنية اللي بنفس الاسم + روابطها، أو بيانات الرقم العلنية', _WHERE, 'مش محتاج', 'اسمك/رقمك انت أو بتصريح صريح من صاحبه — اعتماد بالإقرار قبل التشغيل', 'ابعت اسم المستخدم أو الرقم الدولي (مثال: +2010xxxxxxxx)'),
  'numbers': ('فحص قائمة أرقامك المصرية دفعة واحدة — صلاحية وشركة وبصمة عامة', 'بيتحقق من كل رقم أوفلاين بمكتبة phonenumbers (صالح/مش صالح وليه، البلد، الشركة المسجلة للبادئة، نوع الخط) وبيشغّل PhoneInfoga للبصمة العامة لكل رقم، وبيجمع النتائج مرتبة حسب الشركة. ملحوظة صادقة: فحص «الرقم على واتساب» و«الناس مسجلاك إيه» مش متاحين — مفيش مصدر رسمي مجاني لأي منهم (التفاصيل في التقرير)', 'قائمة أرقامك — لحد 20 رقم، رقم في كل سطر أو بينهم فواصل، بأي صيغة (010... أو +20... أو 0020...)', 'ملخص (الإجمالي/صالح/مش صالح/التوزيع حسب الشركة) + سطر لكل رقم بصفحات + تفاصيل كل رقم في الرسائل وفي الملف', _WHERE, 'مش محتاج', 'أرقامك انت بس — اعتماد بإقرار مرة واحدة قبل أول تشغيل', 'ابعت أرقامك: رقم في كل سطر أو بينهم فواصل (لحد 20 رقم)'),
+ 'leaks': ('فحص ظهور إيميلاتك وأرقامك في التسريبات المعروفة — وإيه اللي اتسرب', 'بيفحص كل إيميل في قاعدة XposedOrNot المجانية (من غير مفتاح): اسم كل اختراق ظهر فيه وتاريخه وأنواع البيانات اللي اتسربت (كلمات مرور؟ أرقام؟ عناوين؟) وخطوات التصرف. أسماء وأنواع بس — البيانات اللي اتسربت نفسها (القيم) مش بتتجيب أبدًا. أرقام الهواتف: مفيش مصدر مجاني موثّق بيدعم فحص تسريباتها فبتتسجل «مش متاح» بصراحة، وHave I Been Pwned واجهته مدفوعة فحالته «مش مفعّلة». اختياري: تتبّع أسبوعي بينبهك لو اختراق جديد ظهر فيه إيميل من بتوعك', 'إيميلاتك و/أو أرقامك — لحد 10 معرّفات، واحد في كل سطر أو بينهم فواصل', 'لكل معرّف: الاختراقات اللي ظهر فيها بأنواع البيانات وتواريخها + «تتصرف إزاي؟» — بصفحات في الرسالة + ملف التقرير الكامل', _WHERE, 'مش محتاج (XposedOrNot مجاني من غير مفتاح)', 'إيميلاتك/أرقامك انت بس — اعتماد بإقرار مرة واحدة قبل أول تشغيل', 'ابعت إيميلاتك و/أو أرقامك: واحد في كل سطر أو بينهم فواصل (لحد 10 معرّفات)'),
  'watch': ('مراقبة تغييرات الصفحة الرئيسية', 'بياخد لقطة لمحتوى الصفحة الرئيسية وبيقارنها بآخر لقطة وبيبلغك بأي تغيير', 'دومين معتمد', 'تقرير التغييرات بين اللقطتين (أو تأكيد إن مفيش تغيير)', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
 }
-MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'numbers': 'identity', 'watch': 'watch'}
+MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'numbers': 'identity', 'leaks': 'identity', 'watch': 'watch'}
 for _k in ('recon', 'reconx', 'dnsrecon', 'harvester', 'httpx', 'dnstwist'):
     MODE_SECTION[_k] = 'recon'
 for _k in ('nuclei', 'zap', 'nikto', 'wapiti', 'wpscan', 'cmseek', 'ffuf', 'content', 'corsy', 'jsdeep', 'cloud'):
@@ -268,6 +272,8 @@ SEC_ACT = {
           ('💡 الأدوات اللي جوه الوضع', ('hint', '🧬 وضع فحص الكود بيشغّل في تشغيلة واحدة: Semgrep وCodeQL وOpengrep وBandit وGosec وFlawfinder (تحليل ثابت)، وGitleaks وTruffleHog وKingfisher وTitus وBetterleaks وWhispers (أسرار — من غير عرض القيم)، وTrivy وOSV-Scanner وGrype وSyft وgovulncheck وcargo-audit وScorecard (اعتماديات وSBOM)، وCheckov وHadolint وShellCheck وTerrascan وKubescape وConftest وPolaris وkubeaudit وcfn-guard (بنية وIaC)، وParliament وCloudsplaining (IAM)، وZizmor (GitHub Actions)، وRetire.js وpip-audit.'))],
  'identity': [('🪪 بطاقة فحص الهوية', ('tool', 'identity')),
               ('📱 فحص أرقامي (قائمة)', ('tool', 'numbers')),
+              ('🕳️ تسريباتي', ('tool', 'leaks')),
+              ('🔑 افحص باسوردي', ('cmd', '/passcheck')),
               ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.'))],
  'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')), ('📊 حالة آخر فحص', ('cmd', '/status'))],
  'platform': [('🟢 Greenbone / OpenVAS', ('info', 'greenbone')), ('📱 MobSF — تحليل تطبيقات', ('info', 'mobsf')),
@@ -284,7 +290,7 @@ SEC_ACT = {
           ('🧰 كل الأوضاع', ('sec', 'all')),
           ('💡 إزاي الفحص بيشتغل؟', ('hint', '💡 التدفق: اختار قسم ← اختار وضع ← شوف بطاقته (بتعمل إيه وبتحتاج إيه) ← دوس «تشغيل» ← ابعت الهدف ← أكّد التشغيل. الفحص بيتنفذ على GitHub Actions، والنتيجة بتوصل هنا رسايل بصفحات مع أزرار موحدة (إعادة فحص / التقرير الكامل / رجوع للقسم / الرئيسية).'))],
 }
-SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity', 'numbers']]
+SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity', 'numbers', 'leaks']]
 # لوحة مفاتيح سفلية بنفس أسلوب البوت التاني: أزرار أقسام بتفضل تحت الشات
 KB_LABELS = {label: sid for sid, label in SECTIONS}
 KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
@@ -492,6 +498,13 @@ def input_kb():
 
 def confirm_kb(mode):
     sid = MODE_SECTION.get(mode, 'all')
+    if mode == 'leaks':
+        # v12: تأكيد التسريبات ليه خيار تاني — التشغيل + تسجيل الإيميلات
+        # للمتابعة الأسبوعية (تنبيه عند أي اختراق جديد).
+        return kb([[btn('✅ تأكيد التشغيل', 'cfm'),
+                    btn('📌 تأكيد + تتبّع التسريبات', 'cfmt')],
+                   [btn('❌ إلغاء', 'cx')],
+                   [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
     return kb([[btn('✅ تأكيد التشغيل', 'cfm'), btn('❌ إلغاء', 'cx')],
                [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
 
@@ -837,6 +850,11 @@ def target_label(kind, target):
     """عرض مختصر للهدف في القوائم والتقارير — قائمة الأرقام بتتعرض بعددها."""
     if kind == 'numbers':
         return 'قائمة أرقام (%d رقم)' % ((target or '').count(',') + 1 if target else 0)
+    if kind == 'leaks':
+        csv = (target or '')
+        if csv.startswith('track:'):
+            csv = csv[len('track:'):]
+        return 'قائمة معرّفات (%d معرّف)' % (csv.count(',') + 1 if csv else 0)
     return target
 
 
@@ -865,6 +883,166 @@ def start_numbers_scan(chat_id, user_id, csv_list):
         send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
+# ------------------------------------------------- وضع «تسريباتي» (v12) --
+MAX_LEAK_IDS = 10  # حد المعرّفات في التشغيلة الواحدة — مكتوب في بطاقة الوضع
+LEAKS_APPROVAL_KEY = 'leaks'  # إقرار الملكية لوضع التسريبات بيتحفظ تحت المفتاح ده
+EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
+
+
+def clean_leaks_target(raw, track=False):
+    """تحليل قائمة معرّفات المالك (إيميلات و/أو أرقام) من رسالة واحدة.
+
+    بيرجع {'target', 'ids', 'bad', 'too_many'} أو None لو مفيش ولا
+    معرّف سليم. الهدف القانوني: المعرّفات مفصولة بفواصل (الإيميلات
+    بحروف صغيرة، والأرقام بصيغتها الدولية)، وبادئة `track:` لو المالك
+    اختار التتبّع. البادئة بتتفهم كمان عند إعادة تحليل هدف متخزن
+    (إعادة الفحص)، و track=True بيفرضها."""
+    text = (raw or '').strip()
+    if not text:
+        return None
+    if text.startswith('track:'):
+        track = True
+        text = text[len('track:'):]
+    parts = re.split(r'[\n,،;]+', text)
+    if len(parts) == 1:
+        parts = text.split()
+    ids, bad, seen = [], [], set()
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        if EMAIL_RE.match(p):
+            v = p.lower()
+        else:
+            v = _normalize_eg_token(p) or (p if PHONE_RE.match(p) else None)
+        if v is None:
+            bad.append(p)
+        elif v not in seen:
+            seen.add(v)
+            ids.append(v)
+    if not ids:
+        return None
+    return {'target': ('track:' if track else '') + ','.join(ids),
+            'ids': ids, 'bad': bad, 'too_many': len(ids) > MAX_LEAK_IDS}
+
+
+def leaks_result_kb():
+    """أزرار نتيجة فحص التسريبات. إعادة الفحص بكولباك rsl (من آخر
+    شغلانة تسريبات) — القائمة أطول من حد الكولباك 64 بايت."""
+    return kb([
+        [btn('🔄 إعادة فحص', 'rsl'), btn('📄 التقرير الكامل', 'm:report')],
+        [btn('⬅️ رجوع للقسم', 's:identity'), btn('🏠 القائمة الرئيسية', 's:home')],
+    ])
+
+
+def start_leaks_scan(chat_id, user_id, target):
+    """فحص تسريبات قائمة معرّفات المالك — إقرار ملكية مرة واحدة للوضع
+    كله وبعدين تشغيل (نفس نمط الأرقام: الإقرار لكل قائمة مستحيل تقنيًا).
+
+    الهدف بييجي جاهز بصيغته القانونية من clean_leaks_target (وبادئة
+    track: لو التتبّع مطلوب — بتفضل لاصقة في الهدف المتخزن فإعادة
+    الفحص بتعيد التسجيل، والتسجيل نفسه idempotent)."""
+    if not is_approved(LEAKS_APPROVAL_KEY):
+        kb_att = kb([[btn('✅ أيوه، دي إيميلاتي/أرقامي أو عندي تصريح بفحصها', 'attest:leaks')],
+                     [btn('❌ إلغاء', 'cx')]])
+        send(chat_id, ('فحص التسريبات بيتم على معرّفاتك انت بس.\n'
+                       'لو الإيميلات/الأرقام اللي هتبعتها بتاعتك (أو معاك تصريح صريح من أصحابها)، '
+                       'دوس تأكيد — الإقرار ده بيتحفظ وبيتطبق على أي قائمة بعد كده.'), kb_att)
+        sessions[user_id] = {'tool': 'leaks', 'domain': target, 'await': 'attest'}
+        return
+    jid, err = dispatch('leaks', target, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        csv = target[len('track:'):] if target.startswith('track:') else target
+        msg = ('🚀 اتشغل فحص تسريباتك رقم %d — %d معرّف\n'
+               'فحص الإيميلات في قاعدة XposedOrNot المجانية (أسماء الاختراقات '
+               'وأنواع البيانات بس — مفيش قيم مسرّبة أبدًا). النتيجة هتوصلك '
+               'هنا أول ما تخلص.' % (jid, csv.count(',') + 1))
+        if target.startswith('track:'):
+            msg += ('\n📌 التتبّع مفعّل: إيميلات القائمة دي هتتسجل للمتابعة '
+                    'الأسبوعية — أي اختراق جديد يظهر فيه أي إيميل منها '
+                    'هيوصلك تنبيه على طول.')
+        send(chat_id, msg, leaks_result_kb())
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
+
+
+# --------------------------------------------- «افحص باسوردي» (v12) --
+# فحص كلمة مرور في تسريبات معروفة بأسلوب k-anonymity بتاع Pwned
+# Passwords: البوت بيحسب SHA-1 محليًا وبيبعت أول 5 حروف من البصمة بس
+# لـ api.pwnedpasswords.com/range/ — الباسورد نفسه (وباقي بصمته)
+# مبيطلعوش من هنا أبدًا، ومفيش أي حاجة بتتخزن أو بتتسجل في لوج.
+PWNED_RANGE_API = 'https://api.pwnedpasswords.com/range/'
+
+
+def pwned_password_count(password):
+    """عدد مرات ظهور الباسورد في تسريبات معروفة، أو None عند فشل الاتصال.
+
+    الباسورد بيتحول لبصمة في الذاكرة بس وبيتمسح ضمنيًا بنهاية الدالة —
+    اللي بيسافر على الشبكة هو بادئة البصمة (5 حروف) بس."""
+    digest = hashlib.sha1(password.encode('utf-8')).hexdigest().upper()
+    prefix, suffix = digest[:5], digest[5:]
+    req = urllib.request.Request(PWNED_RANGE_API + prefix,
+                                 headers={'User-Agent': 'dark-assessment-bot',
+                                          'Add-Padding': 'true'})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            body = r.read().decode('utf-8', 'replace')
+    except Exception:
+        return None
+    for line in body.splitlines():
+        parts = line.split(':')
+        if len(parts) == 2 and parts[0].strip().upper() == suffix:
+            try:
+                return int(parts[1].strip())
+            except ValueError:
+                return None
+    return 0
+
+
+def start_passcheck(chat_id, user_id):
+    """بدء «افحص باسوردي»: الجلسة بتستنى الباسورد في الرسالة الجاية."""
+    sessions[user_id] = {'await': 'password'}
+    send(chat_id, ('🔑 ابعت كلمة المرور اللي عايز تفحصها في رسالة واحدة.\n\n'
+                   'الأمان هنا متصمم كده:\n'
+                   '• الفحص بأسلوب k-anonymity: البوت بيحسب بصمة SHA-1 '
+                   'للباسورد عندك هنا وبيبعت أول 5 حروف منها بس لخدمة '
+                   'Pwned Passwords — الباسورد نفسه وباقي بصمته مبيطلعوش '
+                   'من هنا أبدًا.\n'
+                   '• الباسورد مش بيتخزن ولا بيتسجل في أي لوج ولا بيتبعت '
+                   'في أي تقرير.\n'
+                   '• وبعد ما النتيجة توصلك، امسح رسالة الباسورد من '
+                   'الشات من عندك زيادة في الأمان.\n\n'
+                   'أو دوس إلغاء.'), input_kb())
+
+
+def run_passcheck(chat_id, user_id, password):
+    """تنفيذ فحص الباسورد وإرسال الحكم — الباسورد مبيترددش في أي رد."""
+    count = pwned_password_count(password)
+    if count is None:
+        send(chat_id, '⚠️ مش قادر أوصل لخدمة فحص كلمات المرور دلوقتي — '
+                      'جرب تاني بعد شوية. (باسوردك متخزنش في أي حتة.)')
+    elif count > 0:
+        send(chat_id, ('🚨 الباسورد ده محروق: ظهر في تسريبات معروفة '
+                       '%s مرة.\n'
+                       'معناها إن أي حد معاه قواعد التسريبات يقدر يعرفه — '
+                       'غيّره فوراً في كل حساب بتستخدمه فيه، واستخدم كلمة '
+                       'مرور مختلفة لكل موقع (مدير كلمات مرور بيسهّل ده)، '
+                       'وفعّل التحقق بخطوتين.\n'
+                       '(الفحص اتعمل ببصمة جزئية بس — الباسورد نفسه مخرجش '
+                       'من هنا ومتخزنش. امسح رسالته من الشات دلوقتي.)'
+                       % format(count, ',')))
+    else:
+        send(chat_id, ('✅ الباسورد ده مش ظاهر في قواعد التسريبات المعروفة '
+                       'لحد النهاردة.\n'
+                       'ملحوظة صادقة: «مش ظاهر» مش معناها «قوي» — القوة '
+                       'الحقيقية في الطول والعشوائية وإنك متكرروش في '
+                       'مواقع تانية.\n'
+                       '(الفحص اتعمل ببصمة جزئية بس — الباسورد نفسه مخرجش '
+                       'من هنا ومتخزنش. امسح رسالته من الشات دلوقتي.)'))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
 def start_scan(chat_id, user_id, tool, domain):
     """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
@@ -879,6 +1057,16 @@ def start_scan(chat_id, user_id, tool, domain):
                  % (len(parsed['nums']), MAX_NUMBERS))
         else:
             send(chat_id, 'قائمة الأرقام مش سليمة — ابعت أرقام مصرية (010... أو +20... أو 0020...)، رقم في كل سطر أو بينهم فواصل.')
+        return
+    if tool == 'leaks':
+        parsed = clean_leaks_target(domain)
+        if parsed and not parsed['too_many']:
+            start_leaks_scan(chat_id, user_id, parsed['target'])
+        elif parsed and parsed['too_many']:
+            send(chat_id, 'القائمة فيها %d معرّف — الحد الأقصى %d معرّفات في التشغيلة الواحدة.'
+                 % (len(parsed['ids']), MAX_LEAK_IDS))
+        else:
+            send(chat_id, 'قائمة المعرّفات مش سليمة — ابعت إيميلات (name@mail.com) و/أو أرقام دولية (+20...)، واحد في كل سطر أو بينهم فواصل.')
         return
     if tool == 'code':
         slug = clean_repo(domain)
@@ -962,6 +1150,14 @@ def handle_command(chat_id, user_id, text):
                 send(chat_id, 'القائمة فيها %d رقم — الحد الأقصى %d رقم في التشغيلة الواحدة.' % (len(parsed['nums']), MAX_NUMBERS))
             else:
                 send(chat_id, 'قائمة الأرقام مش سليمة — ابعتها بعد numbers أرقام مصرية مفصولة بفواصل.')
+        elif len(args) >= 2 and args[0] == 'leaks':
+            parsed = clean_leaks_target(' '.join(args[1:]))
+            if parsed and not parsed['too_many']:
+                start_leaks_scan(chat_id, user_id, parsed['target'])
+            elif parsed:
+                send(chat_id, 'القائمة فيها %d معرّف — الحد الأقصى %d معرّفات في التشغيلة الواحدة.' % (len(parsed['ids']), MAX_LEAK_IDS))
+            else:
+                send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها بعد leaks إيميلات و/أو أرقام دولية مفصولة بفواصل.')
         elif len(args) >= 2 and args[0] in TOOL_NAMES:
             d = clean_domain(args[1])
             if not d:
@@ -1046,6 +1242,12 @@ def handle_command(chat_id, user_id, text):
                     start_numbers_scan(chat_id, user_id, parsed['csv'])
                 else:
                     send(chat_id, 'قائمة الأرقام مش سليمة — ابعتها أرقام مصرية مفصولة بفواصل/سطور.')
+            elif args[0] == 'leaks':
+                parsed = clean_leaks_target(' '.join(args[1:]))
+                if parsed and not parsed['too_many']:
+                    start_leaks_scan(chat_id, user_id, parsed['target'])
+                else:
+                    send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها إيميلات و/أو أرقام دولية مفصولة بفواصل/سطور.')
             elif args[0] == 'code':
                 slug = clean_repo(args[1])
                 if slug:
@@ -1074,6 +1276,8 @@ def handle_command(chat_id, user_id, text):
                 start_identity_scan(chat_id, user_id, j[4])
             elif j[3] == 'numbers':
                 start_numbers_scan(chat_id, user_id, j[4])
+            elif j[3] == 'leaks':
+                start_leaks_scan(chat_id, user_id, j[4])
             else:
                 start_scan(chat_id, user_id, j[3], j[4])
     elif cmd == '/code':
@@ -1105,6 +1309,23 @@ def handle_command(chat_id, user_id, text):
             if parsed['bad']:
                 send(chat_id, '⚠️ اتجاهلت %d مدخل مش رقم: %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
             start_numbers_scan(chat_id, user_id, parsed['csv'])
+    elif cmd == '/leaks':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        track = False
+        if raw.startswith('track '):
+            track = True
+            raw = raw[len('track '):]
+        parsed = clean_leaks_target(raw, track=track) if raw else None
+        if not parsed:
+            send(chat_id, 'استخدمها كده: /leaks وبعدها إيميلاتك و/أو أرقامك — واحد في كل سطر أو بينهم فواصل (لحد %d معرّف). الفحص: أنهي اختراقات ظهرت فيها وإيه أنواع البيانات اللي اتسربت (من XposedOrNot المجاني). ولو عايز تتبّع أسبوعي اكتب /leaks track وبعدها القائمة.' % MAX_LEAK_IDS)
+        elif parsed['too_many']:
+            send(chat_id, 'القائمة فيها %d معرّف — الحد الأقصى %d معرّفات في التشغيلة الواحدة.' % (len(parsed['ids']), MAX_LEAK_IDS))
+        else:
+            if parsed['bad']:
+                send(chat_id, '⚠️ اتجاهلت %d مدخل مش إيميل ولا رقم: %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
+            start_leaks_scan(chat_id, user_id, parsed['target'])
+    elif cmd == '/passcheck':
+        start_passcheck(chat_id, user_id)
     elif cmd == '/watch':
         if len(args) >= 1:
             d = clean_domain(args[0])
@@ -1146,7 +1367,7 @@ def handle_command(chat_id, user_id, text):
             return
         files = run_files(rid)
         if files.get('report_ar'):
-            tg_document(chat_id, 'report-ar-%s.txt' % ('numbers' if j[3] == 'numbers' else j[4]),
+            tg_document(chat_id, 'report-ar-%s.txt' % (j[3] if j[3] in ('numbers', 'leaks') else j[4]),
                         files['report_ar'],
                         '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], target_label(j[3], j[4])))
             # v11: نفس التقرير نسخة PDF منسّقة — زرار يبعتها كمستند
@@ -1238,10 +1459,26 @@ def handle_callback(cb):
                 start_identity_scan(chat_id, user_id, target)
             elif mode == 'numbers':
                 start_numbers_scan(chat_id, user_id, target)
+            elif mode == 'leaks':
+                start_leaks_scan(chat_id, user_id, target)
             else:
                 start_scan(chat_id, user_id, mode, target)
         else:
             answer_cb(cb['id'], 'مفيش تشغيل مستني تأكيد.')
+        return
+    if data == 'cfmt':
+        # v12: تأكيد فحص التسريبات + تسجيل الإيميلات للمتابعة الأسبوعية
+        sess = sessions.get(user_id, {})
+        if (sess.get('await') == 'confirm' and sess.get('mode') == 'leaks'
+                and sess.get('target')):
+            target = sess['target']
+            sessions.pop(user_id, None)
+            answer_cb(cb['id'], 'بيتشغل مع التتبّع…')
+            if not target.startswith('track:'):
+                target = 'track:' + target
+            start_leaks_scan(chat_id, user_id, target)
+        else:
+            answer_cb(cb['id'], 'مفيش فحص تسريبات مستني تأكيد.')
         return
     if data.startswith('pgn:'):
         answer_cb(cb['id'], 'دي الصفحة الحالية 📄')
@@ -1309,6 +1546,9 @@ def handle_callback(cb):
         elif tool == 'numbers':
             # الإقرار هنا لوضع الأرقام كله (المفتاح 'numbers')، والقائمة نفسها في الجلسة
             start_numbers_scan(chat_id, user_id, sess.get('domain') or '')
+        elif tool == 'leaks':
+            # الإقرار هنا لوضع التسريبات كله (المفتاح 'leaks')، والقائمة في الجلسة
+            start_leaks_scan(chat_id, user_id, sess.get('domain') or '')
         elif tool:
             start_scan(chat_id, user_id, tool, domain)
         else:
@@ -1322,6 +1562,15 @@ def handle_callback(cb):
             start_numbers_scan(chat_id, user_id, rows[0][4])
         else:
             answer_cb(cb['id'], 'مفيش فحص أرقام فات يتعاد.')
+        return
+    if data == 'rsl':
+        # إعادة فحص آخر قائمة تسريبات — القائمة (وبادئة التتبّع) في سجل الشغلانة
+        rows = [x for x in list_jobs(user_id, 15) if x[3] == 'leaks']
+        if rows:
+            answer_cb(cb['id'], 'بيعيد الفحص…')
+            start_leaks_scan(chat_id, user_id, rows[0][4])
+        else:
+            answer_cb(cb['id'], 'مفيش فحص تسريبات فات يتعاد.')
         return
     if data.startswith('rs:'):
         parts = data.split(':', 2)
@@ -1369,8 +1618,10 @@ def show_page(cb, chat_id, msg_id, run_id, page):
         j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
         conn.close()
     if j:
-        # شغلانة الأرقام: هدفها قائمة طويلة — إعادة الفحص بـ rsn مش rs: (حد 64 بايت)
-        rs_cb = 'rsn' if j[0] == 'numbers' else 'rs:%s:%s' % (j[0], j[1])
+        # شغلانة الأرقام/التسريبات: هدفها قائمة طويلة — إعادة الفحص بـ
+        # rsn/rsl مش rs: (حد 64 بايت)
+        rs_cb = ('rsn' if j[0] == 'numbers' else
+                 'rsl' if j[0] == 'leaks' else 'rs:%s:%s' % (j[0], j[1]))
         extra = [btn('🔄 إعادة فحص', rs_cb),
                  btn('📄 التقرير الكامل', 'm:report'),
                  btn('🏠 القائمة الرئيسية', 's:home')]
@@ -1429,7 +1680,8 @@ def show_explained_page(cb, chat_id, msg_id, run_id, page):
         j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
         conn.close()
     if j:
-        rs_cb = 'rsn' if j[0] == 'numbers' else 'rs:%s:%s' % (j[0], j[1])
+        rs_cb = ('rsn' if j[0] == 'numbers' else
+                 'rsl' if j[0] == 'leaks' else 'rs:%s:%s' % (j[0], j[1]))
         extra.insert(0, btn('🔄 إعادة فحص', rs_cb))
     answer_cb(cb['id'])
     if msg_id:
@@ -1457,7 +1709,7 @@ def send_report_pdf(cb, chat_id, run_id):
         if j:
             kind, target = j[0], j[1]
         fname = 'report-%s.pdf' % (
-            'numbers' if kind == 'numbers'
+            kind if kind in ('numbers', 'leaks')
             else (target or 'run-%d' % run_id).replace('/', '-'))
         answer_cb(cb['id'], 'بيبعت تقرير PDF…')
         tg_document(chat_id, fname, files['pdf'],
@@ -1488,6 +1740,12 @@ def handle_message(chat_id, user_id, text):
         show_section(chat_id, user_id, KB_LABELS[t])
         return
     sess = sessions.get(user_id)
+    # «افحص باسوردي» (v12): الجلسة مستنية الباسورد نفسه — بيتحول لبصمة
+    # جزئية في الذاكرة وبيتفحص، ومبيتخزنش ولا بيتبعت في أي حتة تانية.
+    if sess and sess.get('await') == 'password':
+        sessions.pop(user_id, None)
+        run_passcheck(chat_id, user_id, t)
+        return
     # تدفق القائمة الموجه: الوضع مستني إدخال الهدف
     if sess and sess.get('await') == 'input' and sess.get('mode'):
         mode = sess['mode']
@@ -1498,6 +1756,20 @@ def handle_message(chat_id, user_id, text):
         elif mode == 'identity':
             target = clean_identity_target(t)
             err = 'الهدف مش سليم — اسم مستخدم أو رقم دولي بصيغة +20xxxxxxxxxx. أو دوس إلغاء.'
+        elif mode == 'leaks':
+            parsed = clean_leaks_target(t)
+            if not parsed:
+                target = None
+                err = 'القائمة مش سليمة — ابعت إيميلات (name@mail.com) و/أو أرقام دولية (+20...)، واحد في كل سطر أو بينهم فواصل. أو دوس إلغاء.'
+            elif parsed['too_many']:
+                target = None
+                err = 'القائمة فيها %d معرّف — الحد الأقصى %d معرّفات في التشغيلة الواحدة. قلّل العدد وحاول تاني، أو دوس إلغاء.' % (len(parsed['ids']), MAX_LEAK_IDS)
+            else:
+                target = parsed['target']
+                err = ''
+                if parsed['bad']:
+                    note = '\n⚠️ اتجاهلت %d مدخل مش إيميل ولا رقم: %s' % (
+                        len(parsed['bad']), '، '.join(parsed['bad'][:5]))
         elif mode == 'numbers':
             parsed = clean_numbers_target(t)
             if not parsed:
@@ -1525,6 +1797,13 @@ def handle_message(chat_id, user_id, text):
             _nums = target.split(',')
             target_disp = 'قائمة أرقام (%d رقم): %s%s' % (
                 len(_nums), '، '.join(_nums[:3]), '…' if len(_nums) > 3 else '')
+        elif mode == 'leaks':
+            _ids = target.split(',')
+            target_disp = 'قائمة معرّفات (%d معرّف): %s%s' % (
+                len(_ids), '، '.join(_ids[:3]), '…' if len(_ids) > 3 else '')
+            note += ('\n📌 ولو دوست «تأكيد + تتبّع التسريبات» الإيميلات '
+                     'هتتسجل للمتابعة الأسبوعية — أي اختراق جديد يظهر '
+                     'فيه أي إيميل منها هيوصلك تنبيه.')
         else:
             target_disp = target
         send(chat_id, ('✅ تأكيد التشغيل؟\n🔧 الوضع: %s\n🎯 الهدف: %s%s\n\n'

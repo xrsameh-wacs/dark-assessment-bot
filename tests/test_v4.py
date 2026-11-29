@@ -378,7 +378,9 @@ def main():
     wfj = yaml.safe_load(wf)
     # v10 adaptation (documented in TESTS-V10.md): a dedicated 'numbers' job
     # was added to the workflow by design — the set is now 5 jobs.
-    check('workflow: 5 وظايف (scan/code/identity/numbers/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'watch'})
+    # v12 adaptation (documented in TESTS-V12.md): a dedicated 'leaks' job
+    # was added the same way — the set is now 6 jobs.
+    check('workflow: 6 وظايف (scan/code/identity/numbers/leaks/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'watch'})
     check('workflow: kingfisher بـ --no-validate (مفيش تحقق خارجي)', '--no-validate' in wf)
     check('workflow: مفاتيح كاش v4', 'scan-tools-v4' in wf and 'code-tools-v4' in wf)
     for banned in ('sqlmap', 'hydra', 'metasploit', 'hashcat'):
