@@ -1,0 +1,72 @@
+name: footprintwatch
+# تتبّع بصمة الأرقام الأسبوعي (إضافة «أرقامي» بعد v12): بيعيد تشغيل
+# PhoneInfoga على الأرقام المتسجلة للمتابعة من البوت (ملف
+# footprint-watch.json على برانش intel-data — خط الأساس بيتسجل من
+# وظيفة numbers في scan.yml لما المالك يختار «تأكيد + تتبّع البصمة»)،
+# وبيبعت تنبيه تيليجرام بس لو رقم ظهر في مصدر/رابط عام جديد مكانش في
+# خط الأساس — مفيش جديد = صمت. المصادر: روابط البصمة العامة اللي
+# PhoneInfoga بيطلعها (روابط بحث/مصادر عامة — مش إثبات نشر بنفسها).
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن تتأخر،
+# وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط في الريبو —
+# كوميتات برانش intel-data نفسه بتعد نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  footprintwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:footprint-watch.json > footprint-watch.json 2>/dev/null || echo "no footprint-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s footprint-watch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat footprint-watch.json
+          fi
+      - name: Install PhoneInfoga (same pinned release as the numbers job)
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || { export PATH="$PATH:$HOME/go/bin"; go install github.com/sundowndev/phoneinfoga/v2@latest >/dev/null 2>&1; }; }
+          command -v phoneinfoga || ls "$HOME/go/bin" || true
+      - name: Re-scan watched numbers and diff against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          export PATH="$HOME/.tools-bin:$HOME/go/bin:$PATH"
+          mkdir -p out
+          python3 scanner/footprint_track.py check footprint-watch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW public appearance showed up)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new appearances — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '👣 تنبيه بصمة أرقام — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "footprint-track"
+          git config user.email "footprint-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/footprint-watch.json wt/footprint-watch.json
+          cd wt
+          git add footprint-watch.json
+          git commit -m "footprint-watch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
