@@ -156,6 +156,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/numbers — فحص قائمة أرقامك دفعة واحدة (لحد 20 رقم): صلاحية وشركة ونوع خط وبصمة عامة لكل رقم\n'
         '/leaks — فحص تسريباتي: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه أنواع البيانات اللي اتسربت (XposedOrNot المجاني) + إمكانية التتبّع الأسبوعي\n'
         '/passcheck — افحص باسوردي: هل كلمة مرور ظهرت في تسريبات قبل كده؟ (فحص آمن ببصمة جزئية — الباسورد نفسه مبيطلعش من هنا ومبيتخزنش)\n'
+        '/linkcheck — فاحص الروابط المشبوهة: الزق رابط وصلك (أو لحد 5 روابط) وهيتفحص على طول هنا من غير ما يتفتح: قوائم تصيّد مجانية + تتبع تحويلات + تحليل محلي، بحكم مشروح (✅ آمن نسبياً / ⚠️ مريب / 🚫 خطر مؤكد)\n'
         '/watch <دومين> — لقطة للصفحة الرئيسية ومقارنة بالتغييرات من آخر لقطة (urlwatch)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
@@ -193,7 +194,7 @@ SEC_TEXT = {
  'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
  'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\nاختار الوضع اللي محتاجه:',
  'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.',
- 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.\n• وضع «تسريباتي» جوه القسم ده: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه اللي اتسرب فيها (أسماء وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، مع تتبّع أسبوعي اختياري بينبهك بأي اختراق جديد.',
+ 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.\n• وضع «تسريباتي» جوه القسم ده: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه اللي اتسرب فيها (أسماء وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، مع تتبّع أسبوعي اختياري بينبهك بأي اختراق جديد.\n• «فاحص الروابط المشبوهة» جوه القسم ده: الزق أي رابط وصلك وهيتفحص هنا على طول من غير ما يتفتح (قوائم تصيّد مجانية + تتبع سلسلة التحويلات + تحليل محلي) وبيوصلك حكم مشروح بأسبابه.',
  'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.',
  'platform': '🖥 طبقة المنصات\nالمنصات التقيلة بتشتغل نوبتياً (Episodic) على GitHub Actions — بتقوم جوه تشغيلة عند الطلب أو على جدول، تخلص شغلها وتبعت النتيجة هنا، من غير سيرفر دائم.\n\nاختار منصة عشان تشوف بطاقتها وحالتها:',
  'all': '🧰 كل الأوضاع\nكل أوضاع الفحص والكشف في قائمة واحدة — اختار أي وضع عشان تشوف بطاقته وتشغّله.',
@@ -274,7 +275,8 @@ SEC_ACT = {
               ('📱 فحص أرقامي (قائمة)', ('tool', 'numbers')),
               ('🕳️ تسريباتي', ('tool', 'leaks')),
               ('🔑 افحص باسوردي', ('cmd', '/passcheck')),
-              ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.'))],
+              ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.')),
+              ('🔗 فاحص الروابط المشبوهة', ('cmd', '/linkcheck'))],
  'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')), ('📊 حالة آخر فحص', ('cmd', '/status'))],
  'platform': [('🟢 Greenbone / OpenVAS', ('info', 'greenbone')), ('📱 MobSF — تحليل تطبيقات', ('info', 'mobsf')),
               ('🗂 إدارة الثغرات', ('info', 'vulnmgt')), ('🧬 مزامنة استخبارات', ('info', 'intel')),
@@ -1059,6 +1061,612 @@ def run_passcheck(chat_id, user_id, password):
     send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
 
 
+# --------------------------------------- «فاحص الروابط المشبوهة» (v13) --
+# فحص فوري جوه البوت نفسه (زي /passcheck — من غير workflow): المستخدم
+# يلزق رابط وصله (لحد 5 روابط) والبوت يرد بحكم مشروح بالمصري لكل رابط:
+# ✅ آمن نسبياً / ⚠️ مريب / 🚫 خطر مؤكد — الأسباب في الرسالة نفسها.
+# المصادر اتحقّق منها حيًا يوم البناء (الأدلة الكاملة في TESTS-V13.md):
+# - OpenPhish (الخلاصة العلنية): شغالة من غير مفتاح — عضوية رابط/مضيف.
+# - Phishing.Database (دومينات نشطة، 392 ألف دومين ~11MB): شغالة من
+#   غير مفتاح — عضوية مضيف، بتتخزن مؤقتًا في الذاكرة بـ TTL.
+# - urlscan.io: البحث العلني شغال من غير مفتاح بس ملوش أحكام (واجهة
+#   النتائج 403 من غير مفتاح) — معلومة وصفية بس، مش بتأثر في الحكم.
+# - URLhaus بقى محتاج Auth-Key (الواجهة 401 والتصدير القديم 410) وGoogle
+#   Safe Browsing محتاج مفتاح — الاتنين حالة «مش مفعّلة» صادقة بس،
+#   ومفيش أي كود بيناديهم.
+# أمان الفحص نفسه: مفيش تنزيل جسم صفحة أبدًا (HEAD أولاً، ولو اترفض
+# GET بيقرا أول 512 بايت وبيقفل — الجسم عمره ما بيتحفظ ولا بيتحلّل)،
+# مفيش متابعة غير http/https، وكل قفزة تحويل بتتحل وبتتفحص ضد
+# العناوين الخاصة/المحلية قبل ما تتطلب (حماية SSRF بنفس منطق الحارس).
+LC_MAX_URLS = 5            # حد الروابط في الرسالة الواحدة — مكتوب في شرح الاستخدام
+LC_OPENPHISH_URL = 'https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt'
+LC_PHISHDB_URL = 'https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt'
+LC_OPENPHISH_TTL = 3600        # ساعة
+LC_PHISHDB_TTL = 6 * 3600      # 6 ساعات — الملف كبير
+LC_MAX_FEED_BYTES = 25 * 1024 * 1024
+LC_MAX_HOPS = 5                # أقصى قفزات تحويل بتتتبع
+LC_CHAIN_BUDGET = 8.0          # ثواني — ميزانية سلسلة التحويل كلها للرابط الواحد
+LC_SUSPICIOUS_SCORE = 4        # عتبة حكم «مريب»
+LC_SHORTENERS = {'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'rb.gy', 'cutt.ly',
+                 'is.gd', 'v.gd', 'ow.ly', 'buff.ly', 'tiny.cc', 'shorturl.at',
+                 's.id', 'rebrand.ly', 'bl.ink', 'bit.do', 'mcaf.ee', 'q.gs',
+                 'po.st', 'bc.vc', 'u.to', 'j.mp', 'x.co', 't2m.io', 'shorte.st',
+                 'adf.ly', 'fold.am', 'go2l.ink', 'yourls.org', 'qr.ae'}
+LC_BAD_TLDS = {'xyz', 'top', 'click', 'gq', 'tk', 'ml', 'cf', 'ga', 'buzz',
+               'work', 'rest', 'kim', 'zip', 'mov', 'icu', 'loan', 'win',
+               'bid', 'men', 'country', 'sbs', 'quest', 'cyou', 'fans', 'cfd'}
+# منصات استضافة مشتركة: الدومين نفسه مش بيتحاسب (مش دومين تصيّد بذاته)،
+# ونطاقاته الفرعية بتتحاسب باسمها الكامل بس — نفس دقّة Phishing.Database
+# نفسها (اتتحقق حيًا: المنصات دي مش مدرجة فيها كأسماء عارية).
+LC_PLATFORMS = {'weebly.com', 'github.io', 'gitbook.io', 'workers.dev',
+                '000webhostapp.com', 'blogspot.com', 'wordpress.com',
+                'netlify.app', 'vercel.app', 'pages.dev', 'azurewebsites.net',
+                'firebaseapp.com', 'web.app', 'glitch.me', 'replit.app',
+                'herokuapp.com', 'surge.sh', 'wixsite.com', 'godaddysites.com',
+                'square.site', 'sites.google.com', 's3.amazonaws.com',
+                'storage.googleapis.com', 'blob.core.windows.net', 'carrd.co',
+                'notion.site', 'framer.website'}
+# علامات مستهدفة بالتقليد: اسم الـ SLD ← دوميناتها الرسمية المعروفة
+LC_BRANDS = {
+ 'paypal': {'paypal.com'}, 'apple': {'apple.com'},
+ 'microsoft': {'microsoft.com'}, 'google': {'google.com'},
+ 'amazon': {'amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.eg',
+            'amazon.ae', 'amazon.sa'},
+ 'netflix': {'netflix.com'}, 'facebook': {'facebook.com'},
+ 'instagram': {'instagram.com'}, 'whatsapp': {'whatsapp.com'},
+ 'hsbc': {'hsbc.com', 'hsbc.com.eg'}, 'chase': {'chase.com'},
+ 'wellsfargo': {'wellsfargo.com'}, 'bankofamerica': {'bankofamerica.com'},
+ 'cib': {'cibeg.com'}, 'qnb': {'qnb.com', 'qnbalahli.com'},
+ 'nbe': {'nbe.com.eg'}, 'banquemisr': {'banquemisr.com.eg'},
+}
+LC_SECOND_LEVEL = {'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.eg', 'org.eg',
+                   'gov.eg', 'co.il', 'com.sa', 'com.ae', 'com.kw', 'com.qa',
+                   'com.bh', 'com.om', 'co.in', 'com.pk', 'com.bd', 'com.ng',
+                   'co.za', 'com.tr', 'com.au', 'co.nz', 'com.br', 'com.mx',
+                   'com.ar', 'co.jp', 'co.kr', 'com.cn', 'com.tw', 'com.hk',
+                   'com.sg', 'com.my', 'com.ph', 'com.vn', 'com.ua', 'com.pl',
+                   'co.id', 'com.co', 'com.pe', 'com.ve', 'com.cl', 'com.ru'}
+_lc_cache = {}   # اسم الخلاصة -> {'at': وقت التحميل, 'data': المحتوى المحلّل}
+
+
+def _lc_fetch_bytes(url, timeout=12, limit=LC_MAX_FEED_BYTES):
+    """تنزيل محدود الحجم — يرجع bytes أو None عند أي فشل (مفيش استثناءات)."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'dark-assessment-bot'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read(limit)
+    except Exception:
+        return None
+
+
+def _lc_norm_url_key(url):
+    """مفتاح مقارنة الرابط: مضيف + مسار + استعلام، من غير بروتوكول ومن
+    غير شرطة أخيرة — اختلاف http/https أو / أخيرة ميضيّعش عضوية قائمة."""
+    try:
+        p = urllib.parse.urlsplit((url or '').strip())
+    except Exception:
+        return None
+    host = (p.hostname or '').lower()
+    if not host:
+        return None
+    path = p.path or ''
+    if path != '/' and path.endswith('/'):
+        path = path.rstrip('/')
+    key = host + path
+    if p.query:
+        key += '?' + p.query
+    return key
+
+
+def _lc_parse_openphish(raw):
+    urls, hosts = set(), set()
+    for line in raw.decode('utf-8', 'replace').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        k = _lc_norm_url_key(line)
+        if k:
+            urls.add(k)
+            hosts.add(k.split('/')[0].split('?')[0])
+    return {'urls': urls, 'hosts': hosts}
+
+
+def _lc_parse_phishdb(raw):
+    hosts = set()
+    for line in raw.decode('utf-8', 'replace').splitlines():
+        h = line.strip().lower().rstrip('.')
+        if h and not h.startswith('#'):
+            hosts.add(h)
+    return hosts
+
+
+def _lc_feed(name, url, ttl, parser, fetch):
+    """خلاصة مع كاش TTL. يرجع (data, state) وstate: ‏ok/stale/down —
+    الفشل مبيخترعش نتيجة: الحكم بيكمل بباقي الفحوص وبيتقال إنه ناقص."""
+    now = time.time()
+    ent = _lc_cache.get(name)
+    if ent and now - ent['at'] < ttl:
+        return ent['data'], 'ok'
+    raw = fetch(url, timeout=15)
+    if raw:
+        try:
+            data = parser(raw)
+        except Exception:
+            data = None
+        if data:
+            _lc_cache[name] = {'at': now, 'data': data}
+            return data, 'ok'
+    if ent:
+        return ent['data'], 'stale'
+    return None, 'down'
+
+
+def _lc_split_host(host):
+    """يرجع (الدومين القابل للتسجيل, اسم الـ SLD, عدد النطاقات الفرعية)."""
+    labels = [x for x in (host or '').lower().strip('.').split('.') if x]
+    if len(labels) <= 2:
+        return (host or '').lower(), (labels[0] if labels else ''), 0
+    if '.'.join(labels[-2:]) in LC_SECOND_LEVEL:
+        return '.'.join(labels[-3:]), labels[-3], len(labels) - 3
+    return '.'.join(labels[-2:]), labels[-2], len(labels) - 2
+
+
+def _lc_host_candidates(host):
+    """المضيف نفسه + لاحقاته لحد الدومين القابل للتسجيل، مع إيقاف عند
+    منصات الاستضافة المشتركة (الدومين نفسه مش بيتحاسب أبداً)."""
+    labels = [x for x in (host or '').lower().strip('.').split('.') if x]
+    reg, _sld, _subs = _lc_split_host(host)
+    reg_labels = len(reg.split('.')) if reg else 0
+    out = []
+    for i in range(0, max(0, len(labels) - reg_labels + 1)):
+        cand = '.'.join(labels[i:])
+        # قمم المنصات المشتركة ومختصرات الروابط مش بتتحاسب أبداً كدومين
+        # تصيّد بذاتها — اتلاقى حيًا في بيانات Phishing.Database سطر
+        # «bit.ly.» بنقطة أخيرة (أثر بيانات) كان هيحوّل أكبر مختصر روابط
+        # في العالم لـ«خطر مؤكد» على أي رابط (توثيق TESTS-V13.md).
+        if cand in LC_PLATFORMS or cand in LC_SHORTENERS:
+            break
+        out.append(cand)
+    return out
+
+
+def _lc_is_ip(host):
+    try:
+        ipaddress.ip_address(host or '')
+        return True
+    except ValueError:
+        return False
+
+
+def _lc_resolve(host):
+    try:
+        return sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
+    except Exception:
+        return []
+
+
+def _lc_dist_le1(a, b):
+    """مسافة تحرير ≤ 1 (استبدال/إضافة/حذف/تبديل حرفين جنب بعض) — كشف
+    التقليد بحرف واحد. يرجع 0/1/2 (2 = أبعد من كده)."""
+    if a == b:
+        return 0
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return 2
+    if la == lb:
+        diff = [i for i in range(la) if a[i] != b[i]]
+        if len(diff) == 1:
+            return 1
+        if (len(diff) == 2 and diff[1] == diff[0] + 1
+                and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]]):
+            return 1
+        return 2
+    if la > lb:
+        a, b, la, lb = b, a, lb, la
+    i = j = 0
+    skipped = False
+    while i < la and j < lb:
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+        elif not skipped:
+            skipped = True
+            j += 1
+        else:
+            return 2
+    return 1
+
+
+def _lc_scripts(text):
+    """مجموعة الأبجديات في النص (LATIN/CYRILLIC/ARABIC/...) — كشف الخلط
+    البصري. النص اللي جاي من Punycode بيتفك ترميزه قبل الفحص ده."""
+    import unicodedata
+    out = set()
+    for ch in text:
+        if ch.isalpha():
+            name = unicodedata.name(ch, '')
+            if name:
+                out.add(name.split(' ')[0])
+    return out
+
+
+def _lc_heuristics(url):
+    """تحليل محلي للرابط نفسه — يرجع قائمة (نقاط, سبب مشروح بالمصري)."""
+    out = []
+    try:
+        p = urllib.parse.urlsplit(url)
+    except Exception:
+        return out
+    host = (p.hostname or '').lower()
+    if not host:
+        return out
+    reg, sld, subs = _lc_split_host(host)
+    labels = [x for x in host.split('.') if x]
+    # بيانات دخول مكتوبة جوه الرابط (قبل @)
+    if p.password:
+        out.append((4, 'الرابط مكتوب جواه اسم مستخدم وكلمة مرور قبل علامة @ — أسلوب كلاسيكي عشان عينك تقرا الدومين الغلط وتفوت الوجهة الحقيقية'))
+    elif p.username:
+        out.append((3, 'الرابط فيه @ قبل الدومين — اللي قبل الـ @ بيتجاهل تماماً والوجهة الحقيقية هي اللي بعدها'))
+    # الوجهة IP رقمي
+    if _lc_is_ip(host):
+        out.append((3, 'الوجهة عنوان IP رقمي مش اسم موقع — الخدمات الشرعية نادراً ما تبعت روابط بأرقام IP خام'))
+    # Punycode + خلط أبجديات
+    if 'xn--' in host:
+        out.append((3, 'الدومين مكتوب بترميز Punycode (بيبدأ بـ xn--) — بيُستخدم كتير لتقليد أسماء مواقع مشهورة بحروف شبه حروفها'))
+    try:
+        decoded = '.'.join(lbl.encode('ascii').decode('idna') if lbl.startswith('xn--') else lbl
+                           for lbl in host.split('.'))
+    except Exception:
+        decoded = host
+    scripts = _lc_scripts(decoded.replace('-', '').replace('.', ''))
+    if len(scripts) > 1:
+        out.append((3, 'اسم الدومين مخلّط حروف من أكتر من أبجدية (%s) — تقليد بصري لأسماء معروفة بحروف شبيهة' % ' + '.join(sorted(scripts))))
+    # مختصرات روابط
+    if reg in LC_SHORTENERS:
+        out.append((2, 'ده رابط مختصر (%s) — الوجهة الحقيقية مستخبية وراه، والحكم الحقيقي بيبان بعد تتبع التحويلات' % reg))
+    # تقليد العلامات المعروفة
+    reg_labels = len(reg.split('.')) if reg else 0
+    prefix = labels[:len(labels) - reg_labels] if reg_labels else []
+    for brand, real in LC_BRANDS.items():
+        if reg in real:
+            continue
+        if sld == brand:
+            out.append((4, 'الدومين بيستخدم اسم «%s» بالظبط بس مش دومينها الرسمي (%s)' % (brand, '، '.join(sorted(real)))))
+        elif _lc_dist_le1(sld, brand) == 1:
+            out.append((4, 'الدومين شبه «%s» جداً مع اختلاف حرف واحد — نمط تقليد كلاسيكي للعلامة دي' % brand))
+        elif len(brand) >= 5 and brand in sld:
+            out.append((3, 'اسم «%s» محشور جوه اسم الدومين — العلامات الرسمية مش بتحشر اسمها جوه دومينات غريبة' % brand))
+        if brand in prefix or (prefix and any(
+                prefix[i] == brand and prefix[i + 1] in ('com', 'net', 'org')
+                for i in range(len(prefix) - 1))):
+            out.append((4, 'اسم «%s» محطوط كنطاق فرعي عند دومين غريب (%s) — الموقع الحقيقي هو آخر الدومين مش أوله' % (brand, reg)))
+    # نهاية دومين رخيصة/مريبة
+    tld = labels[-1] if labels else ''
+    if tld in LC_BAD_TLDS:
+        out.append((2, 'نهاية الدومين (.%s) من النهايات الرخيصة جداً وبتُستخدم بكثرة في روابط التصيّد' % tld))
+    # تكديس نطاقات فرعية
+    if subs > 3:
+        out.append((2, 'الرابط فيه %d نطاقات فرعية — تكديس أسماء فوق بعض عشان يبان شبه موقع معروف' % subs))
+    # طول مبالغ فيه
+    if len(url) > 100:
+        out.append((1, 'الرابط طويل جداً (%d حرف) — الإطالة أسلوب شائع لإخفاء الوجهة الحقيقية' % len(url)))
+    # بورت غير قياسي / مش سليم
+    try:
+        port = p.port
+    except ValueError:
+        port = -1
+    if port == -1:
+        out.append((2, 'الرابط فيه رقم بورت مش سليم أصلاً'))
+    elif port is not None and port not in (80, 443):
+        out.append((2, 'الرابط بيستخدم بورت غير قياسي (%d) — الخدمات الشرعية بتشتغل على 80 و443' % port))
+    return out
+
+
+class _LCNoRedirect(urllib.request.HTTPRedirectHandler):
+    """من غير متابعة تلقائية: التحويلات بتتتبع يدوياً قفزة-قفزة عشان كل
+    وجهة تتحل وتتفحص قبل ما تتطلب (نفس درس v9: المتابعة التلقائية
+    بتسرّب الهيدرز لوجهات خارجية)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_lc_opener = urllib.request.build_opener(_LCNoRedirect())
+
+
+def _lc_head(url, timeout):
+    """طلب واحد من غير تحويل: يرجع (status, location أو None).
+    HEAD أولاً؛ ولو السيرفر رفضه (405/501) GET احتياطي بيقرا أول 512
+    بايت بس وبيقفل — جسم الصفحة عمره ما بيتحفظ ولا بيتحلّل ولا بيتبعت."""
+    req = urllib.request.Request(url, method='HEAD',
+                                 headers={'User-Agent': 'dark-assessment-bot'})
+    try:
+        with _lc_opener.open(req, timeout=timeout) as r:
+            return r.status, None
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            return e.code, (e.headers.get('Location') if e.headers else None)
+        if e.code not in (405, 501):
+            return e.code, None
+    except Exception:
+        return None, None
+    req = urllib.request.Request(url, headers={'User-Agent': 'dark-assessment-bot'})
+    try:
+        with _lc_opener.open(req, timeout=timeout) as r:
+            r.read(512)
+            return r.status, None
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            return e.code, (e.headers.get('Location') if e.headers else None)
+        return e.code, None
+    except Exception:
+        return None, None
+
+
+def _lc_follow(url, resolve=None, head=None):
+    """تتبع سلسلة التحويلات بأمان — يرجع {'hops', 'final_url', 'refused',
+    'truncated'}. كل قفزة: بروتوكول http/https بس، والدومين بيتحل
+    وبيتفحص ضد العناوين غير العامة قبل الطلب — أي وجهة داخلية/خاصة
+    بتوقف السلسلة فوراً من غير ما تتطلب."""
+    resolve = resolve or _lc_resolve
+    head = head or _lc_head
+    hops = []
+    current = url
+    refused = None
+    truncated = False
+    deadline = time.time() + LC_CHAIN_BUDGET
+    for _i in range(LC_MAX_HOPS + 1):
+        try:
+            p = urllib.parse.urlsplit(current)
+        except Exception:
+            refused = 'رابط مش سليم البنية'
+            break
+        if p.scheme not in ('http', 'https'):
+            refused = 'التحويل بيودّي لبروتوكول مش مسموح (%s)' % (p.scheme or 'فاضي')
+            break
+        host = (p.hostname or '').lower()
+        if not host:
+            refused = 'رابط من غير مضيف'
+            break
+        if (host in LOCAL_NAMES or host.endswith('.localhost')
+                or host.endswith('.local') or host.endswith('.internal')):
+            refused = 'الوجهة اسم محلي/داخلي (%s)' % host
+            break
+        ips = [host] if _lc_is_ip(host) else resolve(host)
+        if not ips:
+            hops.append({'url': current, 'status': None, 'error': 'dns'})
+            break
+        bad = [ip for ip in ips if _ip_blocked(ip)]
+        if bad:
+            refused = 'الوجهة بتحل لعنوان غير عام (%s)' % bad[0]
+            break
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            hops.append({'url': current, 'status': None, 'error': 'timeout'})
+            break
+        status, loc = head(current, timeout=max(1.0, remaining))
+        hop = {'url': current, 'status': status}
+        if status is None:
+            hop['error'] = 'network'
+        hops.append(hop)
+        if status is None:
+            break
+        if status in (301, 302, 303, 307, 308) and loc:
+            nxt = urllib.parse.urljoin(current, loc)
+            hop['location'] = nxt
+            current = nxt
+            if _i == LC_MAX_HOPS:
+                truncated = True
+            continue
+        break
+    final = hops[-1]['url'] if hops else url
+    return {'hops': hops, 'final_url': final, 'refused': refused,
+            'truncated': truncated}
+
+
+def _lc_urlscan(host, fetch):
+    """معلومة وصفية من بحث urlscan العلني (من غير مفتاح): كام مرة الدومين
+    اتفحص علنياً وآخر مرة إمتى. دي مش حكم أمان — أي حد يقدر يبعت أي
+    رابط للفحص، وواجهة الأحكام نفسها محتاجة مفتاح (403 من غيره) فمش
+    بنستخدمها. الفشل بيرجع None وبيتخطى بصمت."""
+    if not host:
+        return None
+    q = urllib.parse.urlencode({'q': 'domain:' + host, 'size': 1})
+    raw = fetch('https://urlscan.io/api/v1/search/?' + q, timeout=6)
+    if not raw:
+        return None
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+        total = int(d.get('total') or 0)
+        last = ''
+        res = d.get('results') or []
+        if res:
+            last = ((res[0].get('task') or {}).get('time') or '')[:10]
+        return {'total': total, 'last': last}
+    except Exception:
+        return None
+
+
+def _lc_clean_input(raw):
+    """تنظيف رابط ملزوق من الشات: فك أغلفة وعلامات ترقيم، وإضافة https
+    لو البروتوكول غايب. يرجع الرابط أو None لو مش رابط أصلاً."""
+    s = (raw or '').strip().strip('<>()[]{}"\'').strip().rstrip('.,')
+    if not s or any(c in s for c in ' \t\r\n'):
+        return None
+    if '://' not in s:
+        s = 'https://' + s
+    try:
+        p = urllib.parse.urlsplit(s)
+    except Exception:
+        return None
+    if p.scheme not in ('http', 'https') or not p.hostname:
+        return None
+    # كلمة واحدة من غير نقطة (كلام عادي اتلزق بالغلط) مش رابط — الروابط
+    # الحقيقية دومين فيه نقطة أو عنوان IP
+    if '.' not in p.hostname and not _lc_is_ip(p.hostname):
+        return None
+    return s
+
+
+def _lc_extract_links(text):
+    """استخراج الروابط من نص الرسالة: مفصولة بسطور/مسافات/فواصل.
+    يرجع (أول LC_MAX_URLS, العدد الكلي)."""
+    toks = [t for t in re.split(r'[\s,;]+', (text or '').strip()) if t]
+    return toks[:LC_MAX_URLS], len(toks)
+
+
+def lc_check_link(raw, fetch=None, resolve=None, head=None):
+    """فحص رابط واحد كامل — يرجع dict بالحكم والأسباب (بترتيب النقاط)
+    وحالة القوائم، جاهز للتنسيق. الفاحصات قابلة للحقن للاختبارات."""
+    fetch = fetch or _lc_fetch_bytes
+    url = _lc_clean_input(raw)
+    if not url:
+        return {'input': raw, 'verdict': 'invalid'}
+    host = (urllib.parse.urlsplit(url).hostname or '').lower()
+    op, op_state = _lc_feed('openphish', LC_OPENPHISH_URL, LC_OPENPHISH_TTL,
+                            _lc_parse_openphish, fetch)
+    pdb, pdb_state = _lc_feed('phishdb', LC_PHISHDB_URL, LC_PHISHDB_TTL,
+                              _lc_parse_phishdb, fetch)
+    feeds = {'OpenPhish': op_state, 'Phishing.Database': pdb_state}
+    feed_hits = []
+    key = _lc_norm_url_key(url)
+    if op and key in op['urls']:
+        feed_hits.append('الرابط نفسه مدرج في قائمة OpenPhish لروابط التصيّد المؤكدة')
+    if pdb and any(c in pdb for c in _lc_host_candidates(host)):
+        feed_hits.append('الدومين ده مدرج في قائمة Phishing.Database لدومينات التصيّد النشطة')
+    elif (op and host in op['hosts']
+            and host not in LC_SHORTENERS and host not in LC_PLATFORMS):
+        # عضوية المضيف من OpenPhish مش بتتطبق على قمم مختصرات/منصات:
+        # ظهور رابط تصيّد واحد على bit.ly مش بيحوّل كل bit.ly لخطر —
+        # العضوية الدقيقة بالرابط الكامل فوق هي اللي بتسري عليها.
+        feed_hits.append('المضيف ده ظهر في روابط تصيّد مدرجة في OpenPhish')
+    reasons = list(_lc_heuristics(url))
+    chain = _lc_follow(url, resolve=resolve, head=head)
+    if chain['refused'] and not chain['hops']:
+        return {'input': raw, 'url': url, 'verdict': 'refused',
+                'reason': chain['refused'], 'feeds': feeds}
+    final = chain['final_url']
+    if chain['refused']:
+        reasons.append((5, 'سلسلة التحويل حاولت تودّي لوجهة داخلية/خاصة واتوقفت قبل ما تتطلب: %s' % chain['refused']))
+    chain_note = None
+    if chain['hops'] and chain['hops'][-1].get('error') == 'dns':
+        chain_note = 'الدومين مش بيتحل في DNS — مفيش اتصال اتعمل أصلاً، والحكم معتمد على القوائم والتحليل المحلي.'
+    elif chain['hops'] and chain['hops'][-1].get('error') == 'network':
+        chain_note = 'تعذّر الاتصال بالرابط نفسه — الحكم معتمد على القوائم والتحليل المحلي.'
+    elif chain['hops'] and chain['hops'][-1].get('error') == 'timeout':
+        chain_note = 'تتبع التحويلات وقف عند حد الوقت (%d ثواني) — الحكم معتمد على اللي اتشاف لحد كده.' % int(LC_CHAIN_BUDGET)
+    if chain['truncated']:
+        reasons.append((1, 'سلسلة التحويل أطول من حد التتبع (%d قفزات) — اتوقفنا والوجهة النهائية ممكن تكون أبعد' % LC_MAX_HOPS))
+    if final != url:
+        fhost = (urllib.parse.urlsplit(final).hostname or '').lower()
+        # الوجهة النهائية بتتفحص في القوائم كمان — المختصرات بتخبيها
+        fkey = _lc_norm_url_key(final)
+        if op and fkey in op['urls']:
+            feed_hits.append('الوجهة النهائية بعد التحويلات مدرجة هي كمان في OpenPhish')
+        if pdb and fhost and any(c in pdb for c in _lc_host_candidates(fhost)):
+            feed_hits.append('دومين الوجهة النهائية بعد التحويلات مدرج في Phishing.Database')
+        if fhost and fhost != host:
+            reasons.append((3, 'الرابط بيحوّل في الآخر لدومين مختلف (%s) عن اللي باين في الرسالة (%s)' % (fhost, host)))
+        if (urllib.parse.urlsplit(url).scheme == 'https'
+                and urllib.parse.urlsplit(final).scheme == 'http'):
+            reasons.append((2, 'التحويل نزل من https المشفّر لـ http غير المشفّر'))
+        if len(chain['hops']) > 3:
+            reasons.append((1, 'سلسلة التحويل طويلة (%d قفزات)' % (len(chain['hops']) - 1)))
+    score = sum(pt for pt, _t in reasons)
+    if feed_hits:
+        verdict = 'danger'
+    elif score >= LC_SUSPICIOUS_SCORE:
+        verdict = 'suspicious'
+    else:
+        verdict = 'ok'
+    us = None
+    if verdict != 'danger':
+        us = _lc_urlscan((urllib.parse.urlsplit(final).hostname or host or '').lower(), fetch)
+    return {'input': raw, 'url': url, 'host': host, 'verdict': verdict,
+            'score': score, 'reasons': reasons, 'feed_hits': feed_hits,
+            'final_url': final, 'hops': chain['hops'], 'feeds': feeds,
+            'urlscan': us, 'chain_note': chain_note}
+
+
+def _lc_short(text, n=90):
+    s = text or ''
+    return s if len(s) <= n else s[:n - 1] + '…'
+
+
+_LC_VERDICTS = {'danger': '🚫 خطر مؤكد', 'suspicious': '⚠️ مريب', 'ok': '✅ آمن نسبياً'}
+
+
+def _lc_format_result(r):
+    """تنسيق نتيجة رابط واحد — الحكم والأسباب في الرسالة نفسها."""
+    if r['verdict'] == 'invalid':
+        return '❓ «%s» — ده مش رابط سليم (اكتبه بصيغة example.com/path أو https://...).' % _lc_short(r['input'], 80)
+    if r['verdict'] == 'refused':
+        return ('⛔ %s\nاترفض فحصه: %s.\nالفحص بيتم على عناوين عامة بس — الروابط اللي بتودّي لعناوين داخلية/خاصة بتتمنع تلقائياً لحماية الشبكات الداخلية (SSRF). ولو الرابط ده جالك من بره، اعتبر الرفض نفسه إشارة خطر.'
+                % (_lc_short(r['url'], 90), r['reason']))
+    lines = ['%s — %s' % (_LC_VERDICTS[r['verdict']], _lc_short(r['url'], 90))]
+    for h in r['feed_hits']:
+        lines.append('🚫 ' + h)
+    for _pt, txt in sorted(r['reasons'], key=lambda x: -x[0]):
+        lines.append('• ' + txt)
+    if r['final_url'] != r['url']:
+        lines.append('↪️ الوجهة النهائية بعد %d تحويل: %s'
+                     % (max(0, len(r['hops']) - 1), _lc_short(r['final_url'], 90)))
+    if r.get('chain_note'):
+        lines.append('ℹ️ ' + r['chain_note'])
+    if r.get('urlscan'):
+        us = r['urlscan']
+        if us['total']:
+            lines.append('ℹ️ urlscan: الدومين ده اتفحص علنياً %d مرة قبل كده%s — دي معلومة وصفية بس، مش حكم أمان (واجهة أحكام urlscan مش مفعّلة).'
+                         % (us['total'], (' — آخرها %s' % us['last']) if us['last'] else ''))
+        else:
+            lines.append('ℹ️ urlscan: الدومين ده مش ظاهر في أي فحص علني سابق — برضه مش حكم أمان.')
+    if r['verdict'] == 'ok':
+        lines.append('مفيش إشارات خطر ظهرت: مش في قوائم التصيّد، والتحليل المحلي نضيف، وسلسلة التحويلات طبيعية.')
+    return '\n'.join(lines)
+
+
+def start_linkcheck(chat_id, user_id):
+    """بدء «فاحص الروابط»: الجلسة بتستنى الروابط في الرسالة الجاية."""
+    sessions[user_id] = {'await': 'links'}
+    send(chat_id, ('🔗 ابعت الرابط اللي وصلك وعايز تطمّن عليه — أو لحد %d روابط، واحد في كل سطر.\n\n'
+                   'الفحص بيتم هنا على طول من غير ما الرابط يتفتح:\n'
+                   '• مطابقة مع قوائم تصيّد مجانية محدّثة (OpenPhish + Phishing.Database).\n'
+                   '• تتبع سلسلة التحويلات لحد الوجهة النهائية (هيدرز بس — الصفحة نفسها مش بتتنزّل ولا بتتفتح).\n'
+                   '• تحليل محلي: دومينات مقلّدة لعلامات معروفة، Punycode، مختصرات روابط، بيانات دخول جوه الرابط، بورتات غريبة، وغيرها.\n'
+                   'والحكم بيوصلك مشروح هنا: ✅ آمن نسبياً / ⚠️ مريب / 🚫 خطر مؤكد.\n\n'
+                   'أو دوس إلغاء.' % LC_MAX_URLS), input_kb())
+
+
+def run_linkcheck(chat_id, user_id, text):
+    """تنفيذ فحص الروابط — الحكم والأسباب لكل رابط في الرسالة نفسها."""
+    toks, total = _lc_extract_links(text)
+    if not toks:
+        sessions[user_id] = {'await': 'links'}
+        send(chat_id, 'مفيش روابط في الرسالة — ابعت رابط واحد على الأقل (لحد %d روابط، واحد في كل سطر)، أو دوس إلغاء.' % LC_MAX_URLS, input_kb())
+        return
+    blocks = []
+    feeds = None
+    for tok in toks:
+        r = lc_check_link(tok)
+        if r.get('feeds'):
+            feeds = r['feeds']
+        blocks.append(_lc_format_result(r))
+    head = '🔗 نتيجة فحص الروابط (%d):' % len(toks)
+    if total > LC_MAX_URLS:
+        head += '\n⚠️ الرسالة فيها %d رابط — فحصت أول %d بس.' % (total, LC_MAX_URLS)
+    notes = []
+    if feeds:
+        down = [n for n, s in feeds.items() if s == 'down']
+        stale = [n for n, s in feeds.items() if s == 'stale']
+        if down:
+            notes.append('⚠️ تعذّر تحديث قوائم التصيّد (%s) — الأحكام اللي فوق معتمدة على التحليل المحلي وسلسلة التحويلات بس.' % ' + '.join(down))
+        if stale:
+            notes.append('ℹ️ قوائم التصيّد (%s) متحدثتش دلوقتي — الحكم اتعمل بآخر نسخة محفوظة منها.' % ' + '.join(stale))
+    notes.append('المصادر: OpenPhish + Phishing.Database (قوائم تصيّد مجانية من غير مفتاح) + تحليل محلي + تتبع تحويلات. Google Safe Browsing وURLhaus «مش مفعّلين» — محتاجين مفتاح مجاني بيتحط في إعدادات السيرفر.')
+    notes.append('ملحوظة صادقة: «آمن نسبياً» معناها إن مفيش إشارة خطر ظهرت في الفحوص دي — مفيش فاحص في العالم يقدر يضمن أمان أي رابط 100%.')
+    send(chat_id, '\n\n'.join([head] + blocks + ['\n'.join(notes)]))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
 def start_scan(chat_id, user_id, tool, domain):
     """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
@@ -1346,6 +1954,12 @@ def handle_command(chat_id, user_id, text):
             start_leaks_scan(chat_id, user_id, parsed['target'])
     elif cmd == '/passcheck':
         start_passcheck(chat_id, user_id)
+    elif cmd == '/linkcheck':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        if raw.strip():
+            run_linkcheck(chat_id, user_id, raw)
+        else:
+            start_linkcheck(chat_id, user_id)
     elif cmd == '/watch':
         if len(args) >= 1:
             d = clean_domain(args[0])
@@ -1780,6 +2394,12 @@ def handle_message(chat_id, user_id, text):
     if sess and sess.get('await') == 'password':
         sessions.pop(user_id, None)
         run_passcheck(chat_id, user_id, t)
+        return
+    # «فاحص الروابط» (v13): الجلسة مستنية الروابط — بتتفحص فورياً جوه
+    # البوت (قوائم + تحويلات + تحليل محلي) ومفيش أي حاجة بتتخزن.
+    if sess and sess.get('await') == 'links':
+        sessions.pop(user_id, None)
+        run_linkcheck(chat_id, user_id, t)
         return
     # تدفق القائمة الموجه: الوضع مستني إدخال الهدف
     if sess and sess.get('await') == 'input' and sess.get('mode'):
