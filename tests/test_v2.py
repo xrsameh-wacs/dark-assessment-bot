@@ -234,11 +234,19 @@ SECTION_TITLES = ['الملخص التنفيذي', 'معلومات الدومي�
 
 
 def check_sections(name, report_ar):
+    # v6: صيغة التقرير بقت قالب البوت القديم — الفحص اتكيّف من «الأقسام الـ 18
+    # المرقمة» (عرض v2) لبنية القالب الجديد: ترويسة + عدّ خطورة + اللي لقيناه
+    # وشرحه + الاستطلاع والبنية التحتية + حالة الأدوات + خاتمة البوت القديم.
     missing = []
-    for i, title in enumerate(SECTION_TITLES, start=1):
-        if ('=== %d) ' % i) not in report_ar or title not in report_ar:
-            missing.append(i)
-    check('%s: الأقسام الـ 18 كلها موجودة' % name, not missing, 'الناقص: %s' % missing)
+    first = report_ar.splitlines()[0] if report_ar.splitlines() else ''
+    if not first.startswith('تقرير فحص ') or '— بالعربي وبالمصري' not in first:
+        missing.append('ترويسة')
+    for marker in ('النتائج حسب الخطورة: حرجة', '=== اللي لقيناه وشرحه ===',
+                   '=== الاستطلاع والبنية التحتية ===', '=== حالة الأدوات ===',
+                   'ملحوظة: الشرح ده تعليمي ودفاعي'):
+        if marker not in report_ar:
+            missing.append(marker)
+    check('%s: بنية تقرير v6 (قالب البوت القديم) كاملة' % name, not missing, 'الناقص: %s' % missing)
 
 
 def part2():
@@ -256,8 +264,8 @@ def part2():
         check('findings.json: نتائج موحدة موجودة', len(fj['findings']) >= 50, len(fj['findings']))
         check('findings.json: كل نتيجة فيها CVSS وحالة تحقق',
               all('cvss' in f and f['status'] in ('Confirmed', 'Potential') for f in fj['findings']))
-        check('التقرير الحقيقي: قسم 13 تعليمي (من حيث المبدأ)', 'من حيث المبدأ' in rar)
-        check('التقرير الحقيقي: قسم 15 فيه طرق إعادة اختبار', 'curl' in rar or 'أعد تشغيل' in rar or 'أعد فحص' in rar)
+        check('التقرير الحقيقي: الشرح تعليمي (من حيث المبدأ)', 'من حيث المبدأ' in rar)
+        check('التقرير الحقيقي: كتل الشرح فيها طرق إعادة اختبار', 'curl' in rar or 'أعد تشغيل' in rar or 'أعد فحص' in rar)
 
     # ---- حالة ووردبريس اصطناعية ----
     wp_rep = ('=== recon ===\n== subfinder ==\nwww.example.com\n== dnsx ==\n'
@@ -294,7 +302,7 @@ def part2():
         rar = open(os.path.join(td, 'report_ar.txt'), encoding='utf-8').read()
         summary = open(os.path.join(td, 'summary.txt'), encoding='utf-8').read()
         check_sections('حالة API', rar)
-        check('API: قسم 18 بيذكر الأدوات الفاشلة والمتخطاة بصراحة',
+        check('API: قسم حالة الأدوات بيذكر الفاشلة والمتخطاة بصراحة',
               'openvas' in rar and 'FAILED' in rar and 'محتاج سيرفر المالك' in rar)
         check('API: الملخص فيه سطر حالة الأدوات', 'حالة الأدوات' in summary)
         check('API: نتائج Schemathesis وكشف مسارات ظاهرة',
