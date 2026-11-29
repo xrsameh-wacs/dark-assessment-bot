@@ -3598,6 +3598,485 @@ def main_leaks(domain, rep, manifest):
     return 0
 
 
+# ------------------------------------------ وضع «بصمتي الرقمية» (v14) --
+# تقرير موحّد واحد لمعرّفات المالك مخلوطة: أسماء مستخدمين (أقسام
+# sherlock/maigret/socialanalyzer في report.txt، كل قسم بادئ بسطر
+# USER <الاسم> — نفس نمط سطر NUMBER في أقسام phoneinfoga)، وإيميلات
+# (leaks.json من leaks_check.py — بيتبعت له الإيميلات بس)، وأرقام
+# (numbers.json من numbers_check.py + أقسام phoneinfoga). المخرجات
+# بتتبني بنفس بناة الأوضاع الأصلية (كتل التسريبات والأرقام بتتشارك
+# بالنص)، والجديد هنا هو قسم «النظرة العامة» الموحّد اللي بيتحط على
+# رأس report_ar و explained وملخص الرسالة. أي نوع مش مدخل في الهدف
+# القانوني قسمه بيتميّز «مش مدخلة» في النظرة العامة وبيتخطّى جسمه —
+# مش غلطة. الحالات الصادقة بتاعة الأوضاع الأصلية زي ما هي: تسريبات
+# الأرقام unsupported، وواتساب/«مسجلاك إيه» مش متاحين رسميًا، وHIBP
+# «مش مفعّلة».
+
+
+def parse_selfreport_domain(domain):
+    """تفكيك الهدف القانوني (u:/e:/p:) → (أسماء, إيميلات, أرقام)."""
+    users, emails, phones = [], [], []
+    for tok in (domain or '').split(','):
+        if tok.startswith('u:'):
+            users.append(tok[2:])
+        elif tok.startswith('e:'):
+            emails.append(tok[2:])
+        elif tok.startswith('p:'):
+            phones.append(tok[2:])
+    return users, emails, phones
+
+
+def parse_identity_user_sections(rep):
+    """بيرجع [{'user', 'lines', 'accounts', 'by_tool'}] من أقسام الهوية.
+
+    سطور OSINT اللي آخرها «مفيش حسابات ظاهرة» دي علامة فراغ الأداة —
+    مش حساب. «accounts» عدد الروابط الفريدة عبر الأدوات التلاتة بعد
+    إلغاء التكرار (نفس الرابط من أداتين بيتحسب مرة واحدة)."""
+    order, data = [], {}
+    for nm, body in sec_split(rep, 'selfreport'):
+        if nm not in ('sherlock', 'maigret', 'socialanalyzer'):
+            continue
+        cur = None
+        for line in body.splitlines():
+            s = line.strip()
+            m = re.match(r'^USER\s+(\S+)\s*$', s)
+            if m:
+                cur = m.group(1)
+                if cur not in data:
+                    data[cur] = {'user': cur, 'lines': [], 'by_tool': {}}
+                    order.append(cur)
+                continue
+            if cur is None or not s.startswith('OSINT '):
+                continue
+            if 'مفيش حسابات ظاهرة' in s:
+                continue
+            d = data[cur]
+            if s not in d['lines']:
+                d['lines'].append(s)
+            d['by_tool'][nm] = d['by_tool'].get(nm, 0) + 1
+    out = []
+    for name in order:
+        d = data[name]
+        urls, extra = set(), 0
+        for s in d['lines']:
+            m = re.search(r'https?://\S+', s)
+            if m:
+                urls.add(m.group(0).rstrip(')'))
+            else:
+                extra += 1
+        d['accounts'] = len(urls) + extra
+        out.append(d)
+    return out
+
+
+def _self_footprint_stats(num_records, footprints):
+    """(أرقام ليها بصمة عامة, إجمالي روابط البحث/المصادر) من PhoneInfoga."""
+    with_fp, links = 0, 0
+    for r in num_records:
+        fp = footprints.get(r.get('e164') or r.get('input')) or {}
+        if fp.get('fields') or fp.get('dorks'):
+            with_fp += 1
+        links += len(fp.get('dorks') or [])
+    return with_fp, links
+
+
+def build_selfreport_overview(users_data, leak_records, leak_summary,
+                              num_records, num_summary, footprints, present):
+    """قسم النظرة العامة الموحّد — بيتحط على رأس كل المخرجات.
+
+    present: {'usernames': bool, 'emails': bool, 'phones': bool} من
+    الهدف القانوني نفسه (مش من نجاح التحميل) — النوع الغايب بيتميّز
+    «مش مدخلة» بصراحة."""
+    L = ['🪪 بصمتك الرقمية — النظرة العامة على تعرّضك']
+    total_accounts = sum(u['accounts'] for u in users_data)
+    if present['usernames'] and users_data:
+        L.append('• أسماء المستخدمين (%d): لقينا %d حساب علني بنفس '
+                 'الاسم (روابط فريدة من Sherlock وMaigret '
+                 'وSocial-Analyzer بعد إلغاء التكرار بين الأدوات). '
+                 'وجود حساب بنفس الاسم مش إثبات إنه بتاعك — دي بصمة '
+                 'الاسم العلنية زي ما أي حد يقدر يشوفها.'
+                 % (len(users_data), total_accounts))
+    elif present['usernames']:
+        L.append('• أسماء المستخدمين: مدخلة في الإدخال بس بيانات فحصها '
+                 'مش متاحة في التشغيلة دي.')
+    else:
+        L.append('• أسماء المستخدمين: مش مدخلة في التشغيلة دي — قسمها '
+                 'اتخطّى (مش غلطة).')
+    if present['emails']:
+        found = leak_summary.get('found', 0)
+        L.append('• الإيميلات (%d): %d ظاهر في تسريبات معروفة (إجمالي %d '
+                 'اختراق) | %d نضيف%s. اللي بيظهر هنا أسماء الاختراقات '
+                 'وأنواع البيانات بس — مفيش قيم مسرّبة أبدًا.'
+                 % (leak_summary.get('emails', len(leak_records)), found,
+                    leak_summary.get('breaches_total', 0),
+                    leak_summary.get('clean', 0),
+                    (' | %d فشل فحصه (المصدر مردش)'
+                     % leak_summary['errors']) if leak_summary.get('errors') else ''))
+    else:
+        L.append('• الإيميلات: مش مدخلة في التشغيلة دي — قسمها اتخطّى '
+                 '(مش غلطة).')
+    if present['phones']:
+        with_fp, links = _self_footprint_stats(num_records, footprints)
+        L.append('• أرقام الهواتف (%d): %d صالح حسب خطة الترقيم | بصمة '
+                 'عامة (PhoneInfoga) ظهرت لـ %d رقم، وإجمالي روابط '
+                 'البحث/المصادر العامة المقترحة %d رابط.'
+                 % (num_summary.get('total', len(num_records)),
+                    num_summary.get('valid', 0), with_fp, links))
+        L.append('• ' + BREACH_STATE_LINE + ' — فحص التسريبات المتاح في '
+                 'البوت للإيميلات بس.')
+    else:
+        L.append('• أرقام الهواتف: مش مدخلة في التشغيلة دي — قسمها '
+                 'اتخطّى (مش غلطة).')
+    # الحكم العام على التعرّض
+    found = leak_summary.get('found', 0) if present['emails'] else 0
+    breaches = leak_summary.get('breaches_total', 0) if present['emails'] else 0
+    if found:
+        L.append('🔴 الحكم العام: أكبر تعرّض ظاهر عندك من التسريبات — '
+                 'فيه %d إيميل ظاهر في %d اختراق معروف. ابدأ فورًا '
+                 'بخطوات «تتصرف إزاي؟» تحت كل إيميل: تغيير كلمات المرور '
+                 'وتفعيل التحقق بخطوتين.' % (found, breaches))
+    elif total_accounts >= 10:
+        L.append('🟠 الحكم العام: مفيش تسريبات ظاهرة، بس بصمتك العلنية '
+                 'واسعة — %d حساب علني بنفس أسماءك. راجع الحسابات دي: '
+                 'اللي مش بتاعك ممكن يكون انتحال، واللي بتاعك راجع '
+                 'خصوصيته.' % total_accounts)
+    elif total_accounts or present['phones']:
+        L.append('🟡 الحكم العام: تعرّضك الظاهر محدود — مفيش تسريبات '
+                 'معروفة، والبصمة العلنية في حدود اللي هو مكتوب فوق. '
+                 'كمّل بنفس الحذر وفعّل التحقق بخطوتين على حساباتك المهمة.')
+    else:
+        L.append('🟢 الحكم العام: مفيش تعرّض ظاهر يستاهل قلق في '
+                 'التشغيلة دي حسب المصادر المجانية المتاحة.')
+    return L
+
+
+def _self_user_block(u):
+    """كتلة تفاصيل اسم مستخدم واحد (حساباته العلنية بعد إلغاء التكرار)."""
+    L = ['• ' + u['user']]
+    if u['accounts']:
+        L.append('  حسابات علنية بنفس الاسم: %d (روابط فريدة)' % u['accounts'])
+        for s in u['lines']:
+            L.append('  - ' + s)
+        L.append('  ملحوظة: الحسابات دي بنفس الاسم — ممكن يكون بعضها '
+                 'بتاع ناس تانية أو انتحال؛ اتأكد بنفسك قبل ما تعتبر '
+                 'أي حساب منها بتاعك.')
+    else:
+        L.append('  مفيش حسابات علنية ظاهرة بنفس الاسم في المصادر اللي '
+                 'اتفحصت (Sherlock وMaigret وSocial-Analyzer).')
+    return L
+
+
+def build_selfreport_findings(users_data, leak_records, leak_summary,
+                              num_records, num_summary, footprints, present,
+                              n_ids):
+    """أسطر findings.txt لتقرير البصمة: النظرة العامة وبعدين تفاصيل الأنواع."""
+    L = ['🪪 بصمتك الرقمية — تقرير موحّد (%d معرّف)' % n_ids]
+    L += build_selfreport_overview(users_data, leak_records, leak_summary,
+                                   num_records, num_summary, footprints,
+                                   present)
+    if present['usernames']:
+        L.append('👤 حسابات أسماء المستخدمين:')
+        for u in users_data:
+            L.append('- %s — %d حساب علني بنفس الاسم' % (u['user'], u['accounts']))
+            for s in u['lines']:
+                L.append('  ' + s)
+        if not users_data:
+            L.append('- بيانات فحص الأسماء مش متاحة في التشغيلة دي.')
+    if present['emails']:
+        sub = build_leaks_findings(leak_records, leak_summary)
+        L += sub[1:] if len(sub) > 1 else []
+    if present['phones']:
+        sub = build_numbers_findings(num_records)
+        L += sub[1:] if len(sub) > 1 else []
+    return L
+
+
+def build_selfreport_report_ar(users_data, leak_records, leak_summary,
+                               num_records, num_summary, footprints,
+                               present, n_ids, manifest):
+    """التقرير العربي الكامل لتقرير البصمة — النظرة العامة على الرأس
+    وبعدين أقسام كل نوع (الأقسام الغايبة بتتخطّى، وغيابها مميّز فوق)."""
+    total_accounts = sum(u['accounts'] for u in users_data)
+    r = ['تقرير بصمتك الرقمية الموحّد (%d معرّف) — بالعربي وبالمصري' % n_ids]
+    bits = []
+    if present['usernames']:
+        bits.append('أسماء مستخدمين %d (%d حساب علني)'
+                    % (len(users_data), total_accounts))
+    if present['emails']:
+        bits.append('إيميلات %d (%d ظاهر في تسريبات)'
+                    % (leak_summary.get('emails', len(leak_records)),
+                       leak_summary.get('found', 0)))
+    if present['phones']:
+        bits.append('أرقام %d (%d صالح)'
+                    % (num_summary.get('total', len(num_records)),
+                       num_summary.get('valid', 0)))
+    r.append('إجمالي المعرّفات: %d | %s' % (n_ids, ' | '.join(bits)))
+    r.append('')
+    r.append('=== بصمتك الرقمية — النظرة العامة ===')
+    r += build_selfreport_overview(users_data, leak_records, leak_summary,
+                                   num_records, num_summary, footprints,
+                                   present)
+    if present['usernames']:
+        r.append('')
+        r.append('=== حسابات أسماء المستخدمين ===')
+        if users_data:
+            for u in users_data:
+                r.append('')
+                r += _self_user_block(u)
+        else:
+            r.append('بيانات فحص الأسماء مش متاحة في التشغيلة دي '
+                     '(مفيش أقسام هوية في التقرير الخام).')
+    if present['emails']:
+        r.append('')
+        r.append('=== تسريبات الإيميلات ===')
+        if leak_records:
+            for rec in leak_records:
+                r.append('')
+                r += _leak_detail_block(rec)
+        else:
+            r.append('بيانات فحص التسريبات مش متاحة في التشغيلة دي '
+                     '(ملف الفحص مش موجود).')
+    if present['phones']:
+        r.append('')
+        r.append('=== بصمة الأرقام ===')
+        if num_records:
+            for rec in num_records:
+                r.append('')
+                r += _num_detail_block(
+                    rec, footprints.get(rec.get('e164') or rec.get('input')))
+        else:
+            r.append('بيانات فحص الأرقام مش متاحة في التشغيلة دي '
+                     '(ملف الفحص الأوفلاين مش موجود).')
+    r.append('')
+    r.append('=== حدود الفحص وملحوظات ===')
+    r.append('• فحص الأسماء بيدوّر في بيانات علنية منشورة بس (حسابات '
+             'عامة بنفس الاسم) — مفيش اختراق حسابات ولا تجاوز خصوصية، '
+             'وتشابه الأسماء وارد: مش كل حساب بنفس اسمك يبقى بتاعك.')
+    r.append('• فحص تسريبات الإيميلات مصدره XposedOrNot المجاني — '
+             'النتائج بتعكس اللي القاعدة تعرفه لحد النهاردة بس، '
+             'و«مش ظاهر» مش معناها «آمن تمامًا».')
+    r.append('• ' + HIBP_STATE_LINE + '.')
+    r.append('• البوت عمره ما بيجيب «البيانات اللي اتسربت نفسها» '
+             '(قيم كلمات المرور أو محتوى السجلات) — أسماء الاختراقات '
+             'وتواريخها وأنواع البيانات بس.')
+    r.append('• «صالح» للأرقام معناها متوافق مع خطة الترقيم الرسمية '
+             'حسب مكتبة phonenumbers الأوفلاين — مش إثبات إن الخط شغال '
+             'فعليًا دلوقتي، والشركة المعروضة هي شركة البادئة المسجلة '
+             '(بعد نقل الرقم ممكن تختلف).')
+    r.append('• ' + WHATSAPP_STATE_LINE + '.')
+    r.append('• ' + SAVEDAS_STATE_LINE + '.')
+    r.append('• ' + BREACH_STATE_LINE + '.')
+    bad = [e for e in (manifest or []) if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    if bad:
+        r.append('')
+        r.append('=== حالة الأدوات ===')
+        for e in bad:
+            r.append('• %s — %s%s' % (e.get('tool'), e.get('status'),
+                                      (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    r.append('')
+    r.append('ملحوظة: الشرح ده تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها، وأي بند مكتوب إنه اشتباه يبقى محتاج تحقق يدوي قبل ما يتحسب ثغرة مؤكدة.')
+    return '\n'.join(r)
+
+
+def build_selfreport_explained(users_data, leak_records, num_records,
+                               footprints, present, n_ids,
+                               leak_summary, num_summary):
+    """صفحات «التفاصيل في الرسالة» لتقرير البصمة — أول وحدة هي النظرة
+    العامة الموحّدة، وبعدها كتلة لكل معرّف."""
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    overview = build_selfreport_overview(users_data, leak_records,
+                                         leak_summary, num_records,
+                                         num_summary, footprints, present)
+    header = '\n'.join([
+        '🪪 بصمتك الرقمية — تقريرك الموحّد',
+        '🎯 الهدف: بصمتك الرقمية (%d معرّف)' % n_ids,
+        '🛠️ الوضع: selfreport',
+        '🕐 التاريخ: %s' % when,
+    ] + overview)
+    units = [header]
+    for u in users_data:
+        units.append('\n'.join(_self_user_block(u)))
+    for rec in leak_records:
+        units.append('\n'.join(_leak_detail_block(rec)))
+    for rec in num_records:
+        units.append('\n'.join(_num_detail_block(
+            rec, footprints.get(rec.get('e164') or rec.get('input')))))
+    if not (users_data or leak_records or num_records):
+        units.append('مفيش بيانات فحص في التشغيلة دي — راجع ملف التقرير.')
+    return _paginate_units(units)
+
+
+def build_selfreport_pdf_blocks(users_data, leak_records, leak_summary,
+                                num_records, num_summary, present,
+                                report_ar_text, when=None, n_ids=None):
+    """كتل PDF تقرير البصمة: غلاف + نظرة عامة + حكم، والجسم من report_ar."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    total_accounts = sum(u['accounts'] for u in users_data)
+    if n_ids is None:
+        n_ids = ((len(users_data) if present['usernames'] else 0)
+                 + (leak_summary.get('total', len(leak_records)) if present['emails'] else 0)
+                 + (num_summary.get('total', len(num_records)) if present['phones'] else 0))
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير بصمتك الرقمية'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الهدف: بصمتك الرقمية (%d معرّف)' % n_ids},
+        {'kind': 'cover', 'text': 'وضع الفحص: selfreport'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'النظرة العامة على التعرّض'},
+    ]
+    if present['usernames']:
+        blocks.append({'kind': 'box_line', 'text':
+                       'أسماء المستخدمين: %d | حسابات علنية بنفس الاسم: %d'
+                       % (len(users_data), total_accounts)})
+    else:
+        blocks.append({'kind': 'box_line', 'text': 'أسماء المستخدمين: مش مدخلة'})
+    if present['emails']:
+        blocks.append({'kind': 'box_line', 'text':
+                       'الإيميلات: %d | ظاهرة في تسريبات %d | إجمالي '
+                       'الاختراقات %d'
+                       % (leak_summary.get('emails', len(leak_records)),
+                          leak_summary.get('found', 0),
+                          leak_summary.get('breaches_total', 0))})
+    else:
+        blocks.append({'kind': 'box_line', 'text': 'الإيميلات: مش مدخلة'})
+    if present['phones']:
+        blocks.append({'kind': 'box_line', 'text':
+                       'الأرقام: %d | صالحة %d'
+                       % (num_summary.get('total', len(num_records)),
+                          num_summary.get('valid', 0))})
+    else:
+        blocks.append({'kind': 'box_line', 'text': 'الأرقام: مش مدخلة'})
+    found = leak_summary.get('found', 0) if present['emails'] else 0
+    if found:
+        verdict = ('الحكم: فيه %d إيميل ظاهر في اختراقات معروفة — غيّر '
+                   'كلمات المرور وفعّل التحقق بخطوتين زي ما هو مشروح تحت.'
+                   % found)
+    elif total_accounts >= 10:
+        verdict = ('الحكم: بصمتك العلنية واسعة (%d حساب بنفس الاسم) — '
+                   'راجع الحسابات وخصوصيتها.' % total_accounts)
+    elif n_ids:
+        verdict = ('الحكم: تعرّضك الظاهر محدود حسب المصادر المجانية — '
+                   'التفاصيل والنظرة العامة تحت.')
+    else:
+        verdict = ('الحكم: مفيش بيانات فحص وصلت في التشغيلة دي.')
+    blocks.append({'kind': 'box_bold', 'text': verdict})
+    blocks.append({'kind': 'space', 'h': 3})
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_selfreport(domain, rep, manifest):
+    """الوضع العادي لوضع selfreport: بيكتب نفس ملفات المخرجات المعتادة،
+    والنظرة العامة الموحّدة على رأس كل ملف."""
+    in_users, in_emails, in_phones = parse_selfreport_domain(domain)
+    present = {'usernames': bool(in_users), 'emails': bool(in_emails),
+               'phones': bool(in_phones)}
+    n_ids = len(in_users) + len(in_emails) + len(in_phones)
+    users_data = parse_identity_user_sections(rep) if present['usernames'] else []
+    leak_records, leak_summary = load_leaks() if present['emails'] else ([], {})
+    num_records, num_summary = load_numbers() if present['phones'] else ([], {})
+    footprints = parse_phoneinfoga_sections(rep) if present['phones'] else {}
+    findings = build_selfreport_findings(users_data, leak_records,
+                                         leak_summary, num_records,
+                                         num_summary, footprints, present,
+                                         n_ids)
+    total_accounts = sum(u['accounts'] for u in users_data)
+
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: selfreport | الهدف: بصمتك الرقمية (%d معرّف)' % n_ids]
+    bits = []
+    if present['usernames']:
+        bits.append('%d اسم مستخدم' % len(in_users))
+    if present['emails']:
+        bits.append('%d إيميل' % len(in_emails))
+    if present['phones']:
+        bits.append('%d رقم' % len(in_phones))
+    s.append('المعرّفات: ' + ' + '.join(bits))
+    if present['usernames']:
+        s.append('حسابات علنية بنفس الأسماء: %d حساب' % total_accounts)
+    if present['emails']:
+        s.append('تسريبات الإيميلات: 🚨 ظاهرة %d | ✅ نضيفة %d | '
+                 'إجمالي الاختراقات %d'
+                 % (leak_summary.get('found', 0), leak_summary.get('clean', 0),
+                    leak_summary.get('breaches_total', 0)))
+        if leak_summary.get('found'):
+            s.append('خد بالك: فيه إيميلات ظاهرة في اختراقات حقيقية — '
+                     'راجع «تتصرف إزاي؟» في التقرير، وأهم خطوة فورية: '
+                     'تغيير كلمات المرور وتفعيل التحقق بخطوتين.')
+    if present['phones']:
+        s.append('الأرقام: ✅ صالحة %d من %d'
+                 % (num_summary.get('valid', 0),
+                    num_summary.get('total', len(num_records))))
+    absent = [x for x, ok in (('أسماء المستخدمين', present['usernames']),
+                              ('الإيميلات', present['emails']),
+                              ('الأرقام', present['phones'])) if not ok]
+    if absent:
+        s.append('مش مدخلة في التشغيلة دي: %s (أقسامها اتخطّت).'
+                 % ' و'.join(absent))
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — النتائج الكاملة %d سطر' % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'selfreport',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'counts': {'identifiers': n_ids, 'usernames': len(in_users),
+                   'emails': len(in_emails), 'phones': len(in_phones),
+                   'accounts': total_accounts,
+                   'breaches': leak_summary.get('breaches_total', 0),
+                   'breached_emails': leak_summary.get('found', 0)},
+        'usernames': users_data, 'identifiers': leak_records,
+        'numbers': num_records,
+        'summaries': {'leaks': leak_summary, 'numbers': num_summary},
+    }, ensure_ascii=False, indent=1))
+    self_ar_text = build_selfreport_report_ar(
+        users_data, leak_records, leak_summary, num_records, num_summary,
+        footprints, present, n_ids, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(self_ar_text)
+    pages_txt = build_selfreport_explained(
+        users_data, leak_records, num_records, footprints, present, n_ids,
+        leak_summary, num_summary)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    # v11: نسخة PDF منسّقة لتقرير البصمة كمان — نفس مسار الأوضاع التانية.
+    _write_pdf(build_selfreport_pdf_blocks(
+        users_data, leak_records, leak_summary, num_records, num_summary,
+        present, self_ar_text, n_ids=n_ids))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-selfreport-%s-U%dE%dP%d\n'
+                    % (ts12, len(in_users), len(in_emails), len(in_phones)))
+    if not os.path.exists('report.html'):
+        import html as _h
+        open('report.html', 'w', encoding='utf-8').write(
+            '<html><body><pre>%s</pre></body></html>' % _h.escape(rep))
+    return 0
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -3626,6 +4105,11 @@ def main():
         # v12: وضع «تسريباتي» ليه منشئ مخرجات خاص (بياناته من leaks.json —
         # أسماء اختراقات وأنواع بيانات بس، مفيش قيم مسرّبة أبدًا).
         return main_leaks(domain, rep, manifest)
+    if tool == 'selfreport':
+        # v14: وضع «بصمتي الرقمية» ليه منشئ مخرجات خاص — بيجمع مخرجات
+        # الأوضاع التلاتة (هوية/تسريبات/أرقام) في تقرير موحّد واحد أوله
+        # قسم النظرة العامة على التعرّض.
+        return main_selfreport(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
     if tool == 'code':

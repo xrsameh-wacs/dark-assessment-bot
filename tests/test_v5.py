@@ -70,6 +70,10 @@ with tempfile.TemporaryDirectory() as td:
     B.start_numbers_scan = lambda c, u, tgt: started.append(('numbers', 'numbers', tgt))
     # v12: مسجّل لوضع التسريبات الجديد (تكييف موثّق في TESTS-V12.md)
     B.start_leaks_scan = lambda c, u, tgt: started.append(('leaks', 'leaks', tgt))
+    # v14: مسجّل لوضع البصمة الموحّد الجديد (تكييف موثّق في TESTS-V14.md)
+    B.start_selfreport_scan = lambda c, u, tgt: started.append(('selfreport', 'selfreport', tgt))
+    # v19: مسجّل لوضع انتهاء الشهادات والدومينات (تكييف موثّق في TESTS-V19.md)
+    B.start_expiry_scan = lambda c, u, tgt: started.append(('expiry', 'expiry', tgt))
 
     def reset():
         sent.clear(); edited.clear(); answered.clear(); started.clear()
@@ -160,7 +164,11 @@ with tempfile.TemporaryDirectory() as td:
         inputs[m] = ('myuser/myrepo' if m == 'code' else
                      'someuser' if m == 'identity' else
                      '+201012345678' if m == 'numbers' else
-                     'owner@example.com' if m == 'leaks' else 'example.com')
+                     'owner@example.com' if m == 'leaks' else
+                     # v14: إدخال البصمة بصيغته القانونية نفسها — التصنيف
+                     # بيرجّعها زي ما هي (تكييف موثّق في TESTS-V14.md)
+                     'u:selfuser,e:owner@example.com,p:+201012345678' if m == 'selfreport'
+                     else 'example.com')
     for mode in sorted(B.TOOL_NAMES):
         reset()
         tap('s:t:all:%d' % all_idx[mode])
@@ -176,7 +184,9 @@ with tempfile.TemporaryDirectory() as td:
         tap('cfm')
         want = ('code' if mode == 'code' else 'identity' if mode == 'identity'
                 else 'numbers' if mode == 'numbers' else
-                'leaks' if mode == 'leaks' else 'scan')
+                'leaks' if mode == 'leaks' else
+                'selfreport' if mode == 'selfreport' else
+                'expiry' if mode == 'expiry' else 'scan')
         ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
         check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
               ok_card and ok_prompt and ok_conf and ok_go,

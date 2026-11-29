@@ -33,6 +33,7 @@ import os
 import re
 import socket
 import sqlite3
+import ssl
 import sys
 import threading
 import time
@@ -91,7 +92,9 @@ TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Ret
 TOOL_NAMES['identity'] = '🪪 فحص هوية OSINT (حسابات علنية لاسم مستخدم أو بيانات رقم هاتف)'
 TOOL_NAMES['numbers'] = '📱 فحص أرقامي (قائمة أرقام: صلاحية وشركة وبصمة عامة)'
 TOOL_NAMES['leaks'] = '🕳️ تسريباتي (ظهور إيميلاتك/أرقامك في التسريبات المعروفة)'
-TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'leaks': 1800, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
+TOOL_NAMES['selfreport'] = '🪪 بصمتي الرقمية (تقرير موحّد: حسابات أسماء + تسريبات إيميلات + بصمة أرقام)'
+TOOL_NAMES['expiry'] = '⏰ انتهاء الشهادات والدومينات (شهادة TLS + تسجيل الدومين + تنبيهات قبل الانتهاء)'
+TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'leaks': 1800, 'selfreport': 7200, 'expiry': 1800, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -155,9 +158,14 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/identity <+رقم هاتف دولي> — بيانات علنية عن الرقم (بلد/شركة/نوع خط — PhoneInfoga)\n'
         '/numbers — فحص قائمة أرقامك دفعة واحدة (لحد 20 رقم): صلاحية وشركة ونوع خط وبصمة عامة لكل رقم\n'
         '/leaks — فحص تسريباتي: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه أنواع البيانات اللي اتسربت (XposedOrNot المجاني) + إمكانية التتبّع الأسبوعي\n'
+        '/selfreport — بصمتي الرقمية: تقرير موحّد واحد لمعرّفاتك كلها مع بعض (أسماء مستخدمين لحد 5 + إيميلات لحد 10 + أرقام لحد 10، واحد في كل سطر): حسابات علنية + تسريبات + بصمة أرقام في تقرير واحد بنظرة عامة على تعرّضك\n'
         '/passcheck — افحص باسوردي: هل كلمة مرور ظهرت في تسريبات قبل كده؟ (فحص آمن ببصمة جزئية — الباسورد نفسه مبيطلعش من هنا ومبيتخزنش)\n'
         '/linkcheck — فاحص الروابط المشبوهة: الزق رابط وصلك (أو لحد 5 روابط) وهيتفحص على طول هنا من غير ما يتفتح: قوائم تصيّد مجانية + تتبع تحويلات + تحليل محلي، بحكم مشروح (✅ آمن نسبياً / ⚠️ مريب / 🚫 خطر مؤكد)\n'
+        '/filecheck — فحص ملف مشبوه: الزق هاش ملف (MD5/SHA-1/SHA-256) أو ابعت الملف نفسه كمستند — بصمته بتتحسب هنا في الذاكرة والهاش بس اللي بيتفحص في قاعدة CIRCL hashlookup المجانية، بحكم مشروح (🚫 معروف كخبيث / ✅ مش معروف كخبيث / ⚠️ تعذّر الفحص). MalwareBazaar وVirusTotal «مش مفعّلين» — بقوا محتاجين مفاتيح\n'
+        '/mailcheck <دومين> — حماية إيميل الدومين: فحص فوري هنا لسجلات SPF وDMARC وDKIM وMX من DNS العام (عبر DNS-over-HTTPS) — الدومين ده حد يقدر ينتحل إيميلاته ولا لأ؟ بحكم مشروح وإصلاحات مقترحة. (غير وضع mailsec اللي هو فحص الـworkflow الأعمق وبيضيف MTA-STS)\n'
+        '/cve <رقم CVE> — اشرح CVE: الزق رقم أي ثغرة منشورة (مثال: CVE-2021-44228) وهيتشرح لك بالمصري على طول: دي إيه، وبتأثر على أنهي منتجات وإصدارات، وخطورتها (CVSS) وليه، ومبدأ استغلالها النظري (دفاعي بس)، وتتصلح إزاي — بجلب فوري من NVD وCVE.org وOSV\n'
         '/watch <دومين> — لقطة للصفحة الرئيسية ومقارنة بالتغييرات من آخر لقطة (urlwatch)\n'
+        '/expiry <دومين> — انتهاء الشهادات والدومينات: فحص فوري هنا — شهادة الدومين فاضل عليها كام يوم (من الخادم نفسه) وتسجيله بينتهي إمتى (من RDAP الرسمي). /expiry track وبعدها دوميناتك المعتمدة (لحد 20، واحد في كل سطر) بيسجلها لمتابعة يومية بتنبّهك عند 30 و14 و7 يوم قبل الانتهاء وعند الانتهاء نفسه\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
         '/history — سجل فحوصاتك اللي فاتت\n'
@@ -165,9 +173,10 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/rescan — إعادة آخر فحص زي ما هو (أو /rescan <أداة> <دومين>)\n'
         '/cancel <رقم> — إلغاء فحص شغال\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
+        '/diff — فرق الفحوصات: مقارنة آخر فحصين مكتملين لنفس الموقع (إيه ظهر جديد 🆕، إيه اتصلح/اختفى ✅، إيه اتغيرت خطورته ⬆️⬇️) — /diff لوحدها لآخر موقع اتفحص، أو /diff <دومين>\n'
         '/menu — القائمة الرئيسية (12 قسم بأزرار)\n'
         '/buttons — إظهار أزرار الأقسام اللي تحت الشات\n\n'
-        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, watch\n'
+        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, watch\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
@@ -191,11 +200,11 @@ SECTIONS = [('full', '🚀 الفحص الشامل'),
 SEC_TEXT = {
  'full': '🚀 الفحص الشامل\nفحص منسّق واحد بيشغّل كل الأوضاع المناسبة لنوع موقعك بالتوازي على GitHub Actions، وبيجمع كل النتائج في تقرير عربي واحد من 18 قسم.\n\n• بيحتاج دومين معتمد بس، وبياخد وقت أطول من الأوضاع المنفردة.\n• النتائج بتوصل هنا رسايل بصفحات + ملف التقرير الكامل.',
  'recon': '🔍 الاستطلاع والنطاقات الفرعية\nجمع صورة خارجية كاملة عن الدومين من غير فحص ثغرات: نطاقات فرعية وسجلات DNS وبورتات وخدمات حية وروابط مؤرشفة وبيانات بريد وشهادات.\n\nاختار وضع الاستطلاع اللي محتاجه:',
- 'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
- 'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\nاختار الوضع اللي محتاجه:',
- 'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.',
- 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.\n• وضع «تسريباتي» جوه القسم ده: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه اللي اتسرب فيها (أسماء وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، مع تتبّع أسبوعي اختياري بينبهك بأي اختراق جديد.\n• «فاحص الروابط المشبوهة» جوه القسم ده: الزق أي رابط وصلك وهيتفحص هنا على طول من غير ما يتفتح (قوائم تصيّد مجانية + تتبع سلسلة التحويلات + تحليل محلي) وبيوصلك حكم مشروح بأسبابه.',
- 'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.',
+ 'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\n• «اشرح CVE» هنا: الزق رقم أي ثغرة منشورة (CVE-...) وهيتشرح لك بالمصري على طول — دي إيه، وبتأثر على إيه، وخطورتها كام وليه، وتتصلح إزاي — بجلب فوري من قواعد NVD وCVE.org وOSV.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
+ 'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\n• «حماية إيميل الدومين» هنا فحص فوري من جوه البوت نفسه لسجلات SPF وDMARC وDKIM وMX (من DNS العام عبر DoH) — نتيجته بتوصل على طول.\n• أما وضع «أمان البريد» (mailsec) فهو فحص الـworkflow الأعمق: نفس السجلات + MTA-STS وتفاصيل أكتر، وبياخد دقايق.\n\nاختار الوضع اللي محتاجه:',
+ 'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.\n• «فحص ملف مشبوه» جوه القسم ده: الزق هاش ملف (MD5/SHA-1/SHA-256) أو ابعت الملف نفسه كمستند — بصمته بتتحسب هنا في الذاكرة والهاش بس اللي بيتفحص في قاعدة CIRCL المجانية، والملف نفسه مبيتخزنش ولا بيتبعت بره.',
+ 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.\n• وضع «تسريباتي» جوه القسم ده: إيميلاتك/أرقامك ظهرت في أنهي اختراقات معروفة وإيه اللي اتسرب فيها (أسماء وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، مع تتبّع أسبوعي اختياري بينبهك بأي اختراق جديد.\n• وضع «بصمتي الرقمية» جوه القسم ده: تقرير موحّد واحد — ابعت أسماءك وإيميلاتك وأرقامك مع بعض (واحد في كل سطر) وهيرجع لك تقرير واحد فيه الحسابات العلنية والتسريبات وبصمة الأرقام + نظرة عامة على تعرّضك كله.\n• «فاحص الروابط المشبوهة» جوه القسم ده: الزق أي رابط وصلك وهيتفحص هنا على طول من غير ما يتفتح (قوائم تصيّد مجانية + تتبع سلسلة التحويلات + تحليل محلي) وبيوصلك حكم مشروح بأسبابه.',
+ 'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.\n• «انتهاء الشهادات والدومينات» هنا: شهادة كل دومين معتمد وتسجيله فاضل عليهم كام يوم — فحص فوري بـ /expiry، أو تتبّع يومي بينبّهك عند 30 و14 و7 يوم قبل الانتهاء وعند الانتهاء نفسه.',
  'platform': '🖥 طبقة المنصات\nالمنصات التقيلة بتشتغل نوبتياً (Episodic) على GitHub Actions — بتقوم جوه تشغيلة عند الطلب أو على جدول، تخلص شغلها وتبعت النتيجة هنا، من غير سيرفر دائم.\n\nاختار منصة عشان تشوف بطاقتها وحالتها:',
  'all': '🧰 كل الأوضاع\nكل أوضاع الفحص والكشف في قائمة واحدة — اختار أي وضع عشان تشوف بطاقته وتشغّله.',
  'reports': '📊 التقارير والنتائج\nنتائج فحوصك وتقاريرك المحفوظة وسجل التشغيلات.\n\nاختار اللي محتاجه:',
@@ -236,8 +245,10 @@ MODE_CARD = {
  'numbers': ('فحص قائمة أرقامك المصرية دفعة واحدة — صلاحية وشركة وبصمة عامة', 'بيتحقق من كل رقم أوفلاين بمكتبة phonenumbers (صالح/مش صالح وليه، البلد، الشركة المسجلة للبادئة، نوع الخط) وبيشغّل PhoneInfoga للبصمة العامة لكل رقم، وبيجمع النتائج مرتبة حسب الشركة. ملحوظة صادقة: فحص «الرقم على واتساب» و«الناس مسجلاك إيه» مش متاحين — مفيش مصدر رسمي مجاني لأي منهم (التفاصيل في التقرير). اختياري: تتبّع بصمة أسبوعي — بصمة التشغيلة بتتحفظ وبتتعاد مقارنتها كل أسبوع، ولو رقم ظهر في مصدر/رابط عام جديد هيوصلك تنبيه (من غير جديد مفيش رسايل)', 'قائمة أرقامك — لحد 20 رقم، رقم في كل سطر أو بينهم فواصل، بأي صيغة (010... أو +20... أو 0020...)', 'ملخص (الإجمالي/صالح/مش صالح/التوزيع حسب الشركة) + سطر لكل رقم بصفحات + تفاصيل كل رقم في الرسائل وفي الملف', _WHERE, 'مش محتاج', 'أرقامك انت بس — اعتماد بإقرار مرة واحدة قبل أول تشغيل', 'ابعت أرقامك: رقم في كل سطر أو بينهم فواصل (لحد 20 رقم)'),
  'leaks': ('فحص ظهور إيميلاتك وأرقامك في التسريبات المعروفة — وإيه اللي اتسرب', 'بيفحص كل إيميل في قاعدة XposedOrNot المجانية (من غير مفتاح): اسم كل اختراق ظهر فيه وتاريخه وأنواع البيانات اللي اتسربت (كلمات مرور؟ أرقام؟ عناوين؟) وخطوات التصرف. أسماء وأنواع بس — البيانات اللي اتسربت نفسها (القيم) مش بتتجيب أبدًا. أرقام الهواتف: مفيش مصدر مجاني موثّق بيدعم فحص تسريباتها فبتتسجل «مش متاح» بصراحة، وHave I Been Pwned واجهته مدفوعة فحالته «مش مفعّلة». اختياري: تتبّع أسبوعي بينبهك لو اختراق جديد ظهر فيه إيميل من بتوعك', 'إيميلاتك و/أو أرقامك — لحد 10 معرّفات، واحد في كل سطر أو بينهم فواصل', 'لكل معرّف: الاختراقات اللي ظهر فيها بأنواع البيانات وتواريخها + «تتصرف إزاي؟» — بصفحات في الرسالة + ملف التقرير الكامل', _WHERE, 'مش محتاج (XposedOrNot مجاني من غير مفتاح)', 'إيميلاتك/أرقامك انت بس — اعتماد بإقرار مرة واحدة قبل أول تشغيل', 'ابعت إيميلاتك و/أو أرقامك: واحد في كل سطر أو بينهم فواصل (لحد 10 معرّفات)'),
  'watch': ('مراقبة تغييرات الصفحة الرئيسية', 'بياخد لقطة لمحتوى الصفحة الرئيسية وبيقارنها بآخر لقطة وبيبلغك بأي تغيير', 'دومين معتمد', 'تقرير التغييرات بين اللقطتين (أو تأكيد إن مفيش تغيير)', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'selfreport': ('تقرير موحّد واحد لبصمتك الرقمية: حسابات + تسريبات + أرقام', 'بيجمع معرّفاتك كلها في تشغيلة واحدة: أسماء المستخدمين بتتفحص حساباتها العلنية (Sherlock وMaigret وSocial-Analyzer)، والإيميلات بتتفحص في تسريبات XposedOrNot المجانية (أسماء اختراقات وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)، والأرقام بتتفحص أوفلاين + بصمتها العامة (PhoneInfoga)، وكل ده بيتلخص في تقرير واحد أوله نظرة عامة على تعرّضك كله. أي نوع مش هتدخله بيتحط في الملخص «مش مدخل» وقسمه بيتخطّى — مش غلطة. فحص تسريبات الأرقام نفسه مش متاح (مفيش مصدر مجاني موثّق) وحالة واتساب و«الناس مسجلاك إيه» مش متاحين رسميًا — زي أوضاعهم المنفصلة بالظبط', 'معرّفاتك مخلوطة — واحد في كل سطر أو بينهم فواصل: أسماء مستخدمين لحد 5 + إيميلات لحد 10 + أرقام لحد 10 (البوت بيصنّف كل سطر لوحده)', 'تقرير موحّد واحد: نظرة عامة على التعرّض (عدد الحسابات الظاهرة + اختراقات كل إيميل + مصادر بصمة كل رقم) وبعدين تفاصيل كل معرّف — بصفحات في الرسالة + ملف التقرير الكامل + PDF', _WHERE, 'مش محتاج (XposedOrNot مجاني من غير مفتاح)', 'معرّفاتك انت بس — اعتماد بإقرار ملكية واحد للوضع كله قبل أول تشغيل', 'ابعت معرّفاتك: واحد في كل سطر — اسم مستخدم أو إيميل أو رقم (مثال:\nmyname\nme@mail.com\n01012345678)'),
+ 'expiry': ('متابعة انتهاء شهادات دوميناتك وتسجيلاتها قبل ما تقع', 'بيجيب تاريخ انتهاء شهادة كل دومين من خادمه نفسه (TLS) وتاريخ انتهاء تسجيله من RDAP الرسمي، وبيقولك فاضل كام يوم على كل واحد. اختياري: تتبّع يومي — الدومينات بتتسجل وبتتعاد مقارنتها كل يوم، ولو أي شهادة أو تسجيل عدّى عتبة 30 أو 14 أو 7 يوم (أو انتهى فعلاً) بيوصلك تنبيه مرة واحدة لكل مرحلة — مفيش إزعاج يومي. ملحوظة صادقة: تغطية RDAP بتختلف حسب سجل الـ TLD — دومين من سجل مش بينشر تاريخ انتهاء بيتصاغ «مش متاح» بصراحة، مش تاريخ متخترع', 'دوميناتك المعتمدة — لحد 20 دومين، واحد في كل سطر أو بينهم فواصل', 'لكل دومين: الشهادة بتنتهي إمتى وفاضل كام يوم + التسجيل بينتهي إمتى وفاضل كام يوم — وبعد التسجيل تنبيهات العتبات اليومية لو فعّلت التتبّع', _WHERE, 'مش محتاج (RDAP رسمي مجاني + TLS مباشر)', 'دوميناتك المعتمدة بـ /approve بس', 'ابعت دوميناتك المعتمدة: واحد في كل سطر أو بينهم فواصل (لحد 20 دومين)'),
 }
-MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'numbers': 'identity', 'leaks': 'identity', 'watch': 'watch'}
+MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'numbers': 'identity', 'leaks': 'identity', 'selfreport': 'identity', 'expiry': 'watch', 'watch': 'watch'}
 for _k in ('recon', 'reconx', 'dnsrecon', 'harvester', 'httpx', 'dnstwist'):
     MODE_SECTION[_k] = 'recon'
 for _k in ('nuclei', 'zap', 'nikto', 'wapiti', 'wpscan', 'cmseek', 'ffuf', 'content', 'corsy', 'jsdeep', 'cloud'):
@@ -265,23 +276,30 @@ SEC_ACT = {
          ('🕸️ Wapiti', ('tool', 'wapiti')), ('🛡️ WPScan', ('tool', 'wpscan')), ('🧩 كشف CMS', ('tool', 'cmseek')),
          ('🗂️ ffuf — مسارات', ('tool', 'ffuf')), ('🗂️ اكتشاف محتوى شامل', ('tool', 'content')),
          ('🔀 أخطاء CORS', ('tool', 'corsy')), ('📜 تحليل JavaScript', ('tool', 'jsdeep')),
-         ('☁️ أصول سحابية', ('tool', 'cloud'))],
+         ('☁️ أصول سحابية', ('tool', 'cloud')),
+         ('🛡️ اشرح CVE', ('cmd', '/cve'))],
  'net': [('🔌 Nmap', ('tool', 'nmap')), ('⚡ RustScan', ('tool', 'rustscan')), ('⚡ Masscan', ('tool', 'masscan')),
          ('🔐 testssl', ('tool', 'testssl')), ('🔐 sslscan', ('tool', 'sslscan')), ('🔐 sslyze', ('tool', 'sslyze')),
-         ('✉️ أمان البريد', ('tool', 'mailsec'))],
+         ('✉️ أمان البريد', ('tool', 'mailsec')),
+         ('📧 حماية إيميل الدومين', ('cmd', '/mailcheck'))],
  'code': [('🧬 بطاقة فحص الكود', ('tool', 'code')),
+          ('🧬 فحص ملف مشبوه', ('cmd', '/filecheck')),
           ('💡 الأدوات اللي جوه الوضع', ('hint', '🧬 وضع فحص الكود بيشغّل في تشغيلة واحدة: Semgrep وCodeQL وOpengrep وBandit وGosec وFlawfinder (تحليل ثابت)، وGitleaks وTruffleHog وKingfisher وTitus وBetterleaks وWhispers (أسرار — من غير عرض القيم)، وTrivy وOSV-Scanner وGrype وSyft وgovulncheck وcargo-audit وScorecard (اعتماديات وSBOM)، وCheckov وHadolint وShellCheck وTerrascan وKubescape وConftest وPolaris وkubeaudit وcfn-guard (بنية وIaC)، وParliament وCloudsplaining (IAM)، وZizmor (GitHub Actions)، وRetire.js وpip-audit.'))],
  'identity': [('🪪 بطاقة فحص الهوية', ('tool', 'identity')),
               ('📱 فحص أرقامي (قائمة)', ('tool', 'numbers')),
               ('🕳️ تسريباتي', ('tool', 'leaks')),
+              ('🪪 بصمتي الرقمية (تقرير موحّد)', ('tool', 'selfreport')),
               ('🔑 افحص باسوردي', ('cmd', '/passcheck')),
               ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.')),
               ('🔗 فاحص الروابط المشبوهة', ('cmd', '/linkcheck'))],
- 'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')), ('📊 حالة آخر فحص', ('cmd', '/status'))],
+ 'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')),
+           ('⏰ انتهاء الشهادات والدومينات', ('tool', 'expiry')),
+           ('📊 حالة آخر فحص', ('cmd', '/status'))],
  'platform': [('🟢 Greenbone / OpenVAS', ('info', 'greenbone')), ('📱 MobSF — تحليل تطبيقات', ('info', 'mobsf')),
               ('🗂 إدارة الثغرات', ('info', 'vulnmgt')), ('🧬 مزامنة استخبارات', ('info', 'intel')),
               ('📡 مراقبة مجدولة', ('info', 'monitor')), ('📜 فحص اللوجات', ('info', 'logcheck'))],
  'reports': [('📄 آخر تقرير كامل', ('cmd', '/report')), ('📜 سجل الفحوصات', ('cmd', '/history')),
+             ('🔀 الفرق عن آخر فحص', ('cmd', '/diff')),
              ('📋 حالة فحوصاتي', ('cmd', '/jobs')), ('📊 حالة الفحص الحالي', ('cmd', '/status')),
              ('🔄 إعادة آخر فحص', ('cmd', '/rescan'))],
  'settings': [('🎯 اعتماد دومين', ('hint', '🎯 الاستخدام: /approve example.com\nهتقر إنك تملك الدومين أو معاك تصريح كتابي بفحصه، وبعد التأكيد الدومين بيبقى معتمد وكل الفحوص هتشتغل عليه.')),
@@ -292,7 +310,7 @@ SEC_ACT = {
           ('🧰 كل الأوضاع', ('sec', 'all')),
           ('💡 إزاي الفحص بيشتغل؟', ('hint', '💡 التدفق: اختار قسم ← اختار وضع ← شوف بطاقته (بتعمل إيه وبتحتاج إيه) ← دوس «تشغيل» ← ابعت الهدف ← أكّد التشغيل. الفحص بيتنفذ على GitHub Actions، والنتيجة بتوصل هنا رسايل بصفحات مع أزرار موحدة (إعادة فحص / التقرير الكامل / رجوع للقسم / الرئيسية).'))],
 }
-SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity', 'numbers', 'leaks']]
+SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity', 'numbers', 'leaks', 'selfreport', 'expiry']]
 # لوحة مفاتيح سفلية بنفس أسلوب البوت التاني: أزرار أقسام بتفضل تحت الشات
 KB_LABELS = {label: sid for sid, label in SECTIONS}
 KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
@@ -514,6 +532,13 @@ def confirm_kb(mode):
                     btn('📌 تأكيد + تتبّع التسريبات', 'cfmt')],
                    [btn('❌ إلغاء', 'cx')],
                    [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
+    if mode == 'expiry':
+        # v19: تأكيد الانتهاء ليه خيار تاني — التشغيل + تسجيل الدومينات
+        # للمتابعة اليومية (تنبيه عند عتبات 30/14/7 يوم وعند الانتهاء).
+        return kb([[btn('✅ تأكيد التشغيل', 'cfm'),
+                    btn('📌 تأكيد + تتبّع الانتهاء', 'cfmx')],
+                   [btn('❌ إلغاء', 'cx')],
+                   [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
     return kb([[btn('✅ تأكيد التشغيل', 'cfm'), btn('❌ إلغاء', 'cx')],
                [btn('⬅️ رجوع', 's:' + sid), btn('🏠 الرئيسية', 's:home')]])
 
@@ -666,14 +691,15 @@ EXPLAINED_SEP = '<<<PAGEBREAK>>>'
 def run_files(run_id):
     """تنزيل artifact التشغيلة وقراءة findings.txt و report_ar.txt و
     explained.txt (صفحات الشرح بالمصري الجاهزة — v7) و report.pdf
-    (نسخة PDF المنسّقة — v11) منها.
+    (نسخة PDF المنسّقة — v11) و findings.json (النتائج الموحدة
+    المهيكلة — بيقراها «فرق الفحوصات» v15 للمقارنة بين تشغيلتين) منها.
     بيرجع dict بالملفات + 'error': None لو تمام، أو سبب تقني مختصر يقدر
     يتعرض على المستخدم لو أي خطوة فشلت (v9 — مفيش فشل صامت بعد كده).
     الفشل مش بيتحفظ في الكاش: محاولة تانية بعد إصلاح السبب ممكن تنجح."""
     if run_id in _artifact_cache:
         return _artifact_cache[run_id]
     out = {'findings': None, 'report_ar': None, 'explained': None,
-           'pdf': None, 'error': None}
+           'pdf': None, 'findings_json': None, 'error': None}
     data = gh('GET', '/repos/%s/actions/runs/%s/artifacts' % (GH_REPO, run_id))
     if data is None:
         out['error'] = 'مش قادر أوصل لقائمة ملفات التشغيلة على GitHub (%s)' % (
@@ -704,6 +730,16 @@ def run_files(run_id):
                 out['explained'] = zf.read(name).decode('utf-8', 'replace')
             elif name.endswith('report.pdf'):
                 out['pdf'] = zf.read(name)
+            elif name.endswith('findings.json'):
+                # v15: النتائج الموحدة المهيكلة — أساس مقارنة «فرق
+                # الفحوصات». JSON تالف بيتخطّى بهدوء (المقارنة هتتعامل
+                # مع غيابه كـ«مفيش نتائج موحدة») وباقي الملفات سليمة.
+                try:
+                    parsed = json.loads(zf.read(name).decode('utf-8', 'replace'))
+                    if isinstance(parsed, dict):
+                        out['findings_json'] = parsed
+                except Exception:
+                    pass
     except Exception as e:
         out['error'] = 'ملف النتائج اللي نزل من GitHub مش سليم (%s)' % e
         print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
@@ -859,6 +895,16 @@ def target_label(kind, target):
     """عرض مختصر للهدف في القوائم والتقارير — قائمة الأرقام بتتعرض بعددها."""
     if kind == 'numbers':
         return 'قائمة أرقام (%d رقم)' % ((target or '').count(',') + 1 if target else 0)
+    if kind == 'selfreport':
+        users, emails, phones = parse_selfreport_target(target)
+        bits = []
+        if users:
+            bits.append('%d اسم مستخدم' % len(users))
+        if emails:
+            bits.append('%d إيميل' % len(emails))
+        if phones:
+            bits.append('%d رقم' % len(phones))
+        return 'بصمتك الرقمية (%s)' % (' + '.join(bits) if bits else 'فاضية')
     if kind == 'leaks':
         csv = (target or '')
         if csv.startswith('track:'):
@@ -982,6 +1028,157 @@ def start_leaks_scan(chat_id, user_id, target):
                     'الأسبوعية — أي اختراق جديد يظهر فيه أي إيميل منها '
                     'هيوصلك تنبيه على طول.')
         send(chat_id, msg, leaks_result_kb())
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
+
+
+# --------------------------------------- وضع «بصمتي الرقمية» (v14) --
+# تقرير موحّد واحد: المالك بيبعت معرّفاته مخلوطة (أسماء مستخدمين +
+# إيميلات + أرقام) في رسالة واحدة، والبوت بيصنّف كل سطر بنفس مدققات
+# الأوضاع الأصلية (EMAIL_RE بتاع التسريبات، _normalize_eg_token/PHONE_RE
+# بتوع الأرقام، USERNAME_RE بتاع الهوية — مفيش مدققات مكررة)، وبيبني
+# هدفًا قانونيًا واحدًا بأنواع مسبوقة: u:<اسم> و e:<إيميل> و p:<رقم>
+# مفصولة بفواصل (بالترتيب: أسماء، إيميلات، أرقام). الصيغة القانونية
+# نفسها بتتقبل كإدخال (إعادة فحص/إعادة تحليل هدف متخزن) وبتطلع زي ما هي.
+MAX_SELF_USERNAMES = 5   # حدود التشغيلة الواحدة — مكتوبة في بطاقة الوضع
+MAX_SELF_EMAILS = 10
+MAX_SELF_PHONES = 10
+SELFREPORT_APPROVAL_KEY = 'selfreport'  # إقرار ملكية واحد للوضع كله
+_SELF_PREFIX_RE = re.compile(r'^([uep]):(.+)$')
+
+
+def _classify_self_token(p):
+    """تصنيف سطر واحد → (النوع, القيمة القانونية) أو None.
+
+    نفس ترتيب ومدققات الأوضاع الأصلية: إيميل (EMAIL_RE) ← رقم
+    (_normalize_eg_token أو PHONE_RE زي clean_leaks_target) ← اسم
+    مستخدم (USERNAME_RE بعد شيل @ زي clean_identity_target). الرمز
+    القانوني الجاهز (u:/e:/p:) بيتصدّق على نوعه المعلن بس."""
+    m = _SELF_PREFIX_RE.match(p)
+    if m:
+        kind, v = m.group(1), m.group(2).strip()
+        if kind == 'e':
+            return ('email', v.lower()) if EMAIL_RE.match(v) else None
+        if kind == 'p':
+            return ('phone', v) if PHONE_RE.match(v) else None
+        v = v.lstrip('@')
+        return ('username', v) if USERNAME_RE.match(v) else None
+    if EMAIL_RE.match(p):
+        return ('email', p.lower())
+    v = _normalize_eg_token(p) or (p if PHONE_RE.match(p) else None)
+    if v is not None:
+        return ('phone', v)
+    u = p.lstrip('@')
+    if USERNAME_RE.match(u):
+        return ('username', u)
+    return None
+
+
+def clean_selfreport_target(raw):
+    """تحليل إدخال «بصمتي الرقمية» المخلوط من رسالة واحدة (سطور أو فواصل).
+
+    بيرجع {'target', 'usernames', 'emails', 'phones', 'bad', 'over',
+    'too_many'} أو None لو مفيش ولا معرّف سليم. التكرار بيتلغي جوه كل
+    نوع (أول ظهور بيكسب)، والرموز اللي مش بتتصنف بتتجمع في 'bad' عشان
+    تتقال للمستخدم. 'over' قائمة (النوع بالمصري، العدد، الحد) لكل نوع
+    عدى حده — تجاوز أي نوع بيرفض التشغيلة كلها زي الأوضاع التانية."""
+    text = (raw or '').strip()
+    if not text:
+        return None
+    parts = re.split(r'[\n,،;]+', text)
+    if len(parts) == 1:
+        parts = text.split()
+    users, emails, phones, bad = [], [], [], []
+    seen = {'username': set(), 'email': set(), 'phone': set()}
+    buckets = {'username': users, 'email': emails, 'phone': phones}
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        c = _classify_self_token(p)
+        if c is None:
+            bad.append(p)
+            continue
+        kind, v = c
+        if v not in seen[kind]:
+            seen[kind].add(v)
+            buckets[kind].append(v)
+    if not (users or emails or phones):
+        return None
+    over = []
+    if len(users) > MAX_SELF_USERNAMES:
+        over.append(('أسماء المستخدمين', len(users), MAX_SELF_USERNAMES))
+    if len(emails) > MAX_SELF_EMAILS:
+        over.append(('الإيميلات', len(emails), MAX_SELF_EMAILS))
+    if len(phones) > MAX_SELF_PHONES:
+        over.append(('الأرقام', len(phones), MAX_SELF_PHONES))
+    target = ','.join(['u:' + u for u in users]
+                      + ['e:' + e for e in emails]
+                      + ['p:' + n for n in phones])
+    return {'target': target, 'usernames': users, 'emails': emails,
+            'phones': phones, 'bad': bad, 'over': over,
+            'too_many': bool(over)}
+
+
+def parse_selfreport_target(target):
+    """تفكيك الهدف القانوني → (أسماء, إيميلات, أرقام) — للعرض والعدّ بس."""
+    users, emails, phones = [], [], []
+    for tok in (target or '').split(','):
+        if tok.startswith('u:'):
+            users.append(tok[2:])
+        elif tok.startswith('e:'):
+            emails.append(tok[2:])
+        elif tok.startswith('p:'):
+            phones.append(tok[2:])
+    return users, emails, phones
+
+
+def selfreport_over_text(parsed):
+    """سطر وصف تجاوز الحد بالمصري من قائمة 'over' بتاعة التحليل."""
+    return '؛ '.join('%s: %d (الحد %d)' % (k, n, cap)
+                     for k, n, cap in parsed.get('over', []))
+
+
+def selfreport_result_kb():
+    """أزرار نتيجة تقرير البصمة. إعادة الفحص بكولباك rss (من آخر شغلانة
+    بصمة) مش rs:selfreport:<الهدف> — الهدف القانوني أطول من حد الكولباك
+    64 بايت (نفس سبب rsn/rsl)."""
+    return kb([
+        [btn('🔄 إعادة فحص', 'rss'), btn('📄 التقرير الكامل', 'm:report')],
+        [btn('⬅️ رجوع للقسم', 's:identity'), btn('🏠 القائمة الرئيسية', 's:home')],
+    ])
+
+
+def start_selfreport_scan(chat_id, user_id, target):
+    """تقرير بصمة موحّد لمعرّفات المالك — إقرار ملكية واحد للوضع كله
+    وبعدين تشغيل (نفس نمط الأرقام/التسريبات: الإقرار لكل قائمة مستحيل
+    تقنيًا، فبيتحفظ مرة واحدة تحت مفتاح 'selfreport').
+
+    الهدف بييجي جاهز بصيغته القانونية من clean_selfreport_target."""
+    if not is_approved(SELFREPORT_APPROVAL_KEY):
+        kb_att = kb([[btn('✅ أيوه، دي معرّفاتي أو عندي تصريح بفحصها', 'attest:selfreport')],
+                     [btn('❌ إلغاء', 'cx')]])
+        send(chat_id, ('تقرير البصمة الرقمية بيتم على معرّفاتك انت بس.\n'
+                       'لو الأسماء والإيميلات والأرقام اللي هتبعتها بتاعتك (أو معاك تصريح صريح من أصحابها)، '
+                       'دوس تأكيد — الإقرار ده بيتحفظ وبيتطبق على أي تشغيلة بصمة بعد كده.'), kb_att)
+        sessions[user_id] = {'tool': 'selfreport', 'domain': target, 'await': 'attest'}
+        return
+    jid, err = dispatch('selfreport', target, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        users, emails, phones = parse_selfreport_target(target)
+        bits = []
+        if users:
+            bits.append('%d اسم مستخدم' % len(users))
+        if emails:
+            bits.append('%d إيميل' % len(emails))
+        if phones:
+            bits.append('%d رقم' % len(phones))
+        msg = ('🚀 اتشغل تقرير بصمتك الرقمية رقم %d — %s\n'
+               'حسابات علنية للأسماء + فحص تسريبات للإيميلات (XposedOrNot — '
+               'أسماء وأنواع بيانات بس) + فحص وبصمة عامة للأرقام. التقرير '
+               'الموحّد هيوصلك هنا أول ما يخلص.' % (jid, ' + '.join(bits)))
+        send(chat_id, msg, selfreport_result_kb())
         send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
@@ -1667,6 +1864,1967 @@ def run_linkcheck(chat_id, user_id, text):
     send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
 
 
+# --------------------------------------- «فحص ملف مشبوه» (v16) --
+# فحص فوري جوه البوت نفسه (زي /passcheck و/linkcheck — من غير workflow):
+# المستخدم يلزق هاش ملف (MD5/SHA-1/SHA-256) أو يبعت الملف نفسه كمستند —
+# بصمة SHA-256 بتتحسب هنا في الذاكرة من التنزيل الجرياني، والهاش بس هو
+# اللي بيتفحص بره. بايتات الملف مش بتتبعت لأي خدمة ولا بتتخزن في أي حتة.
+# المصادر (اتحقّق منها حيًا يوم البناء — الأدلة الكاملة في TESTS-V16.md):
+# - CIRCL hashlookup: شغال من غير مفتاح للأنواع التلاتة (lookup/md5 و
+#   lookup/sha1 وlookup/sha256) — سجل معروف ممكن يحمل KnownMalicious
+#   بمصدره (زي malshare)، والهاش الغريب بيرد 404 «Non existing».
+# - MalwareBazaar (abuse.ch): بقى محتاج Auth-Key — واجهته بترد
+#   {"error": "Unauthorized"} من غير مفتاح، فهو حالة «مش مفعّلة» صادقة
+#   بس ومفيش أي كود بينادي واجهته أصلًا.
+# - VirusTotal: محتاج مفتاح API — حالة «مش مفعّلة» بس، مفيش كود بيناديه.
+FC_CIRCL_API = 'https://hashlookup.circl.lu/lookup/'
+FC_MAX_FILE_BYTES = 20 * 1024 * 1024   # حد تنزيل ملفات البوتات من تيليجرام
+FC_CIRCL_MAX_BYTES = 2 * 1024 * 1024   # سقف قراءة رد CIRCL (سجلاته بتطول بقوائم parents)
+FC_KIND_BY_LEN = {32: 'md5', 40: 'sha1', 64: 'sha256'}
+_FC_HEX = frozenset('0123456789abcdef')
+
+
+def fc_parse_hash(text):
+    """تحقق صارم من صيغة الهاش: حروف سداسية بس وبطول MD5/SHA-1/SHA-256
+    بالظبط. بيرجع (النوع, الهاش بحروف صغيرة) أو None."""
+    s = (text or '').strip().lower()
+    if len(s) not in FC_KIND_BY_LEN:
+        return None
+    if any(c not in _FC_HEX for c in s):
+        return None
+    return FC_KIND_BY_LEN[len(s)], s
+
+
+def _fc_http_get(url, timeout=15):
+    """GET بسيط بيرجع (كود الحالة, الجسم) — أخطاء HTTP بتترد بكودها،
+    وأخطاء الشبكة بتترمي لفوق عشان المستدعي يعلّم المصدر «تعذّر»."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'dark-assessment-bot'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.getcode(), r.read(FC_CIRCL_MAX_BYTES)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, e.read(FC_CIRCL_MAX_BYTES)
+        except Exception:
+            return e.code, b''
+
+
+def _fc_parse_records(body):
+    """رد CIRCL ممكن يكون سجل JSON واحد أو كذا سجل ورا بعض (متسلسل) —
+    بنجمع كل السجلات السليمة وبنتجاهل أي بقايا مقصوصة."""
+    text = (body or b'').decode('utf-8', 'replace').strip()
+    if not text:
+        return []
+    try:
+        one = json.loads(text)
+        return [one] if isinstance(one, dict) else []
+    except ValueError:
+        pass
+    records, dec, idx = [], json.JSONDecoder(), 0
+    while idx < len(text):
+        while idx < len(text) and text[idx] in ' \t\r\n':
+            idx += 1
+        if idx >= len(text):
+            break
+        try:
+            obj, end = dec.raw_decode(text, idx)
+        except ValueError:
+            break
+        if isinstance(obj, dict):
+            records.append(obj)
+        idx = end
+    return records
+
+
+def fc_circl_lookup(kind, h, fetch=None):
+    """سؤال CIRCL hashlookup عن هاش واحد. state:
+    malicious (سجل موسوم KnownMalicious) / known (سجل معروف من غير
+    علامة خبيثة) / unknown (404 — مش في القاعدة) / down (تعذّر الوصول
+    أو رد مش مفهوم)."""
+    fetch = fetch or _fc_http_get
+    try:
+        status, body = fetch(FC_CIRCL_API + kind + '/' + h)
+    except Exception:
+        return {'state': 'down'}
+    if status == 404:
+        return {'state': 'unknown'}
+    if status != 200:
+        return {'state': 'down'}
+    records = _fc_parse_records(body)
+    if not records:
+        return {'state': 'down'}
+    for rec in records:
+        mal = rec.get('KnownMalicious')
+        if mal:
+            return {'state': 'malicious', 'by': str(mal),
+                    'filename': rec.get('FileName') or '',
+                    'source': rec.get('source') or rec.get('db') or ''}
+    first = records[0]
+    return {'state': 'known',
+            'filename': first.get('FileName') or '',
+            'source': first.get('source') or first.get('db') or '',
+            'trust': first.get('hashlookup:trust')}
+
+
+def fc_check(kind, h, fetch=None):
+    """حكم الفحص الكلي: CIRCL هو المصدر الشغال الوحيد من غير مفتاح؛
+    MalwareBazaar وVirusTotal حالتهم «مش مفعّلة» — بيُعلنوا في الرسالة
+    ومفيش أي كود بيناديهم."""
+    circl = fc_circl_lookup(kind, h, fetch=fetch)
+    verdict = {'malicious': 'malicious', 'known': 'known',
+               'unknown': 'not_found', 'down': 'down'}[circl['state']]
+    return {'kind': kind, 'hash': h, 'circl': circl, 'verdict': verdict}
+
+
+def _fc_format_result(res, file_meta=None):
+    """رسالة الحكم بالمصري: الحكم + سطر لكل مصدر + الحدود الصادقة."""
+    kind_name = {'md5': 'MD5', 'sha1': 'SHA-1', 'sha256': 'SHA-256'}[res['kind']]
+    lines = []
+    if file_meta:
+        lines.append('🧬 نتيجة فحص الملف «%s» (%s بايت):'
+                     % (file_meta['name'], format(file_meta['size'], ',')))
+        lines.append('بصمته SHA-256: %s' % res['hash'])
+        lines.append('(البصمة اتحسبت هنا في الذاكرة وبايتات الملف اتمسحت — '
+                     'اللي اتفحص بره هو الهاش بس، الملف نفسه مخرجش من هنا وماتخزنش.)')
+    else:
+        lines.append('🧬 نتيجة فحص الهاش (%s):' % kind_name)
+        lines.append(res['hash'])
+    c = res['circl']
+    if res['verdict'] == 'malicious':
+        lines.append('\n🚫 الحكم: الملف ده معروف كملف خبيث!')
+        lines.append('متفتحوش ومتشغلوش على أي جهاز، ولو موجود عندك امسحه — '
+                     'ولو شغلته قبل كده اعتبر الجهاز محتاج فحص أمان كامل.')
+    elif res['verdict'] == 'known':
+        lines.append('\n✅ الحكم: الملف ده معروف وملوش أي علامة خبيثة في القواعد اللي اتفحصت.')
+    elif res['verdict'] == 'not_found':
+        lines.append('\n✅ الحكم: الهاش ده مش معروف في قواعد الملفات الخبيثة اللي اتفحصت.')
+    else:
+        lines.append('\n⚠️ الحكم: تعذّر إتمام الفحص دلوقتي — المصدر اللي شغال '
+                     'من غير مفتاح (CIRCL) مردش، فمفيش حكم موثوق. جرب تاني بعد شوية.')
+    lines.append('\nالنتائج مصدر مصدر:')
+    if c['state'] == 'malicious':
+        line = '• CIRCL hashlookup: 🚫 موسوم كخبيث (KnownMalicious) — المصدر: %s' % (c.get('by') or 'غير مذكور')
+        if c.get('filename'):
+            line += ' — اسم الملف المعروف: %s' % c['filename']
+        lines.append(line)
+    elif c['state'] == 'known':
+        line = '• CIRCL hashlookup: ℹ️ ملف معروف في القاعدة من غير أي علامة خبيثة'
+        if c.get('filename'):
+            line += ' — الاسم: %s' % c['filename']
+        if c.get('source'):
+            line += ' (المصدر: %s)' % c['source']
+        lines.append(line)
+    elif c['state'] == 'unknown':
+        lines.append('• CIRCL hashlookup: ➖ الهاش مش موجود في القاعدة (لا معروف ولا موسوم).')
+    else:
+        lines.append('• CIRCL hashlookup: ⚠️ تعذّر الوصول للمصدر دلوقتي.')
+    lines.append('• MalwareBazaar (abuse.ch): ⏸️ مش مفعّلة — بقت محتاجة مفتاح (Auth-Key) فمتفحصش.')
+    lines.append('• VirusTotal: ⏸️ مش مفعّلة — محتاجة مفتاح API فمتفحصش.')
+    if res['verdict'] in ('known', 'not_found'):
+        lines.append('\nملحوظة صادقة: «مش معروف كخبيث» مش ضمان نظافة 100% — الفحص '
+                     'اتعمل في قاعدة CIRCL بس (MalwareBazaar وVirusTotal مش '
+                     'مفعّلين)، وملف خبيث جديد أو معدّل ممكن ميكونش في أي قاعدة. '
+                     'لو الملف جاي من مصدر مش موثوق، اتعامل معاه بحذر ومتشغلوش.')
+    return '\n'.join(lines)
+
+
+def start_filecheck(chat_id, user_id):
+    """بدء «فحص ملف مشبوه»: الجلسة بتستنى هاش أو ملف في الرسالة الجاية."""
+    sessions[user_id] = {'await': 'filehash'}
+    send(chat_id, ('🧬 فحص ملف مشبوه — عندك طريقتين:\n\n'
+                   '1️⃣ الزق هاش الملف هنا: MD5 أو SHA-1 أو SHA-256 (حروف '
+                   'سداسية بس، بطوله الكامل).\n'
+                   '2️⃣ أو ابعت الملف نفسه كمستند (Document) — البوت هيحسب '
+                   'بصمته SHA-256 هنا في الذاكرة على طول.\n\n'
+                   'الأمان هنا متصمم كده:\n'
+                   '• بايتات الملف مش بتتبعت لأي خدمة بره ومش بتتخزن في أي '
+                   'حتة — اللي بيسافر هو الهاش بس.\n'
+                   '• الفحص بيتم في قاعدة CIRCL hashlookup المجانية (من غير '
+                   'مفتاح). MalwareBazaar وVirusTotal «مش مفعّلين» — بقوا '
+                   'محتاجين مفاتيح.\n'
+                   '• حد حجم الملف %d ميجا (حد تيليجرام لتنزيل ملفات البوتات).\n\n'
+                   'أو دوس إلغاء.' % (FC_MAX_FILE_BYTES // (1024 * 1024))), input_kb())
+
+
+def run_filecheck_hash(chat_id, user_id, text):
+    """تنفيذ فحص هاش ملزوق — صيغة غلط بترد بشرح ومثال والجلسة بتفضل مستنية."""
+    parsed = fc_parse_hash(text)
+    if not parsed:
+        sessions[user_id] = {'await': 'filehash'}
+        send(chat_id, ('الصيغة دي مش هاش سليم — الهاش بيبقى حروف سداسية '
+                       '(0-9 وa-f) بس، وبطول ثابت حسب نوعه:\n'
+                       '• MD5: ‏32 حرف — مثال: 44d88612fea8a8f36de82e1278abb02f\n'
+                       '• SHA-1: ‏40 حرف\n'
+                       '• SHA-256: ‏64 حرف\n'
+                       'الزق الهاش كامل من غير مسافات، أو ابعت الملف نفسه '
+                       'كمستند وأنا أحسب بصمته، أو دوس إلغاء.'), input_kb())
+        return
+    kind, h = parsed
+    send(chat_id, _fc_format_result(fc_check(kind, h)))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+def fc_hash_stream(readable, limit=FC_MAX_FILE_BYTES):
+    """بصمة SHA-256 لتيار بايتات: قراءة على دفعات في الذاكرة بس، من غير
+    أي كتابة على قرص. بيرجع (البصمة, الحجم) أو (None, الحجم) لو التيار
+    عدى الحد."""
+    h = hashlib.sha256()
+    total = 0
+    while True:
+        chunk = readable.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            return None, total
+        h.update(chunk)
+    return h.hexdigest(), total
+
+
+def handle_file_document(chat_id, user_id, doc):
+    """استقبال ملف مرسل كمستند أثناء انتظار «فحص ملف مشبوه»: التنزيل من
+    تيليجرام بيتبصّم جريانيًا في الذاكرة والبايتات بتتمسح — مفيش نسخة
+    بتتخزن ولا بتتبعت لأي خدمة؛ اللي بيتفحص هو الهاش بس."""
+    sess = sessions.get(user_id)
+    if not (sess and sess.get('await') == 'filehash'):
+        send(chat_id, '📎 وصلني الملف. لو عايز تفحصه: ابعت /filecheck الأول '
+                      'وبعدين ابعت الملف تاني — البوت مش بيخزن ملفات، فالملف '
+                      'لازم يتبعت بعد الأمر.')
+        return
+    sessions.pop(user_id, None)
+    name = doc.get('file_name') or 'ملف من غير اسم'
+    size = doc.get('file_size')
+    if size and size > FC_MAX_FILE_BYTES:
+        send(chat_id, '⚠️ الملف «%s» حجمه %s بايت — أكبر من حد التنزيل '
+                      '(%d ميجا)، فمش هقدر أبصّمه. الزق هاشه بدل كده بـ /filecheck.'
+             % (name, format(size, ','), FC_MAX_FILE_BYTES // (1024 * 1024)))
+        return
+    info = tg('getFile', {'file_id': doc.get('file_id', '')})
+    path = ((info or {}).get('result') or {}).get('file_path')
+    if not path:
+        send(chat_id, '⚠️ مش قادر أنزّل الملف من تيليجرام دلوقتي — جرب تاني، '
+                      'أو الزق هاشه بـ /filecheck.')
+        return
+    try:
+        req = urllib.request.Request('https://api.telegram.org/file/bot%s/%s' % (TOKEN, path),
+                                     headers={'User-Agent': 'dark-assessment-bot'})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            digest, total = fc_hash_stream(r)
+    except Exception:
+        send(chat_id, '⚠️ تنزيل الملف فشل في النص — جرب تاني، أو الزق هاشه بـ /filecheck.')
+        return
+    if digest is None:
+        send(chat_id, '⚠️ الملف «%s» عدى حد الحجم أثناء التنزيل فاتوقف التبصيم '
+                      '— الزق هاشه بدل كده بـ /filecheck.' % name)
+        return
+    send(chat_id, _fc_format_result(fc_check('sha256', digest),
+                                    file_meta={'name': name, 'size': total}))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+# --------------------------------------- «حماية إيميل الدومين» (v17) --
+# فحص فوري جوه البوت نفسه (زي /passcheck و/linkcheck و/filecheck — من
+# غير workflow): المستخدم يبعت دومين والبوت يفحص سجلات حماية بريده من
+# DNS العام: MX وSPF وDMARC وDKIM (بخم سيلكتورات مشهورة)، ويرد بحكم
+# مشروح بالمصري في الرسالة نفسها + إصلاحات مقترحة.
+# البوت مكتبات قياسية بس ومفيش فيه DNS resolver مباشر، فالاستعلامات
+# بتتعمل بـ DNS-over-HTTPS (واجهات JSON) على خدمتين عامتين مجانيتين
+# من غير مفاتيح: Cloudflare وGoogle — اتحقّق منهم حيًا يوم البناء
+# (الأدلة الكاملة في TESTS-V17.md)، وكل استعلام بيجرّب الأولى ولو
+# فشلت التانية. الاتصال بيروح لخوادم DoH بس، والدومين المدروس بيتبعت
+# كمعامل استعلام بعد تنضيفه بـ clean_domain — مفيش أي اتصال بالدومين
+# نفسه، فمفيش سطح SSRF هنا.
+# فروق صيغ اتأكدت من الردود الحقيقية واتعالجت في التحليل:
+# - Cloudflare بيغلّف كل حتة TXT بعلامات تنصيص ("v=spf1 ..." وممكن
+#   كذا حتة في نفس السجل)، وGoogle بيرجّع النص من غير تنصيص —
+#   _mc_txt_join بيطبّع الشكلين.
+# - سجل DKIM موجود بمفتاح فاضي (p=) معناه مفتاح ملغي — مش «DKIM
+#   شغال» (اتشاف حيًا على سيلكتورات google.com نفسها).
+# - سيلكتور DKIM ممكن يكون CNAME لسيرفر الإرسال (اتشاف حيًا على
+#   selector1 بتاع microsoft.com) — فالسلسلة بتتتبع لحد 3 قفزات.
+# الفرق بينه وبين وضع mailsec (الـworkflow): mailsec أعمق وبيضيف
+# MTA-STS وبياخد دقايق على GitHub Actions؛ ده فحص فوري لسجلات DNS
+# الأساسية من جوه البوت ونتيجته بتوصل على طول.
+MC_DOH_PROVIDERS = (
+    ('Cloudflare', 'https://cloudflare-dns.com/dns-query'),
+    ('Google', 'https://dns.google/resolve'),
+)
+MC_RTYPE = {'CNAME': 5, 'MX': 15, 'TXT': 16}
+MC_DKIM_SELECTORS = ('default', 'google', 'selector1', 'selector2',
+                     's1', 's2', 'mail', 'dkim', 'k1', 'mandrill', 'smtp')
+MC_TIMEOUT = 10            # ثواني — مهلة استعلام DoH الواحد
+MC_MAX_CNAME_HOPS = 3      # أقصى قفزات CNAME بتتتبع ورا سيلكتور DKIM
+
+
+def _mc_fetch(url, headers):
+    """جلب HTTP بسيط لواجهات DoH — يرجع (الكود, الجسم) أو None."""
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=MC_TIMEOUT) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, e.read()
+        except Exception:
+            return e.code, b''
+    except Exception:
+        return None
+
+
+def _mc_doh(name, rtype, fetch=None):
+    """استعلام DNS-over-HTTPS واحد: بيجرّب Cloudflare وبعدين Google.
+    يرجع الرد المحلّل (dict) لو أي خدمة ردت رد DNS سليم (NOERROR أو
+    NXDOMAIN)، وNone لو الخدمتين فشلوا في النقل — والفرق بين الحالتين
+    هو أساس حالة «تعذّر الفحص» الصادقة."""
+    fetch = fetch or _mc_fetch
+    for _pname, base in MC_DOH_PROVIDERS:
+        url = base + '?' + urllib.parse.urlencode({'name': name, 'type': rtype})
+        got = fetch(url, {'accept': 'application/dns-json',
+                          'User-Agent': 'dark-assessment-bot'})
+        if not got:
+            continue
+        code, body = got
+        if code != 200:
+            continue
+        try:
+            resp = json.loads(body.decode('utf-8', 'replace'))
+        except Exception:
+            continue
+        if isinstance(resp, dict) and resp.get('Status') in (0, 3):
+            return resp
+    return None
+
+
+def _mc_records(resp, rtype_name):
+    """بيانات سجلات نوع معين من قسم Answer في رد DoH."""
+    want = MC_RTYPE[rtype_name]
+    return [a.get('data', '') for a in (resp or {}).get('Answer') or []
+            if a.get('type') == want]
+
+
+def _mc_cname_target(resp):
+    """أول هدف CNAME في الرد (من غير النقطة الأخيرة) أو None."""
+    for a in (resp or {}).get('Answer') or []:
+        if a.get('type') == MC_RTYPE['CNAME']:
+            return (a.get('data') or '').rstrip('.') or None
+    return None
+
+
+def _mc_txt_join(data):
+    """تطبيع بيانات سجل TXT: Cloudflare بيغلّف كل حتة بعلامات تنصيص
+    (وممكن السجل يبقى كذا حتة)، وGoogle بيرجّع النص خام — بنرجّع النص
+    الكامل ملزوق في الحالتين."""
+    s = (data or '').strip()
+    if '"' in s:
+        parts = re.findall(r'"((?:[^"\\]|\\.)*)"', s)
+        if parts:
+            return ''.join(p.replace('\\"', '"').replace('\\\\', '\\')
+                           for p in parts)
+    return s
+
+
+def _mc_tags(text):
+    """تحليل سجل بصيغة tag=value مفصولة بـ ; (‏SPF/DMARC/DKIM)."""
+    tags = {}
+    for part in (text or '').split(';'):
+        if '=' in part:
+            k, v = part.split('=', 1)
+            tags[k.strip().lower()] = v.strip()
+    return tags
+
+
+def mc_parse_spf(txt_datas):
+    """تحليل SPF من سجلات TXT على جذر الدومين."""
+    recs = []
+    for d in txt_datas or []:
+        t = _mc_txt_join(d).strip()
+        if re.match(r'(?i)^v=spf1(\s|$)', t):
+            recs.append(t)
+    if not recs:
+        return {'found': False}
+    rec = recs[0]
+    tokens = rec.split()
+    all_tok = None
+    for t in tokens[1:]:
+        if t.lower() in ('-all', '~all', '+all', '?all', 'all'):
+            all_tok = t.lower()
+            break
+    if all_tok == 'all':
+        all_tok = '+all'
+    includes = [t.split(':', 1)[1] for t in tokens
+                if t.lower().startswith('include:')]
+    redirect = None
+    for t in tokens:
+        if t.lower().startswith('redirect='):
+            redirect = t.split('=', 1)[1]
+    if len(recs) > 1:
+        grade = 'invalid'      # أكتر من سجل SPF = السجلين باطلين (RFC 7208)
+    elif all_tok == '-all':
+        grade = 'strong'
+    elif all_tok == '~all':
+        grade = 'medium'
+    elif all_tok == '+all':
+        grade = 'bad'
+    else:                      # ?all أو مفيش آلية all أصلاً (ضمنيًا ?all)
+        grade = 'weak'
+    return {'found': True, 'record': rec, 'multiple': len(recs) > 1,
+            'count': len(recs), 'all': all_tok, 'includes': includes,
+            'redirect': redirect, 'grade': grade}
+
+
+def mc_parse_dmarc(txt_datas):
+    """تحليل DMARC من سجلات TXT على _dmarc.<domain>."""
+    rec = None
+    for d in txt_datas or []:
+        t = _mc_txt_join(d).strip()
+        if re.match(r'(?i)^v=dmarc1(\s|;|$)', t):
+            rec = t
+            break
+    if rec is None:
+        return {'found': False}
+    tags = _mc_tags(rec)
+    p = (tags.get('p') or '').lower()
+    try:
+        pct = int(tags.get('pct', '100'))
+    except ValueError:
+        pct = 100
+    rua = [x.strip() for x in (tags.get('rua') or '').split(',') if x.strip()]
+    if p not in ('none', 'quarantine', 'reject'):
+        grade = 'invalid'
+    elif p == 'reject':
+        grade = 'strong'
+    elif p == 'quarantine':
+        grade = 'medium'
+    else:
+        grade = 'weak'         # p=none: مراقبة بس — الانتحال بيعدي عادي
+    return {'found': True, 'record': rec, 'policy': p, 'pct': pct,
+            'rua': rua, 'sp': (tags.get('sp') or '').lower(),
+            'grade': grade}
+
+
+def mc_parse_dkim(txt_datas):
+    """حالة سجل DKIM من سجلات TXT على اسم سيلكتور واحد:
+    'active' لو فيه سجل بمفتاح فعلي (p= مش فاضي)، و'revoked' لو السجل
+    موجود بس مفتاحه فاضي/ملغي، وNone لو مفيش سجل DKIM على الاسم ده."""
+    state = None
+    for d in txt_datas or []:
+        t = _mc_txt_join(d).strip()
+        if not t:
+            continue
+        tags = _mc_tags(t)
+        looks = (t.lower().startswith('v=dkim1') or 'p' in tags
+                 or ('k' in tags and 'p' in tags))
+        if not looks:
+            continue
+        key = re.sub(r'\s+', '', tags.get('p') or '')
+        if key:
+            return 'active'
+        state = 'revoked'
+    return state
+
+
+def _mc_dkim_at(name, fetch, hops=0):
+    """حالة DKIM على اسم كامل، مع تتبّع CNAME (سيلكتورات كتير بتشاور
+    على سيرفر الإرسال بـ CNAME) لحد MC_MAX_CNAME_HOPS قفزات."""
+    resp = _mc_doh(name, 'TXT', fetch)
+    if resp is None:
+        return None
+    st = mc_parse_dkim(_mc_records(resp, 'TXT'))
+    if st:
+        return st
+    if hops < MC_MAX_CNAME_HOPS:
+        tgt = _mc_cname_target(resp)
+        if tgt:
+            return _mc_dkim_at(tgt, fetch, hops + 1)
+    return None
+
+
+def mc_check_dkim(domain, fetch=None):
+    """خمّن سيلكتورات DKIM المشهورة على الدومين: اللي اتلاقى بمفتاح
+    شغال، واللي اتلاقى ملغي. غياب الكل مش دليل غياب DKIM (ممكن يكون
+    بسيلكتور مش في القايمة) — الصياغة في النتيجة بتعكس ده بصراحة."""
+    found, revoked = [], []
+    for sel in MC_DKIM_SELECTORS:
+        st = _mc_dkim_at('%s._domainkey.%s' % (sel, domain), fetch)
+        if st == 'active':
+            found.append(sel)
+        elif st == 'revoked':
+            revoked.append(sel)
+    return {'found': found, 'revoked': revoked}
+
+
+def _mc_verdict(res):
+    """حكم خطر الانتحال من تركيبة SPF + DMARC (‏DKIM بيقوّي الصورة بس
+    مش شرط للحكم لأنه ممكن يكون بسيلكتور مش معروف)."""
+    spf = res.get('spf') or {}
+    dm = res.get('dmarc') or {}
+    spf_hard = bool(spf.get('found') and not spf.get('multiple')
+                    and spf.get('all') == '-all')
+    spf_ok = bool(spf.get('found') and not spf.get('multiple')
+                  and spf.get('all') in ('-all', '~all'))
+    p = dm.get('policy') if dm.get('found') else None
+    if p == 'reject' and spf_hard:
+        return 'strong'
+    if p == 'reject' and spf_ok:
+        return 'good'
+    if p == 'reject':
+        return 'medium'
+    if p == 'quarantine':
+        return 'medium'
+    if p == 'none':
+        return 'weak'
+    if spf_ok:
+        return 'weak'          # SPF لوحده مش بيمنع انتحال عنوان From الظاهر
+    return 'exposed'
+
+
+def mc_check_domain(domain, fetch=None):
+    """الفحص الكامل: MX + SPF + DMARC + DKIM لدومين متنضّف مسبقًا.
+    state='down' لو التلات استعلامات الأساسية وقعوا في النقل عند
+    الخدمتين — ساعتها مفيش حكم أصلاً، مش حكم وهمي."""
+    mx_resp = _mc_doh(domain, 'MX', fetch)
+    txt_resp = _mc_doh(domain, 'TXT', fetch)
+    dmarc_resp = _mc_doh('_dmarc.' + domain, 'TXT', fetch)
+    if mx_resp is None and txt_resp is None and dmarc_resp is None:
+        return {'state': 'down', 'domain': domain}
+    res = {'state': 'ok', 'domain': domain, 'unknown': []}
+    if mx_resp is None:
+        res['mx'] = None
+        res['unknown'].append('MX')
+    else:
+        hosts, null_mx = [], False
+        for d in _mc_records(mx_resp, 'MX'):
+            parts = d.split()
+            host = parts[-1].rstrip('.') if parts else ''
+            if host in ('', '.'):
+                null_mx = True       # Null MX (RFC 7505): «مش بستقبل بريد»
+            elif host not in hosts:
+                hosts.append(host)
+        res['mx'] = {'hosts': hosts, 'null': null_mx}
+    if txt_resp is None:
+        res['spf'] = None
+        res['unknown'].append('SPF')
+    else:
+        res['spf'] = mc_parse_spf(_mc_records(txt_resp, 'TXT'))
+    if dmarc_resp is None:
+        res['dmarc'] = None
+        res['unknown'].append('DMARC')
+    else:
+        res['dmarc'] = mc_parse_dmarc(_mc_records(dmarc_resp, 'TXT'))
+    res['dkim'] = mc_check_dkim(domain, fetch)
+    res['verdict'] = _mc_verdict(res)
+    return res
+
+
+_MC_VERDICT_LINES = {
+ 'strong': '🟢 الخلاصة: صعب جدًا حد ينتحل إيميلات الدومين ده — DMARC بيأمر '
+           'برفض الرسايل المنتحلة (reject) وSPF مقفول بـ -all، فالخوادم '
+           'المحترمة بترفض أي إيميل مزوّر باسم الدومين.',
+ 'good': '🟢 الخلاصة: الانتحال صعب — DMARC على reject بيمنع الرسايل '
+         'المنتحلة، وSPF موجود وبيحدد المرسلين الشرعيين.',
+ 'medium': '🟡 الخلاصة: الحماية متوسطة — فيه طبقات شغالة بس لسه فيه '
+           'ثغرة: يا إما DMARC مش على أقوى سياسة (reject)، يا إما SPF '
+           'مش مقفول كفاية. المنتحل ممكن يعدي عند بعض الخوادم.',
+ 'weak': '🟠 الخلاصة: الحماية ضعيفة — الانتحال سهل نسبيًا: DMARC إما '
+         'غايب أو على وضع المراقبة بس (p=none)، فالرسايل المزوّرة '
+         'باسم الدومين غالبًا بتعدي للمستلمين.',
+ 'exposed': '🔴 الخلاصة: الدومين مكشوف للانتحال — مفيش DMARC يمنع '
+            'الرسايل المزوّرة ولا SPF سليم يحدد المرسلين، فأي حد يقدر '
+            'يبعت إيميلات كأنها جاية من الدومين ده ويصطاد بيها الناس.',
+}
+
+
+def _mc_fixes(res):
+    """إصلاحات عملية لكل حاجة ناقصة أو ضعيفة — بترتيب الأولوية."""
+    fixes = []
+    spf = res.get('spf')
+    dm = res.get('dmarc')
+    mx = res.get('mx')
+    dkim = res.get('dkim') or {}
+    if dm is not None and not dm.get('found'):
+        fixes.append('انشر سجل DMARC على _dmarc: ابدأ بـ '
+                     '«v=DMARC1; p=none; rua=mailto:dmarc@' +
+                     res['domain'] + '» عشان توصلك تقارير، وبعد ما تتأكد '
+                     'إن كل مرسلينك الشرعيين عدّوا، ارفع السياسة لـ '
+                     'quarantine وبعدين reject (الأقوى).')
+    elif dm is not None and dm.get('found'):
+        if dm.get('policy') == 'none':
+            fixes.append('DMARC عندك على p=none (مراقبة بس — مش بيمنع '
+                         'حاجة): راجع تقارير rua أسبوعين، وبعد ما تتأكد '
+                         'إن مرسلينك الشرعيين تمام، ارفعها لـ quarantine '
+                         'وبعدين reject.')
+        elif dm.get('policy') == 'quarantine':
+            fixes.append('DMARC على quarantine: بعد فترة مراقبة نضيفة '
+                         'ارفعها لـ reject — دي أقوى سياسة وبتخلي '
+                         'المنتحل يترفض مش بس يتحط في السبام.')
+        if dm.get('pct', 100) < 100:
+            fixes.append('DMARC شغال على pct=%d بس — يعني جزء من '
+                         'الرسايل بره السياسة. ارفعه لـ pct=100 عشان '
+                         'الحماية تبقى كاملة.' % dm.get('pct', 100))
+        if not dm.get('rua'):
+            fixes.append('ضيف rua لسجل DMARC (مثال: '
+                         'rua=mailto:dmarc@' + res['domain'] + ') عشان '
+                         'توصلك تقارير يومية مين بيبعت باسم دومينك.')
+    if spf is not None and not spf.get('found'):
+        fixes.append('انشر سجل SPF على الجذر: لو الدومين مش بيبعت بريد '
+                     'أصلاً حط «v=spf1 -all»، ولو بيبعت ضيف خدمات '
+                     'الإرسال بتاعتك بـ include: وبعدين اقفل بـ -all.')
+    elif spf is not None and spf.get('found'):
+        if spf.get('multiple'):
+            fixes.append('عندك أكتر من سجل SPF وده بيبوّظ الاتنين '
+                         '(RFC 7208): ادمجهم في سجل واحد فيه كل الـ '
+                         'include: بتاعة خدماتك واقفله بـ -all.')
+        elif spf.get('all') == '+all':
+            fixes.append('SPF عندك +all — معناه أي حد في العالم «مخوّل» '
+                         'يبعت باسمك! غيّره فورًا: حدد مرسلينك بـ '
+                         'include:/ip4: واقفل بـ -all.')
+        elif spf.get('all') == '~all':
+            fixes.append('SPF مقفول بـ ~all (رفض خفيف/SoftFail): بعد ما '
+                         'تتأكد إن كل خدمات الإرسال بتاعتك موجودة في '
+                         'السجل، شدّه لـ -all عشان المنتحل يترفض بجد.')
+        elif spf.get('all') in ('?all', None):
+            fixes.append('SPF مش مقفول بآلية all صريحة (الافتراضي '
+                         '?all = محايد = مفيش موقف): اقفله بـ -all بعد '
+                         'تحديد مرسلينك الشرعيين.')
+    if mx is not None and not mx.get('hosts') and not mx.get('null'):
+        fixes.append('مفيش سجلات MX: لو الدومين ده المفروض يستقبل '
+                     'بريد، ضيف سجلات MX بتاعة خدمة البريد بتاعتك. '
+                     'ولو مش بيستقبل ولا بيبعت أصلاً، انشر Null MX '
+                     '(سجل «0 .») مع SPF بـ -all وDMARC بـ reject — '
+                     'ده بيقفل باب الانتحال نهائيًا لدومينات اللي '
+                     'ملهاش بريد.')
+    if not dkim.get('found'):
+        fixes.append('فعّل DKIM من لوحة خدمة البريد بتاعتك (Google '
+                     'Workspace / Microsoft 365 / خدمة الإرسال) وانشر '
+                     'مفتاحه العام على السيلكتور اللي هتديهولك الخدمة '
+                     '— توقيع DKIM بيخلي الرسايل الأصلية قابلة للتحقق '
+                     'وبيقوّي محاذاة DMARC.')
+    return fixes
+
+
+def _mc_short(text, n=300):
+    t = ' '.join((text or '').split())
+    return t if len(t) <= n else t[:n - 1] + '…'
+
+
+def _mc_format_result(res):
+    """صياغة نتيجة فحص حماية الإيميل — الحكم والأسباب والإصلاحات في
+    الرسالة نفسها (قاعدة صيغة النتائج الثابتة)."""
+    d = res['domain']
+    if res.get('state') == 'down':
+        return ('📧 حماية إيميل الدومين: %s\n\n'
+                '⚠️ تعذّر الفحص دلوقتي: خدمتا DNS-over-HTTPS '
+                '(Cloudflare وGoogle) محدش فيهم رد — ده مش حكم على '
+                'الدومين خالص، دي مشكلة وصول لحظية. جرب تاني بعد '
+                'شوية.' % d)
+    lines = ['📧 حماية إيميل الدومين: %s' % d, '']
+    mx = res.get('mx')
+    if mx is None:
+        lines.append('📥 الاستقبال (MX): ⚠️ تعذّر جلب السجل دلوقتي.')
+    elif mx.get('null'):
+        lines.append('📥 الاستقبال (MX): الدومين معلن رسميًا إنه مش '
+                     'بيستقبل بريد (Null MX) — ده إعداد مقصود وآمن '
+                     'لدومين ملهوش بريد.')
+    elif mx.get('hosts'):
+        lines.append('📥 الاستقبال (MX): موجود — %d خادم استقبال (%s).'
+                     % (len(mx['hosts']),
+                        '، '.join(mx['hosts'][:4])))
+    else:
+        lines.append('📥 الاستقبال (MX): ➖ مفيش سجلات MX — الدومين '
+                     'مش بيستقبل بريد على العنوان ده.')
+    spf = res.get('spf')
+    if spf is None:
+        lines.append('🛡 SPF: ⚠️ تعذّر جلب سجلات TXT دلوقتي.')
+    elif not spf.get('found'):
+        lines.append('🛡 SPF: 🚫 مش موجود — مفيش سجل بيحدد مين مخوّل '
+                     'يبعت باسم الدومين، فأي خادم يقدر يدّعي إنه انت.')
+    else:
+        g = {'strong': '✅ قوي — مقفول بـ -all (اللي بره القايمة بيترفض).',
+             'medium': '🟡 متوسط — مقفول بـ ~all (رفض خفيف: المنتحل '
+                       'بيتعلّم عليه بس غالبًا بيعدي).',
+             'weak': '🟠 ضعيف — مفيش قفل صريح (محايد ?all)، فعمليًا '
+                     'مفيش موقف من المرسلين الغرباء.',
+             'bad': '🚫 خطر — +all معناها «أي حد مخوّل يبعت باسمي»!',
+             'invalid': '🚫 باطل — أكتر من سجل SPF على نفس الدومين '
+                        'بيبوّظوا بعض (لازم سجل واحد بس).'}[spf['grade']]
+        lines.append('🛡 SPF: %s' % g)
+        lines.append('   السجل: %s' % _mc_short(spf['record'], 220))
+        if spf.get('includes'):
+            lines.append('   خدمات إرسال مخوّلة (include): %s'
+                         % '، '.join(spf['includes'][:6]))
+        if spf.get('redirect'):
+            lines.append('   ملحوظة: السجل بيحوّل (redirect) لسياسة '
+                         'دومين %s — الحماية الفعلية هناك.' % spf['redirect'])
+    dm = res.get('dmarc')
+    if dm is None:
+        lines.append('🎭 DMARC: ⚠️ تعذّر جلب السجل دلوقتي.')
+    elif not dm.get('found'):
+        lines.append('🎭 DMARC: 🚫 مش موجود — مفيش سياسة بتقول للخوادم '
+                     'تعمل إيه في الإيميلات المنتحلة، فالمنتحل بيعدي '
+                     'من غير ما حد يوقفه، ومفيش تقارير بتوصلك.')
+    else:
+        g = {'strong': '✅ قوي — السياسة reject (المنتحل بيترفض).',
+             'medium': '🟡 متوسط — السياسة quarantine (المنتحل بيروح '
+                       'للسبام، مش بيترفض نهائيًا).',
+             'weak': '🟠 ضعيف — السياسة none (مراقبة بس: المنتحل بيعدي '
+                     'عادي، وDMARC هنا للتقارير بس).',
+             'invalid': '🚫 السجل موجود بس سياسة p مش مفهومة — '
+                        'الخوادم هتتجاهل السجل عمليًا.'}[dm['grade']]
+        lines.append('🎭 DMARC: %s' % g)
+        lines.append('   السجل: %s' % _mc_short(dm['record'], 220))
+        if dm.get('pct', 100) < 100:
+            lines.append('   ⚠️ السياسة مطبقة على %d%% من الرسايل بس '
+                         '(pct) — الباقي بره الحماية.' % dm['pct'])
+        if dm.get('rua'):
+            lines.append('   📊 تقارير التجميع (rua) رايحة لـ: %s'
+                         % '، '.join(x.replace('mailto:', '')
+                                      for x in dm['rua'][:3]))
+        else:
+            lines.append('   📊 مفيش عنوان تقارير (rua) — مش هيوصلك '
+                         'مين بيبعت باسمك.')
+    dkim = res.get('dkim') or {}
+    if dkim.get('found'):
+        lines.append('🔑 DKIM: ✅ لقيت سيلكتورات بمفاتيح شغالة: %s — '
+                     'الرسايل الأصلية بتتوقّع وبتتقارن بالمفاتيح دي.'
+                     % '، '.join(dkim['found']))
+    elif dkim.get('revoked'):
+        lines.append('🔑 DKIM: ⚠️ لقيت سيلكتورات (%s) بس مفاتيحها '
+                     'ملغية (p= فاضي) — دي مش توقيع شغال. ولسه ممكن '
+                     'يكون فيه سيلكتور تاني شغال مش في قايمة المشهورين.'
+                     % '، '.join(dkim['revoked']))
+    else:
+        lines.append('🔑 DKIM: ➖ مش لاقي سيلكتور من المشهورين '
+                     '(%s) — ده مش معناه إن DKIM مش موجود، ممكن يكون '
+                     'بسيلكتور تاني مش في القايمة.'
+                     % '، '.join(MC_DKIM_SELECTORS[:6]) + '…')
+    if res.get('unknown'):
+        lines.append('⚠️ ملحوظة: سجلات %s تعذّر جلبها فالحكم اللي تحت '
+                     'مبني على اللي اتجاب بس.' % ' و'.join(res['unknown']))
+    lines.append('')
+    lines.append(_MC_VERDICT_LINES[res['verdict']])
+    fixes = _mc_fixes(res)
+    if fixes:
+        lines.append('')
+        lines.append('🔧 تتصلح إزاي؟ (بترتيب الأولوية):')
+        for i, f in enumerate(fixes, 1):
+            lines.append('%d. %s' % (i, f))
+    else:
+        lines.append('🔧 مفيش إصلاحات مطلوبة — إعداد حماية البريد قوي.')
+    lines.append('')
+    lines.append('المصدر: سجلات DNS العامة عبر DNS-over-HTTPS '
+                 '(Cloudflare/Google) — فحص فوري من جوه البوت. الفحص '
+                 'الأعمق (بيضيف MTA-STS وتفاصيل أكتر) هو وضع «أمان '
+                 'البريد» mailsec من قسم الشبكات.')
+    return '\n'.join(lines)
+
+
+def start_mailcheck(chat_id, user_id):
+    """بدء «حماية إيميل الدومين»: الجلسة بتستنى الدومين في الرسالة الجاية."""
+    sessions[user_id] = {'await': 'maildomain'}
+    send(chat_id, ('📧 ابعت الدومين اللي عايز تطمّن على حماية إيميلاته '
+                   '(مثال: example.com) — من غير http ومن غير مسارات.\n\n'
+                   'الفحص بيتم هنا على طول من سجلات DNS العامة (عبر '
+                   'DNS-over-HTTPS):\n'
+                   '• MX: الدومين بيستقبل بريد أصلاً؟\n'
+                   '• SPF: مين مخوّل يبعت باسم الدومين ومقفول بإيه؟\n'
+                   '• DMARC: الخوادم بتعمل إيه في الإيميلات المنتحلة؟\n'
+                   '• DKIM: بدوّر على السيلكتورات المشهورة ومفاتيحها '
+                   'الشغالة.\n'
+                   'والحكم بيوصلك مشروح: خطر الانتحال عامل إزاي وإيه '
+                   'اللي يتصلح وبأي ترتيب.\n\n'
+                   'ملحوظة: ده الفحص الفوري الأساسي — الفحص الأعمق '
+                   '(بيضيف MTA-STS) هو وضع «✉️ أمان البريد» mailsec '
+                   'من قسم الشبكات وبياخد دقايق على الـworkflow.\n\n'
+                   'أو دوس إلغاء.'), input_kb())
+
+
+def run_mailcheck(chat_id, user_id, text):
+    """تنفيذ فحص حماية إيميل الدومين — دومين مش سليم بيترفض بشرح
+    والجلسة بتفضل مستنية."""
+    d = clean_domain(text)
+    if not d:
+        sessions[user_id] = {'await': 'maildomain'}
+        send(chat_id, ('الدومين ده مش سليم — اكتبه من غير http ومن '
+                       'غير مسارات (مثال: example.com)، أو دوس إلغاء.'),
+             input_kb())
+        return
+    send(chat_id, _mc_format_result(mc_check_domain(d)))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+# --------------------------------------- «اشرح CVE» (v18) --
+# فحص فوري جوه البوت نفسه (زي /passcheck و/linkcheck و/filecheck
+# و/mailcheck — من غير workflow): المستخدم يلزق رقم CVE والبوت بيجيب
+# سجله من قواعد الثغرات العامة وبيشرحه بالمصري في الرسالة نفسها:
+# دي إيه وبتأثر على إيه وخطورتها (CVSS) ومبدأ استغلالها النظري
+# وتتصلح إزاي — شرح وتقييم بس، مفيش أي خطوات تنفيذ استغلال.
+# المصادر (اتحقّق منها حيًا يوم البناء — الأدلة في TESTS-V18.md):
+# - NVD API 2.0 (services.nvd.nist.gov): المصدر الأساسي — وصف وCVSS
+#   وCWE ومنتجات متأثرة (CPE) ومراجع. شغال من غير مفتاح، وحدّه من
+#   غير مفتاح 5 طلبات كل 30 ثانية — كفاية لبحث برقم واحد، والبطء
+#   أو الحظر المؤقت بيتصاغ «تعذّر الجلب» بصراحة.
+# - CVE Services (cveawg.mitre.org — سجل CVE.org الرسمي): حالة
+#   الرقم (PUBLISHED/RESERVED/REJECTED) وبيانات الجهة المخصّصة
+#   (CNA) — بتكمّل NVD خصوصًا في المرفوض والمحجوز والمنتجات.
+# - OSV (api.osv.dev): مصدر تحقق متقاطع — بيأكد الوجود وبيجيب
+#   الأسماء البديلة (GHSA) ومتجه CVSS لو NVD لسه محطّش درجة.
+# أي مصدر يقع بيتصاغ بصراحة وبيتكمل بالباقي — ومفيش أي بيانات
+# بتتخترع: مفيش درجة CVSS في المصدر = بنقول كده، مش بنحسبها.
+CVE_TIMEOUT = 20           # ثواني — مهلة طلب المصدر الواحد (NVD بطيء أحيانًا)
+CVE_NVD_URL = 'https://services.nvd.nist.gov/rest/json/cves/2.0'
+CVE_AWG_URL = 'https://cveawg.mitre.org/api/cve/'
+CVE_OSV_URL = 'https://api.osv.dev/v1/vulns/'
+CVE_ID_RE = re.compile(r'CVE-\d{4}-\d{4,}', re.IGNORECASE)
+# شرح أنواع الضعف الشائعة بالمصري: (الاسم، المبدأ العام — من غير أي
+# خطوات تنفيذ). أي CWE بره الخريطة بيتصاغ بصراحة إنه مش متغطي.
+CVE_CWE_AR = {
+ 'CWE-79': ('حقن سكربتات في صفحات الويب (XSS)', 'البرنامج بيحط مدخلات المستخدم جوه صفحة ويب من غير تنضيف، فالمتصفح ممكن ينفّذ كود جافاسكربت غريب عند زوار الصفحة'),
+ 'CWE-89': ('حقن SQL', 'البرنامج بيبني جُمَل قاعدة بيانات من مدخلات المستخدم من غير فصل آمن، فالمدخلات ممكن تتلاعب بمنطق الاستعلام نفسه'),
+ 'CWE-78': ('حقن أوامر نظام التشغيل', 'البرنامج بيمرّر مدخلات المستخدم لأوامر نظام من غير تنضيف، فالمدخلات ممكن تتحول لأوامر بتتنفذ بصلاحيات البرنامج'),
+ 'CWE-77': ('حقن أوامر', 'البرنامج بيبني أمر من مدخلات المستخدم من غير تحييد العناصر الخاصة، فالمدخلات ممكن تغيّر الأمر المقصود'),
+ 'CWE-94': ('حقن كود', 'البرنامج بيولّد أو بينفّذ كود من مدخلات مش موثوقة، فالمهاجم ممكن يتحكم في الكود اللي بيتنفذ'),
+ 'CWE-95': ('حقن تعبيرات قابلة للتنفيذ (Eval)', 'البرنامج بيمرّر مدخلات المستخدم لدوال تنفيذ تعبيرات، فالمدخلات ممكن تتحول لكود بيتنفذ'),
+ 'CWE-22': ('تجاوز المسار (Path Traversal)', 'البرنامج بيستخدم مدخلات المستخدم في بناء مسار ملف من غير تقييد، فممكن الوصول لملفات بره المجلد المقصود'),
+ 'CWE-36': ('تجاوز مسار مطلق', 'البرنامج بيقبل مسار ملف مطلق من المستخدم من غير تقييد، فممكن الوصول لملفات بره المجلد المقصود'),
+ 'CWE-352': ('تزوير طلبات عبر المواقع (CSRF)', 'الموقع بيقبل طلبات مغيّرة للحالة من غير تحقق إنها جاية بإرادة المستخدم المسجل دخوله فعلاً'),
+ 'CWE-434': ('رفع ملفات من غير قيود', 'البرنامج بيسمح برفع ملفات من غير تحقق كافي من نوعها ومحتواها، فممكن يترفع ملف يتنفذ على السيرفر'),
+ 'CWE-502': ('فك تسلسل بيانات غير موثوقة', 'البرنامج بيفك تسلسل (Deserialize) بيانات جاية من مصدر مش موثوق، فالبيانات المتفصّلة ممكن تتحكم في سلوك البرنامج وقت الفك'),
+ 'CWE-918': ('تزوير طلبات من جهة السيرفر (SSRF)', 'البرنامج بيبعت طلبات لعناوين بيحددها المستخدم من غير تحقق، فممكن يخلي السيرفر يوصل لخدمات داخلية مش مكشوفة بره'),
+ 'CWE-611': ('حقن كيانات XML خارجية (XXE)', 'مفسّر XML مضبوط يسمح بكيانات خارجية، فملف XML متفصّل ممكن يخليه يقرا ملفات محلية أو يوصل لعناوين داخلية'),
+ 'CWE-287': ('مصادقة غير سليمة', 'آلية التحقق من الهوية فيها خلل يسمح بتجاوز تسجيل الدخول أو انتحال مستخدم تاني'),
+ 'CWE-306': ('غياب المصادقة عن وظيفة حساسة', 'وظيفة حساسة متاحة من غير أي تحقق من الهوية أصلاً'),
+ 'CWE-862': ('غياب التحقق من الصلاحية', 'البرنامج بينفّذ عملية حساسة من غير ما يتحقق إن المستخدم مخوّل يعملها'),
+ 'CWE-863': ('تحقق صلاحية غير سليم', 'البرنامج بيتحقق من الصلاحية بشكل ناقص أو غلط، فممكن مستخدم يعمل عمليات مش من حقه'),
+ 'CWE-284': ('تحكم وصول غير سليم', 'البرنامج مش بيقيّد الوصول للموارد والوظائف بشكل صحيح، فممكن الوصول لحاجات مش مصرح بيها'),
+ 'CWE-639': ('تجاوز صلاحية بمفتاح يتحكم فيه المستخدم (IDOR)', 'البرنامج بيستخدم معرّف بيبعته المستخدم (رقم طلب/حساب) من غير تحقق إنه بتاعه، فتغيير المعرّف ممكن يوصل لبيانات غيره'),
+ 'CWE-269': ('إدارة صلاحيات غير سليمة', 'البرنامج ممكن يمنح صلاحيات أعلى من المقصود أو يفشل في تقييدها'),
+ 'CWE-20': ('تحقق غير سليم من المدخلات', 'البرنامج مش بيتحقق من مدخلات المستخدم بشكل كافي قبل ما يستخدمها — الباب العام لثغرات كتير'),
+ 'CWE-200': ('كشف معلومات حساسة', 'البرنامج بيكشف معلومات حساسة (بيانات/أخطاء تفصيلية/ملفات) لطرف مش مخوّل يشوفها'),
+ 'CWE-209': ('رسائل خطأ بتكشف معلومات', 'رسائل الخطأ فيها تفاصيل داخلية (مسارات/استعلامات/بنية) بتساعد أي مهاجم يفهم النظام'),
+ 'CWE-400': ('استهلاك موارد من غير حدود', 'البرنامج بيسمح باستهلاك موارد (معالج/ذاكرة/اتصالات) من غير سقف، فطلبات متفصّلة ممكن تعطّل الخدمة'),
+ 'CWE-120': ('نسخ لذاكرة مؤقتة من غير فحص الحجم (Buffer Overflow)', 'البرنامج بينسخ بيانات لذاكرة مؤقتة من غير ما يتحقق إنها بتساع، فالزيادة بتكتب فوق ذاكرة مجاورة'),
+ 'CWE-125': ('قراءة بره حدود الذاكرة', 'البرنامج بيقرا من ذاكرة بره المنطقة المخصصة، فممكن يسرّب بيانات أو ينهار'),
+ 'CWE-787': ('كتابة بره حدود الذاكرة', 'البرنامج بيكتب في ذاكرة بره المنطقة المخصصة — من أخطر أنواع ثغرات الذاكرة لأنها ممكن توصل لتنفيذ كود'),
+ 'CWE-416': ('استخدام ذاكرة بعد تحريرها (Use After Free)', 'البرنامج بيستخدم منطقة ذاكرة بعد ما حرّرها، فمحتواها ممكن يكون اتغير بمعرفة طرف تاني'),
+ 'CWE-476': ('استخدام مؤشر فاضي (NULL Dereference)', 'البرنامج بيستخدم مؤشر قيمته فاضية فبينهار — ثغرة تعطيل غالبًا'),
+ 'CWE-190': ('تجاوز حدود الأعداد الصحيحة', 'حساب عددي بيتجاوز حد نوعه فبيلف حوالين نفسه، وده ممكن يبوّظ فحوص الحجم والذاكرة اللي بعده'),
+ 'CWE-362': ('حالة سباق (Race Condition)', 'سلوك البرنامج بيعتمد على توقيت عمليات متوازية، فنافذة زمنية صغيرة ممكن تتستغل لتجاوز فحص'),
+ 'CWE-367': ('فحص ثم استخدام (TOCTOU)', 'البرنامج بيفحص حالة مورد وبعدين بيستخدمه، والحالة ممكن تتغير بين الفحص والاستخدام'),
+ 'CWE-295': ('تحقق غير سليم من الشهادات', 'البرنامج مش بيتحقق من شهادة TLS بشكل صحيح، فاتصال مفروض يكون آمن ممكن يتوسّط فيه طرف تالت'),
+ 'CWE-327': ('تشفير ضعيف أو مكسور', 'البرنامج بيستخدم خوارزمية تشفير ضعيفة أو مكسورة معروفة، فالحماية اللي المفروض توفرها مش حقيقية'),
+ 'CWE-338': ('مولّد أرقام عشوائية ضعيف', 'البرنامج بيولّد قيم مفروض تكون عشوائية (رموز/كلمات سر) بمولّد ممكن توقّعه'),
+ 'CWE-798': ('بيانات دخول مكتوبة في الكود', 'البرنامج فيه كلمة سر أو مفتاح مكتوب صراحة في الكود أو الإعدادات — أي حد يوصله يقدر يستخدمه'),
+ 'CWE-59': ('تتبّع روابط من غير تحقق (Link Following)', 'البرنامج بيتتبع روابط رمزية من غير تحقق، فممكن يتوجّه لملفات مش مقصودة'),
+ 'CWE-73': ('تحكم خارجي في اسم أو مسار ملف', 'طرف خارجي بيتحكم في اسم/مسار ملف بيستخدمه البرنامج من غير تحقق كافي'),
+ 'CWE-601': ('إعادة توجيه مفتوحة (Open Redirect)', 'الموقع بيحوّل الزوار لعنوان بيحدده المستخدم من غير تحقق — بتتستخدم في التصيّد'),
+ 'CWE-917': ('حقن لغة تعبيرات (EL Injection)', 'البرنامج بيقيّم تعبيرات جاية من مدخلات المستخدم، فالمدخلات ممكن تتحول لمنطق بيتنفذ جوه البرنامج'),
+}
+
+
+def clean_cve_id(text):
+    """استخراج وتطبيع رقم CVE من نص حر: صيغة صارمة CVE-YYYY-NNNN
+    (السنة 4 أرقام والرقم التسلسلي 4 أرقام على الأقل)، وبيتطبّع
+    لحروف كبيرة. بيرجع None لو مفيش رقم سليم في النص."""
+    m = CVE_ID_RE.search(text or '')
+    if not m:
+        return None
+    return m.group(0).upper()
+
+
+def _cve_fetch(url, headers):
+    """جلب HTTP بسيط لمصادر الثغرات — يرجع (الكود, الجسم) أو None."""
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=CVE_TIMEOUT) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, e.read()
+        except Exception:
+            return e.code, b''
+    except Exception:
+        return None
+
+
+def _cve_get_json(fetch, url):
+    """جلب JSON من مصدر: بيرجع (الحالة, البيانات) — الحالة واحدة من
+    ok / http (خطأ HTTP بكوده) / down (فشل نقل) / bad (رد مش JSON)."""
+    got = fetch(url, {'User-Agent': 'dark-assessment-bot',
+                      'Accept': 'application/json'})
+    if not got:
+        return 'down', None
+    code, body = got
+    if code != 200:
+        return 'http', code
+    try:
+        return 'ok', json.loads(body.decode('utf-8', 'replace'))
+    except Exception:
+        return 'bad', None
+
+
+def _cve_pick_primary(entries):
+    """اختيار إدخال CVSS الأساسي (Primary) ولو مش موجود أول إدخال."""
+    for e in entries or []:
+        if e.get('type') == 'Primary':
+            return e
+    return entries[0] if entries else None
+
+
+def _cve_nvd_score(cve):
+    """استخراج درجة CVSS من سجل NVD بترتيب الأفضلية: v4.0 ثم v3.1
+    ثم v3.0 ثم v2.0. بيرجع dict أو None لو المصدر محطّش أي درجة —
+    ومفيش درجة بتتحسب أو تتخمن هنا أبدًا."""
+    metrics = cve.get('metrics') or {}
+    for key, ver in (('cvssMetricV40', '4.0'), ('cvssMetricV31', '3.1'),
+                     ('cvssMetricV30', '3.0')):
+        e = _cve_pick_primary(metrics.get(key))
+        if e and e.get('cvssData'):
+            d = e['cvssData']
+            return {'version': ver, 'score': d.get('baseScore'),
+                    'severity': d.get('baseSeverity'),
+                    'vector': d.get('vectorString')}
+    e = _cve_pick_primary(metrics.get('cvssMetricV2'))
+    if e and e.get('cvssData'):
+        d = e['cvssData']
+        return {'version': '2.0', 'score': d.get('baseScore'),
+                'severity': e.get('baseSeverity') or d.get('baseSeverity'),
+                'vector': d.get('vectorString')}
+    return None
+
+
+def _cve_cna_score(cna):
+    """درجة CVSS من سجل الجهة المخصّصة (CVE.org) لو موجودة بصيغتها
+    القياسية (cvssV3_1 / cvssV4_0 / cvssV3_0 / cvssV2_0)."""
+    for m in (cna or {}).get('metrics') or []:
+        for key, ver in (('cvssV4_0', '4.0'), ('cvssV3_1', '3.1'),
+                         ('cvssV3_0', '3.0'), ('cvssV2_0', '2.0')):
+            d = m.get(key)
+            if d and d.get('baseScore') is not None:
+                return {'version': ver, 'score': d.get('baseScore'),
+                        'severity': d.get('baseSeverity'),
+                        'vector': d.get('vectorString')}
+    return None
+
+
+def _cve_band(score):
+    """شريط خطورة CVSS القياسي من الدرجة الرقمية."""
+    if score is None:
+        return ''
+    if score <= 0:
+        return 'مفيش خطورة (0.0)'
+    if score < 4:
+        return 'منخفضة 🟢'
+    if score < 7:
+        return 'متوسطة 🟡'
+    if score < 9:
+        return 'عالية 🟠'
+    return 'حرجة 🔴'
+
+
+_CVE_V31_WORDS = {
+ 'AV': ('طريقة الوصول', {'N': 'من الشبكة — عن بُعد من أي مكان', 'A': 'من شبكة مجاورة (نفس الشبكة المحلية/اللاسلكية)', 'L': 'لازم وصول محلي للجهاز نفسه', 'P': 'لازم وصول فيزيائي للجهاز'}),
+ 'AC': ('تعقيد الهجوم', {'L': 'قليل — بيشتغل تقريبًا كل مرة', 'H': 'عالي — بيحتاج ظروف خاصة مش دايمًا موجودة'}),
+ 'PR': ('الصلاحيات المطلوبة', {'N': 'من غير أي حساب أو صلاحيات', 'L': 'بحساب عادي محدود الصلاحيات', 'H': 'بصلاحيات إدارية'}),
+ 'UI': ('تفاعل المستخدم', {'N': 'من غير ما المستخدم يعمل أي حاجة', 'R': 'لازم المستخدم يعمل خطوة (يفتح ملف أو يضغط رابط مثلًا)'}),
+ 'S': ('نطاق التأثير', {'U': 'بيقعد في نفس المكوّن المصاب', 'C': 'بيعدّي لمكوّنات تانية بره المكوّن المصاب — أخطر'}),
+ 'C': ('التأثير على السرية', {'H': 'عالي — كشف واسع للبيانات', 'L': 'محدود — كشف جزئي', 'N': 'مفيش'}),
+ 'I': ('التأثير على السلامة', {'H': 'عالي — تعديل واسع في البيانات/السلوك', 'L': 'محدود — تعديل جزئي', 'N': 'مفيش'}),
+ 'A': ('التأثير على الإتاحة', {'H': 'عالي — الخدمة ممكن تقع بالكامل', 'L': 'محدود — تدهور جزئي', 'N': 'مفيش'}),
+}
+_CVE_V2_WORDS = {
+ 'AV': ('طريقة الوصول', {'N': 'من الشبكة — عن بُعد', 'A': 'من شبكة مجاورة', 'L': 'لازم وصول محلي للجهاز'}),
+ 'AC': ('تعقيد الهجوم', {'L': 'قليل', 'M': 'متوسط', 'H': 'عالي'}),
+ 'Au': ('تسجيل الدخول', {'N': 'من غير تسجيل دخول', 'S': 'بحساب واحد', 'M': 'بحسابين أو أكتر'}),
+ 'C': ('التأثير على السرية', {'C': 'كامل', 'P': 'جزئي', 'N': 'مفيش'}),
+ 'I': ('التأثير على السلامة', {'C': 'كامل', 'P': 'جزئي', 'N': 'مفيش'}),
+ 'A': ('التأثير على الإتاحة', {'C': 'كامل', 'P': 'جزئي', 'N': 'مفيش'}),
+}
+
+
+def _cve_vector_words(vector, version):
+    """تفكيك متجه CVSS لعبارات مصرية مفهومة — بيرجع قائمة أسطر
+    (المحور: الشرح) أو قائمة فاضية لو المتجه مش مفهوم الصيغة."""
+    if not vector:
+        return []
+    words = _CVE_V2_WORDS if str(version).startswith('2') else _CVE_V31_WORDS
+    out = []
+    parts = vector.split('/')
+    if parts and parts[0].upper().startswith('CVSS'):
+        parts = parts[1:]  # متجهات v3/v4 بس هي اللي ليها بادئة CVSS:x.y
+    for part in parts:
+        if ':' not in part:
+            continue
+        k, v = part.split(':', 1)
+        if k in words and v in words[k][1]:
+            out.append('%s: %s' % (words[k][0], words[k][1][v]))
+    return out
+
+
+def _cve_cwes(cve):
+    """أرقام CWE الحقيقية من سجل NVD — القيم غير الرقمية بتاعة NVD
+    نفسها (NVD-CWE-Other / NVD-CWE-noinfo) بتتخطى بصراحة."""
+    out = []
+    for w in (cve or {}).get('weaknesses') or []:
+        for d in w.get('description') or []:
+            v = (d.get('value') or '').strip()
+            if re.fullmatch(r'CWE-\d+', v) and v not in out:
+                out.append(v)
+    return out
+
+
+def _cve_cpe_parts(criteria):
+    """تفكيك سطر CPE 2.3 لـ (البائع، المنتج، الإصدار) بأسماء مقروءة."""
+    parts = (criteria or '').split(':')
+    if len(parts) < 6 or parts[0] != 'cpe':
+        return None
+    def _nm(s):
+        return s.replace('\\', '').replace('_', ' ').strip()
+    return _nm(parts[3]), _nm(parts[4]), parts[5]
+
+
+def _cve_range_text(m):
+    """صياغة نطاق إصدارات من حقول cpeMatch (من/بعد/لحد/قبل)."""
+    bits = []
+    if m.get('versionStartIncluding'):
+        bits.append('من %s' % m['versionStartIncluding'])
+    if m.get('versionStartExcluding'):
+        bits.append('بعد %s' % m['versionStartExcluding'])
+    if m.get('versionEndExcluding'):
+        bits.append('قبل %s' % m['versionEndExcluding'])
+    if m.get('versionEndIncluding'):
+        bits.append('لحد %s (شامل)' % m['versionEndIncluding'])
+    return ' '.join(bits)
+
+
+def _cve_nvd_groups(cve):
+    """تجميع منتجات NVD المتأثرة (CPE) بالمنتج: إصدارات صريحة أو
+    نطاقات. بيرجع (ترتيب الظهور, قاموس المجموعات) — وfix_last هي
+    آخر versionEndExcluding للمجموعة (نطاقات الفروع بتتصاعد عادة
+    فالأخير هو أول إصدار آمن للفرع الأحدث)."""
+    groups = {}
+    order = []
+    for cfg in (cve or {}).get('configurations') or []:
+        for node in cfg.get('nodes') or []:
+            for m in node.get('cpeMatch') or []:
+                if not m.get('vulnerable'):
+                    continue
+                p = _cve_cpe_parts(m.get('criteria'))
+                if not p:
+                    continue
+                vendor, product, version = p
+                key = (vendor, product)
+                if key not in groups:
+                    groups[key] = {'concrete': [], 'ranges': [], 'fix': None}
+                    order.append(key)
+                g = groups[key]
+                rng = _cve_range_text(m)
+                if rng:
+                    if rng not in g['ranges']:
+                        g['ranges'].append(rng)
+                    if m.get('versionEndExcluding'):
+                        g['fix'] = m['versionEndExcluding']
+                elif version not in ('*', '-', ''):
+                    if version not in g['concrete']:
+                        g['concrete'].append(version)
+                elif 'كل الإصدارات' not in g['ranges']:
+                    g['ranges'].append('كل الإصدارات')
+    return order, groups
+
+
+def _cve_render_groups(order, groups, primary=None):
+    """صياغة أسطر المنتجات المتأثرة — المنتج الأساسي الأول وبعده
+    الباقي بترتيب NVD، بسقف 8 أسطر + عدّ الباقي بصراحة."""
+    keys = list(order)
+    if primary and primary in groups:
+        keys.remove(primary)
+        keys.insert(0, primary)
+    lines = []
+    for key in keys[:8]:
+        g = groups[key]
+        descs = list(g['ranges'])
+        if g['concrete']:
+            descs.append('إصدارات: %s' % '، '.join(g['concrete'][:5]))
+        lines.append('• %s %s — %s' % (key[0], key[1],
+                                       '؛ '.join(descs[:3]) or 'إصدارات متعددة'))
+    extra = len(keys) - 8
+    if extra > 0:
+        lines.append('• …و%d منتج/تكوين تاني متأثر في سجل NVD الكامل' % extra)
+    return lines
+
+
+def _cve_primary_group(order, groups, cna):
+    """تحديد منتج NVD الأساسي بمطابقته مع منتج الجهة المخصّصة
+    (CVE.org): سجل NVD بيبدأ غالبًا بمنتجات وسيطة/تابعة (مثل أجهزة
+    بتضمّن المكتبة المصابة)، ومنتج الـ CNA هو صاحب الثغرة الأصلي.
+    بيرجع (مفتاح المجموعة, اسم العرض) أو (None, '')."""
+    cna_names = []
+    for aff in (cna or {}).get('affected') or []:
+        prod = (aff.get('product') or '').strip()
+        vend = (aff.get('vendor') or '').strip()
+        if prod:
+            cna_names.append((vend.lower(), prod.lower(), prod))
+    best, best_score, best_name = None, 0, ''
+    for key in order:
+        vendor, product = key[0].lower(), key[1].lower()
+        for cvend, cprod, craw in cna_names:
+            score = 0
+            if cvend and (cvend == vendor or cvend.startswith(vendor)
+                          or vendor.startswith(cvend)):
+                score += 2
+            if cprod == product:
+                score += 2
+            elif product and (product in cprod or cprod in product):
+                score += 1
+            if score > best_score:
+                best, best_score, best_name = key, score, craw
+    if best is not None and best_score >= 2:
+        return best, best_name
+    return None, ''
+
+
+def _cve_affected_cna(cna):
+    """أسطر المنتجات المتأثرة من سجل الجهة المخصّصة (CVE.org) —
+    بديل لما NVD معندوش إعدادات. بيرجع (الأسطر, أول منتج)."""
+    lines = []
+    first = ''
+    for aff in (cna or {}).get('affected') or []:
+        product = (aff.get('product') or '').strip()
+        vendor = (aff.get('vendor') or '').strip()
+        if not product:
+            continue
+        name = ('%s %s' % (vendor, product)).strip()
+        if not first:
+            first = name
+        descs = []
+        for v in aff.get('versions') or []:
+            if v.get('status') != 'affected':
+                continue
+            ver = (v.get('version') or '').strip()
+            if v.get('lessThan'):
+                descs.append('قبل %s' % v['lessThan'])
+            elif v.get('lessThanOrEqual'):
+                descs.append('لحد %s' % v['lessThanOrEqual'])
+            elif ver and ver != '*':
+                descs.append('الإصدار %s' % ver)
+        lines.append('• %s — %s' % (name, '؛ '.join(descs[:3]) or 'إصدارات متعددة'))
+        if len(lines) >= 8:
+            break
+    return lines, first
+
+
+def _cve_pick_refs(cve, limit=5):
+    """اختيار مراجع الإصلاح أولاً (Patch / Vendor Advisory / Release
+    Notes / Mitigation) وبعدين باقي المراجع — بسقف واضح."""
+    refs = (cve or {}).get('references') or []
+    def _score(r):
+        tags = ' '.join(r.get('tags') or []).lower()
+        for i, kw in enumerate(('patch', 'vendor advisory',
+                                'release notes', 'mitigation')):
+            if kw in tags:
+                return i
+        return 9
+    picked = []
+    for r in sorted(refs, key=_score):
+        u = (r.get('url') or '').strip()
+        if u and u not in picked:
+            picked.append(u)
+        if len(picked) >= limit:
+            break
+    return picked
+
+
+def _cve_patch_refs(cve):
+    """مراجع موسومة كتصحيح/إرشاد بائع بس — لقسم «تتصلح إزاي؟»."""
+    out = []
+    for r in (cve or {}).get('references') or []:
+        tags = ' '.join(r.get('tags') or []).lower()
+        if 'patch' in tags or 'vendor advisory' in tags:
+            u = (r.get('url') or '').strip()
+            if u and u not in out:
+                out.append(u)
+    return out[:3]
+
+
+def cve_lookup(cve_id, fetch=None):
+    """جلب وشرح رقم CVE من المصادر التلاتة. بيرجع dict فيه state:
+    ok / rejected / reserved / notfound / down — وكل الحقول اللازمة
+    للعرض. أي مصدر يقع بيتلاحظ في sources_down وبيتكمل بالباقي."""
+    fetch = fetch or _cve_fetch
+    res = {'id': cve_id, 'state': 'down', 'sources_ok': [], 'sources_down': []}
+    st, nvd = _cve_get_json(fetch, CVE_NVD_URL + '?' +
+                            urllib.parse.urlencode({'cveId': cve_id}))
+    nvd_cve = None
+    if st == 'ok':
+        res['sources_ok'].append('NVD')
+        vulns = nvd.get('vulnerabilities') or []
+        if vulns:
+            nvd_cve = vulns[0].get('cve') or {}
+    else:
+        res['sources_down'].append('NVD')
+    st, awg = _cve_get_json(fetch, CVE_AWG_URL + cve_id)
+    awg_meta = awg_cna = None
+    if st == 'ok' and isinstance(awg, dict):
+        res['sources_ok'].append('CVE.org')
+        awg_meta = awg.get('cveMetadata') or {}
+        awg_cna = (awg.get('containers') or {}).get('cna') or {}
+    elif st == 'http':
+        pass  # 404 = الرقم مش موجود في السجل الرسمي — مش «مصدر واقع»
+    else:
+        res['sources_down'].append('CVE.org')
+    st, osv = _cve_get_json(fetch, CVE_OSV_URL + cve_id)
+    if st == 'ok' and isinstance(osv, dict):
+        res['sources_ok'].append('OSV')
+        res['osv_aliases'] = osv.get('aliases') or []
+        for sev in osv.get('severity') or []:
+            if sev.get('type') == 'CVSS_V3':
+                res['osv_vector'] = sev.get('score')
+    awg_state = (awg_meta or {}).get('state')
+    if awg_state == 'REJECTED' or (nvd_cve and
+                                   nvd_cve.get('vulnStatus') == 'Rejected'):
+        res['state'] = 'rejected'
+        reason = ''
+        if awg_cna:
+            rr = awg_cna.get('rejectedReasons') or []
+            if rr:
+                reason = rr[0].get('value') or ''
+            res['replaced_by'] = awg_cna.get('replacedBy') or []
+        if not reason and nvd_cve:
+            descs = nvd_cve.get('descriptions') or []
+            if descs:
+                reason = descs[0].get('value') or ''
+        res['reject_reason'] = reason
+        m = re.search(r'CVE-\d{4}-\d{4,}', reason)
+        if m and m.group(0).upper() != cve_id:
+            res.setdefault('replaced_by', [])
+            if m.group(0).upper() not in res['replaced_by']:
+                res['replaced_by'].append(m.group(0).upper())
+        return res
+    if nvd_cve is None and awg_state == 'RESERVED':
+        res['state'] = 'reserved'
+        return res
+    if nvd_cve is None and awg_cna is None:
+        if not res['sources_ok'] and len(res['sources_down']) >= 2:
+            res['state'] = 'down'
+        else:
+            res['state'] = 'notfound'
+        return res
+    res['state'] = 'ok'
+    src = nvd_cve or {}
+    descs = src.get('descriptions') or []
+    desc = ''
+    for d in descs:
+        if d.get('lang') == 'en':
+            desc = d.get('value') or ''
+            break
+    if not desc and awg_cna:
+        for d in awg_cna.get('descriptions') or []:
+            if d.get('lang') == 'en':
+                desc = d.get('value') or ''
+                break
+    res['description'] = desc
+    res['published'] = (src.get('published') or '')[:10]
+    res['vuln_status'] = src.get('vulnStatus') or awg_state or ''
+    res['score'] = _cve_nvd_score(src) if nvd_cve else None
+    res['score_from'] = 'NVD' if res['score'] else None
+    if not res['score'] and awg_cna:
+        res['score'] = _cve_cna_score(awg_cna)
+        if res['score']:
+            res['score_from'] = 'CVE.org'
+    # تصنيف CWE بتاع الجهة المخصّصة الأول (هو تصنيف صاحب الثغرة)،
+    # وبعده تصنيفات NVD — من غير تكرار.
+    res['cwes'] = []
+    if awg_cna:
+        for pt in awg_cna.get('problemTypes') or []:
+            for d in pt.get('descriptions') or []:
+                cid = (d.get('cweId') or '').strip()
+                if re.fullmatch(r'CWE-\d+', cid) and cid not in res['cwes']:
+                    res['cwes'].append(cid)
+    for cid in _cve_cwes(src):
+        if cid not in res['cwes']:
+            res['cwes'].append(cid)
+    order, groups = _cve_nvd_groups(src)
+    primary, cna_name = _cve_primary_group(order, groups, awg_cna)
+    if order:
+        main_key = primary or order[0]
+        res['affected'] = _cve_render_groups(order, groups, primary)
+        res['main_product'] = cna_name or ('%s %s' % main_key)
+        res['fix_version'] = groups[main_key]['fix']
+    elif awg_cna:
+        res['affected'], res['main_product'] = _cve_affected_cna(awg_cna)
+        res['fix_version'] = None
+    else:
+        res['affected'] = []
+        res['main_product'] = ''
+        res['fix_version'] = None
+    res['refs'] = _cve_pick_refs(src)
+    if not res['refs'] and awg_cna:
+        res['refs'] = [(r.get('url') or '') for r in
+                       (awg_cna.get('references') or [])][:5]
+        res['refs'] = [u for u in res['refs'] if u]
+    res['patch_refs'] = _cve_patch_refs(src)
+    return res
+
+
+def _cve_short(text, n=350):
+    """اختصار نص عند حد جملة قريب — للوصف الأصلي المعروض كمقتبس."""
+    t = re.sub(r'\s+', ' ', (text or '')).strip()
+    if len(t) <= n:
+        return t
+    cut = t.rfind('. ', 0, n)
+    if cut < n // 2:
+        cut = n
+    return t[:cut].rstrip() + '…'
+
+
+def _cve_format_result(res):
+    """صياغة نتيجة «اشرح CVE» بالمصري بصيغة الشرح الثابتة."""
+    cid = res['id']
+    if res['state'] == 'notfound':
+        return ('🔍 مش لاقي CVE بالرقم ده (%s) في NVD ولا في سجل '
+                'CVE.org الرسمي.\n'
+                'اتأكد من الرقم: الصيغة CVE-السنة-الرقم (مثال: '
+                'CVE-2021-44228) — ممكن يكون الرقم غلط أو لسه '
+                'متخصصش أصلاً.' % cid)
+    if res['state'] == 'down':
+        return ('⚠️ تعذّر الجلب دلوقتي من NVD (nvd.nist.gov) ومن '
+                'سجل CVE.org — الخدمتين مش بيردوا (ضغط أو حد طلبات: '
+                'NVD من غير مفتاح ليه سقف طلبات قريب). جرب تاني بعد '
+                'دقيقة.')
+    if res['state'] == 'reserved':
+        return ('🕐 الرقم %s محجوز (RESERVED) في سجل CVE الرسمي — '
+                'يعني اتخصص لثغرة فعلاً بس الجهة المسؤولة لسه '
+                'منشرتش أي تفاصيل عنه لحد دلوقتي.\n'
+                'مفيش وصف ولا درجة خطورة منشورة — أي كلام عنها دلوقتي '
+                'يبقى تخمين. جرّب تاني بعد فترة.' % cid)
+    if res['state'] == 'rejected':
+        lines = ['🚫 الرقم %s مرفوض رسميًا (REJECTED) — الرقم ده '
+                 'مش ثغرة معتمدة ومتعتمدش عليه.' % cid,
+                 'السبب الشائع: الرقم طلع مكرر من ثغرة تانية أو '
+                 'اتسحب من الجهة اللي خصصته.']
+        if res.get('replaced_by'):
+            lines.append('✅ الرقم الصحيح اللي ترجع له: %s'
+                         % '، '.join(res['replaced_by']))
+        if res.get('reject_reason'):
+            lines.append('سبب الرفض زي ما هو منشور في السجل '
+                         '(بالإنجليزي):\n%s'
+                         % _cve_short(res['reject_reason'], 400))
+        return '\n'.join(lines)
+    # ---------------------------- حالة ok ----------------------------
+    lines = ['🛡️ شرح %s' % cid]
+    if res.get('published'):
+        lines.append('📅 اتنشرت: %s' % res['published'])
+    cwes = res.get('cwes') or []
+    cwe_known = [c for c in cwes if c in CVE_CWE_AR]
+    main = res.get('main_product') or 'منتج/مكوّن برمجي'
+    lines.append('📌 دي إيه؟')
+    if cwe_known:
+        lines.append('دي ثغرة %s في %s.'
+                     % (CVE_CWE_AR[cwe_known[0]][0], main))
+    else:
+        lines.append('دي ثغرة منشورة في %s.' % main)
+    if res.get('description'):
+        lines.append('الوصف الأصلي من المصدر (بالإنجليزي، مختصر): '
+                     '«%s»' % _cve_short(res['description']))
+    lines.append('🎯 بيأثر على إيه؟')
+    if res.get('affected'):
+        lines.extend(res['affected'])
+    else:
+        lines.append('المصادر مش حاطة قائمة منتجات/إصدارات متأثرة '
+                     'بصيغة منظمة للثغرة دي — راجع الوصف والمراجع.')
+    score = res.get('score')
+    lines.append('📊 الخطورة')
+    if score and score.get('score') is not None:
+        lines.append('الدرجة: %s/10 — %s (CVSS %s من %s)'
+                     % (score['score'], _cve_band(score['score']),
+                        score['version'], res.get('score_from') or 'NVD'))
+        words = _cve_vector_words(score.get('vector'), score['version'])
+        if words:
+            lines.append('المتجه %s بالمصري:' % (score.get('vector') or ''))
+            lines.extend('• ' + w for w in words)
+    elif res.get('osv_vector'):
+        lines.append('NVD لسه محطّش درجة CVSS رقمية للثغرة دي — مش '
+                     'هنخترع درجة. OSV عنده المتجه ده بس: %s'
+                     % res['osv_vector'])
+        words = _cve_vector_words(res['osv_vector'], '3.1')
+        if words:
+            lines.extend('• ' + w for w in words)
+    else:
+        lines.append('NVD لسه محطّش درجة CVSS للثغرة دي (ممكن تكون '
+                     'لسه في التحليل) — فمفيش درجة نعرضها، ومش '
+                     'هنخترع واحدة.')
+    lines.append('🕳️ ممكن تتستغل إزاي؟ (المبدأ العام بس)')
+    if cwe_known:
+        lines.append(CVE_CWE_AR[cwe_known[0]][1] + '.')
+        if len(cwe_known) > 1:
+            lines.append('وأنواع ضعف تانية مصنفة معاها: %s'
+                         % '، '.join('%s (%s)' % (c, CVE_CWE_AR[c][0])
+                                     for c in cwe_known[1:3]))
+    elif cwes:
+        lines.append('المصدر مصنّفها %s — النوع ده مش متغطي بشرح '
+                     'جاهز عندي، والوصف الأصلي فوق بيشرح طبيعته.'
+                     % '، '.join(cwes[:3]))
+    else:
+        lines.append('المصدر مش مصنّف الثغرة بنوع ضعف (CWE) محدد — '
+                     'طبيعة الاستغلال بتتقرأ من الوصف الأصلي فوق.')
+    lines.append('(ده شرح للمبدأ العام لغرض الفهم والدفاع بس — مفيش '
+                 'خطوات تنفيذ استغلال هنا.)')
+    lines.append('🔧 تتصلح إزاي؟')
+    fixes = []
+    if res.get('fix_version') and res.get('main_product'):
+        fixes.append('حدّث %s للإصدار %s أو أحدث — ده أول إصدار بره '
+                     'النطاق المتأثر حسب سجل NVD.'
+                     % (res['main_product'], res['fix_version']))
+    if res.get('patch_refs'):
+        fixes.append('روابط تصحيح/إرشاد بائع من المصدر:')
+        fixes.extend('• ' + u for u in res['patch_refs'])
+    if not fixes:
+        fixes.append('المصدر مش حاطط إصدار تصحيح محدد هنا — تابع '
+                     'صفحة أمان البائع/المشروع وحدّث لآخر إصدار '
+                     'مصحّح، ولو التحديث مش متاح فورًا قلّل تعرّض '
+                     'المكوّن المصاب (تقييد وصول/إيقاف الميزة) لحد '
+                     'ما التصحيح ينزل.')
+    lines.extend(fixes)
+    if res.get('refs'):
+        lines.append('🔗 مراجع من المصدر:')
+        lines.extend('• ' + u for u in res['refs'])
+    if res.get('osv_aliases'):
+        lines.append('معروفة كمان بأسماء بديلة: %s'
+                     % '، '.join(res['osv_aliases'][:3]))
+    srcs = ' + '.join(res.get('sources_ok') or [])
+    lines.append('— المصادر: %s (اتجلبت لحظة الطلب). الدرجات '
+                 'والوصف من المصادر زي ما هي؛ الشرح بالمصري تلخيص '
+                 'مبسّط.' % (srcs or '—'))
+    if res.get('sources_down'):
+        lines.append('ملحوظة: مصدر %s تعذّر الوصول له المرة دي، '
+                     'فالنتيجة مبنية على الباقي.'
+                     % ' و'.join(res['sources_down']))
+    return '\n'.join(lines)
+
+
+def start_cve(chat_id, user_id):
+    """بدء «اشرح CVE»: الجلسة بتستنى رقم الثغرة في الرسالة الجاية."""
+    sessions[user_id] = {'await': 'cveid'}
+    send(chat_id, ('🛡️ ابعت رقم الثغرة اللي عايز شرحها — بصيغة '
+                   'CVE-السنة-الرقم (مثال: CVE-2021-44228).\n\n'
+                   'هجيب سجلها على طول من قواعد الثغرات العامة '
+                   '(NVD وCVE.org وOSV) وأشرحها لك بالمصري:\n'
+                   '• 📌 دي إيه؟ 🎯 بتأثر على إيه؟\n'
+                   '• 📊 خطورتها (CVSS) وليه الدرجة دي\n'
+                   '• 🕳️ مبدأ استغلالها (شرح نظري دفاعي بس)\n'
+                   '• 🔧 تتصلح إزاي + روابط التصحيح\n\n'
+                   'أو دوس إلغاء.'), input_kb())
+
+
+def run_cve(chat_id, user_id, text):
+    """تنفيذ «اشرح CVE» — رقم مش سليم بيترفض بشرح والجلسة بتفضل
+    مستنية (نفس سلوك run_mailcheck)."""
+    cid = clean_cve_id(text)
+    if not cid:
+        sessions[user_id] = {'await': 'cveid'}
+        send(chat_id, ('الرقم ده مش بصيغة CVE سليمة — الصيغة: '
+                       'CVE-السنة-الرقم التسلسلي (مثال: '
+                       'CVE-2021-44228)، أو دوس إلغاء.'), input_kb())
+        return
+    send(chat_id, _cve_format_result(cve_lookup(cid)))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+# --------------------------- «انتهاء الشهادات والدومينات» (v19) --
+# وضعين في ميزة واحدة:
+# - فحص فوري جوه البوت (/expiry <دومين>): تاريخ انتهاء الشهادة من
+#   خادم الدومين نفسه (TLS handshake على 443) + تاريخ انتهاء
+#   التسجيل من RDAP الرسمي — نتيجة فورية بالمصري، زي /mailcheck.
+# - وضع workflow (tool=expiry من تدفق القائمة أو /expiry track):
+#   وظيفة expiry في scan.yml بتجيب نفس التواريخ وتبعت الحالة، ومع
+#   بادئة track: بتسجل الدومينات في expiry-watch.json على برانش
+#   intel-data للمتابعة اليومية (expirycheck.yml) — تنبيه عند
+#   عتبات 30/14/7 يوم وعند الانتهاء، مرة واحدة لكل مرحلة.
+# المصادر اتحقّق منها حيًا يوم البناء (الأدلة في TESTS-V19.md):
+# RDAP عبر https://rdap.org/domain/<d> (بيحوّل لسجل الـ TLD
+# الرسمي) وحدث «expiration»؛ والشهادة بـ ssl القياسية. تغطية
+# RDAP بتختلف حسب السجل — غياب حدث الانتهاء بيتصاغ «مش متاح».
+MAX_EXPIRY_DOMAINS = 20  # حد القائمة في التشغيلة — مكتوب في البطاقة
+EXPIRY_RDAP_URL = 'https://rdap.org/domain/%s'
+EXPIRY_RDAP_TIMEOUT = 25
+EXPIRY_CERT_TIMEOUT = 12
+
+
+def _expiry_rdap_parse(data):
+    """تاريخ انتهاء التسجيل من رد RDAP: حدث «expiration» أساسي و
+    «registrar expiration» بديل أخير — نفس منطق scanner/expiry_track."""
+    if not isinstance(data, dict):
+        return None
+    by_action = {}
+    for e in data.get('events') or []:
+        if not isinstance(e, dict):
+            continue
+        action = str(e.get('eventAction') or '').strip().lower()
+        if action and e.get('eventDate') and action not in by_action:
+            by_action[action] = e['eventDate']
+    raw = by_action.get('expiration') or by_action.get('registrar expiration')
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime('%Y-%m-%d')
+
+
+def expiry_rdap_date(domain):
+    """(تاريخ أو None, الحالة): 'ok'/'no-data'/'error' — RDAP رسمي."""
+    req = urllib.request.Request(
+        EXPIRY_RDAP_URL % domain,
+        headers={'User-Agent': 'dark-assessment-bot expiry-check'})
+    try:
+        with urllib.request.urlopen(req, timeout=EXPIRY_RDAP_TIMEOUT) as r:
+            data = json.loads(r.read().decode('utf-8', 'replace'))
+    except urllib.error.HTTPError as e:
+        return None, 'no-data' if e.code == 404 else 'error'
+    except Exception:
+        return None, 'error'
+    exp = _expiry_rdap_parse(data)
+    return (exp, 'ok') if exp else (None, 'no-data')
+
+
+def expiry_cert_date(domain):
+    """(تاريخ أو None, الحالة) — TLS handshake على 443 وقراءة
+    notAfter. عناوين IP الخاصة/المحلية بتترفض قبل الاتصال."""
+    try:
+        infos = socket.getaddrinfo(domain, 443, proto=socket.IPPROTO_TCP)
+    except Exception:
+        return None, 'error'
+    for info in infos:
+        try:
+            addr = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if addr.is_private or addr.is_loopback or addr.is_link_local \
+                or addr.is_reserved or addr.is_multicast:
+            return None, 'error'
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((domain, 443), timeout=EXPIRY_CERT_TIMEOUT) as s:
+            with ctx.wrap_socket(s, server_hostname=domain) as ss:
+                cert = ss.getpeercert()
+    except Exception:
+        return None, 'error'
+    notafter = (cert or {}).get('notAfter')
+    if not notafter:
+        return None, 'error'
+    try:
+        ts = ssl.cert_time_to_seconds(notafter)
+    except Exception:
+        return None, 'error'
+    return datetime.fromtimestamp(ts, timezone.utc).strftime('%Y-%m-%d'), 'ok'
+
+
+def _expiry_days(date_str):
+    if not date_str:
+        return None
+    try:
+        exp = datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+    return (exp.date() - datetime.now(timezone.utc).date()).days
+
+
+def expiry_status(domain, fetch_rdap=None, fetch_cert=None):
+    """حالة انتهاء دومين واحد (شهادة + تسجيل) — دوال الجلب قابلة
+    للاستبدال في الاختبارات."""
+    ce, cs = (fetch_cert or expiry_cert_date)(domain)
+    de, ds = (fetch_rdap or expiry_rdap_date)(domain)
+    return {'domain_name': domain,
+            'cert': {'expires': ce, 'state': cs, 'days': _expiry_days(ce)},
+            'domain': {'expires': de, 'state': ds, 'days': _expiry_days(de)}}
+
+
+def _expiry_kind_line(emoji, label, info):
+    if info['state'] == 'ok':
+        d = info['days']
+        if d < 0:
+            return '%s %s: انتهت يوم %s (من %d يوم)' % (emoji, label, info['expires'], -d)
+        if d == 0:
+            return '%s %s: بتنتهي النهاردة (%s)' % (emoji, label, info['expires'])
+        return '%s %s: بتنتهي يوم %s — فاضل %d يوم' % (emoji, label, info['expires'], d)
+    if info['state'] == 'no-data':
+        return '%s %s: السجل مش بينشر تاريخ انتهاء — مش متاح' % (emoji, label)
+    return '%s %s: تعذّر جلبها دلوقتي' % (emoji, label)
+
+
+def _expiry_format_status(st):
+    return ('⏰ %s\n%s\n%s' % (
+        st['domain_name'],
+        _expiry_kind_line('🔐', 'الشهادة', st['cert']),
+        _expiry_kind_line('🌐', 'تسجيل الدومين', st['domain'])))
+
+
+def run_expiry_status(chat_id, user_id, domains):
+    """الفحص الفوري: حالة كل دومين في رسالة واحدة (شهادة + تسجيل)."""
+    lines = ['⏰ حالة انتهاء الشهادات والدومينات:']
+    for d in domains:
+        lines.append('')
+        lines.append(_expiry_format_status(expiry_status(d)))
+    lines.append('')
+    lines.append('المصادر: شهادة TLS من خادم الدومين نفسه + تسجيل '
+                 'الدومين من RDAP الرسمي — فحص فوري من جوه البوت. '
+                 'للمتابعة اليومية بتنبيهات قبل الانتهاء سجّل '
+                 'دوميناتك بـ /expiry track.')
+    send(chat_id, '\n'.join(lines))
+    send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+def clean_expiry_target(raw, track=False):
+    """تحليل قائمة دومينات من رسالة واحدة (سطور أو فواصل) — v19.
+
+    كل رمز بيتنضّف بـ clean_domain نفسه؛ اللي مش دومين سليم بيتحط
+    في 'bad' عشان يتقال للمستخدم. بيرجع {'target', 'csv', 'domains',
+    'bad', 'too_many'} أو None لو مفيش ولا دومين سليم."""
+    text = (raw or '').strip()
+    if not text:
+        return None
+    parts = re.split(r'[\n,،;]+', text)
+    if len(parts) == 1:
+        parts = text.split()
+    domains, bad, seen = [], [], set()
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        d = clean_domain(p)
+        if d is None:
+            bad.append(p)
+        elif d not in seen:
+            seen.add(d)
+            domains.append(d)
+    if not domains:
+        return None
+    csv = ','.join(domains)
+    return {'target': ('track:' if track else '') + csv, 'csv': csv,
+            'domains': domains, 'bad': bad,
+            'too_many': len(domains) > MAX_EXPIRY_DOMAINS}
+
+
+def expiry_result_kb():
+    """أزرار نتيجة فحص الانتهاء. إعادة الفحص بكولباك rsx (من آخر
+    شغلانة انتهاء) — القائمة أطول من حد الكولباك 64 بايت."""
+    return kb([
+        [btn('🔄 إعادة فحص', 'rsx'), btn('📄 التقرير الكامل', 'm:report')],
+        [btn('⬅️ رجوع للقسم', 's:watch'), btn('🏠 القائمة الرئيسية', 's:home')],
+    ])
+
+
+def start_expiry_scan(chat_id, user_id, target):
+    """تشغيل وضع الانتهاء على GitHub Actions — بوابة الاعتماد:
+    كل دومين في القائمة لازم يكون معتمد بـ /approve الأول (نفس
+    قاعدة فحوص الدومينات كلها). الهدف بييجي جاهز من
+    clean_expiry_target (وبادئة track: لو التتبّع مطلوب — التسجيل
+    idempotent فإعادة الفحص بنفس الهدف آمنة)."""
+    track = target.startswith('track:')
+    csv = target[len('track:'):] if track else target
+    domains = [d for d in csv.split(',') if d]
+    unapproved = [d for d in domains if not is_approved(d)]
+    if unapproved:
+        send(chat_id, ('الدومينات دي مش معتمدة لسه: %s\n'
+                       'وضع الانتهاء بيشتغل على دوميناتك المعتمدة بس — '
+                       'اعتمد كل دومين بـ /approve <الدومين> (إقرار '
+                       'ملكية) وبعدين حاول تاني.' % '، '.join(unapproved)))
+        return
+    jid, err = dispatch('expiry', target, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        msg = ('🚀 اتشغل فحص الانتهاء رقم %d — %d دومين\n'
+               'الحالة (شهادة + تسجيل لكل دومين) هتوصلك هنا أول ما '
+               'تخلص.' % (jid, len(domains)))
+        if track:
+            msg += ('\n📌 التتبّع مفعّل: الدومينات دي هتتسجل للمتابعة '
+                    'اليومية — تنبيه عند 30 و14 و7 يوم قبل انتهاء أي '
+                    'شهادة أو تسجيل، وعند الانتهاء نفسه.')
+        send(chat_id, msg, expiry_result_kb())
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+# --------------------------------------- «فرق الفحوصات» (v15) --
+# مقارنة آخر فحصين مكتملين لنفس الموقع: إيه ظهر جديد 🆕، إيه اتصلح/
+# اختفى ✅، إيه اتغيرت خطورته ⬆️⬇️ — من findings.json الموحد اللي
+# summarize.py بيكتبه في artifact كل تشغيلة فحص موقع (run_files بيقراه
+# بنفس طريق v9 الآمن). المقارنة بتتم جوه البوت على الملفين الجاهزين —
+# مفيش workflow جديد ولا فحص جديد.
+#
+# هوية النتيجة (المفتاح): (أول أداة مبلغة + عنوان مطبّع + الهدف) من
+# حقول النتيجة الموحدة نفسها (tools/title/target) — دي أكثر الحقول
+# ثباتًا عبر التشغيلات: العنوان بييجي من شرح ثابت (explainer) في أغلب
+# الحالات، والهدف هو المسار/المضيف اللي النتيجة عليه، وأول أداة في
+# القائمة هي أول منتِج للنتيجة في ترتيب التجميع الثابت. القائمة
+# الكاملة للأدوات مش في المفتاح عشان انضمام أداة تانية لنفس النتيجة
+# في فحص لاحق ميعملش «جديد + اختفى» وهمي. الحد الصادق: لو صياغة
+# عنوان نتيجة اتغيرت بين نسخ الماسحات، النتيجة هتظهر «اتصلحت» +
+# «ظهرت جديدة» بدل «اتغيرت» — موثّق في TESTS-V15.md.
+DIFF_EXCLUDED_KINDS = ('numbers', 'leaks', 'selfreport', 'identity', 'code')
+DIFF_SEV_RANK = {'حرجة': 5, 'عالية': 4, 'متوسطة': 3, 'منخفضة': 2, 'معلوماتية': 1}
+DIFF_PAGE_LINES = 10
+
+
+def _diff_norm_text(text):
+    """تطبيع نص للمقارنة: حروف صغيرة + مسافات موحدة + شيل علامات ترقيم
+    من الطرفين — عشان اختلافات شكلية بسيطة متعملش فروق وهمية."""
+    t = re.sub(r'\s+', ' ', (text or '').strip().lower())
+    return t.strip(' \t-—–·•:;,.،؛')
+
+
+def _diff_norm_target(target):
+    """تطبيع الهدف: من غير scheme، حروف صغيرة، ومن غير / أخيرة (إلا
+    الجذر نفسه) — /login و /login/ نفس الهدف."""
+    t = (target or '').strip().lower()
+    t = re.sub(r'^https?://', '', t)
+    if len(t) > 1:
+        t = t.rstrip('/')
+    return t
+
+
+def diff_finding_key(f):
+    """مفتاح هوية النتيجة الموحدة عبر التشغيلات:
+    (أول أداة مبلغة، العنوان المطبّع، الهدف المطبّع)."""
+    tools = f.get('tools') or []
+    tool = (str(tools[0]).strip().lower() if tools else '')
+    return (tool, _diff_norm_text(f.get('title'))[:80],
+            _diff_norm_target(f.get('target')))
+
+
+def _diff_rank(f):
+    return DIFF_SEV_RANK.get(f.get('severity'), 0)
+
+
+def _diff_index(findings):
+    """فهرس النتائج بالمفتاح. لو مفتاح اتكرر جوه نفس التشغيلة (نفس
+    الأداة والعنوان والهدف من أكتر من دليل) بنحتفظ بالأخطر — هو اللي
+    يهم في المقارنة."""
+    idx = {}
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        k = diff_finding_key(f)
+        cur = idx.get(k)
+        if cur is None or _diff_rank(f) > _diff_rank(cur):
+            idx[k] = f
+    return idx
+
+
+def _diff_sort_key(f):
+    return (-_diff_rank(f), _diff_norm_text(f.get('title')))
+
+
+def compute_scan_diff(old_findings, new_findings):
+    """الفرق بين قائمتي نتائج موحدة (الأقدم ← الأحدث):
+    new = ظهر في الأحدث بس، resolved = كان في الأقدم واختفى،
+    changed = نفس المفتاح بخطورة مختلفة (أزواج أقدم/أحدث)،
+    unchanged = عدد الثابت بنفس الخطورة (بيتعرض كرقم بس)."""
+    old_i = _diff_index(old_findings)
+    new_i = _diff_index(new_findings)
+    new_items = sorted((new_i[k] for k in new_i if k not in old_i),
+                       key=_diff_sort_key)
+    resolved = sorted((old_i[k] for k in old_i if k not in new_i),
+                      key=_diff_sort_key)
+    changed = sorted(((old_i[k], new_i[k]) for k in new_i
+                      if k in old_i and _diff_rank(old_i[k]) != _diff_rank(new_i[k])),
+                     key=lambda pair: _diff_sort_key(pair[1]))
+    unchanged = len([k for k in new_i
+                     if k in old_i and _diff_rank(old_i[k]) == _diff_rank(new_i[k])])
+    return {'new': new_items, 'resolved': resolved, 'changed': changed,
+            'unchanged': unchanged}
+
+
+def _diff_scores(d):
+    """نقاط التدهور والتحسن لحكم الفرق: الجديد بيوزن بخطورته، والمتصلح
+    بيوزن بخطورته اللي كانت، وتغيّر الخطورة بيوزن بالفرق."""
+    worsen = sum(_diff_rank(f) for f in d['new'])
+    worsen += sum(max(0, _diff_rank(n) - _diff_rank(o)) for o, n in d['changed'])
+    improve = sum(_diff_rank(f) for f in d['resolved'])
+    improve += sum(max(0, _diff_rank(o) - _diff_rank(n)) for o, n in d['changed'])
+    return worsen, improve
+
+
+def diff_verdict_line(d):
+    """سطر الحكم: اتحسن/اتدهور/زي ما هو — من موازنة النقاط فوق."""
+    if not d['new'] and not d['resolved'] and not d['changed']:
+        return '✅ الحكم: مفيش أي فرق — الفحصان طالعين بنفس النتائج بالظبط.'
+    worsen, improve = _diff_scores(d)
+    if worsen > improve:
+        return '📉 الحكم: الموقع اتدهور — اللي ظهر جديد/بقى أخطر أكتر من اللي اتصلح.'
+    if improve > worsen:
+        return '📈 الحكم: الموقع اتحسّن — اللي اتصلح/اختفى أكتر من اللي ظهر جديد.'
+    return '⚖️ الحكم: الحالة العامة زي ما هي تقريبًا — التغييرات اللي راحت واللي جت متوازنة.'
+
+
+def _diff_finding_line(f, mark):
+    tools = '/'.join(str(t) for t in (f.get('tools') or [])) or '؟'
+    title = (f.get('title') or 'نتيجة من غير عنوان')[:100]
+    target = f.get('target') or ''
+    line = '%s [%s] %s — (%s)' % (mark, f.get('severity') or '؟', title, tools)
+    if target:
+        line += ' — الهدف: %s' % target[:60]
+    return line
+
+
+def build_diff_lines(d):
+    """أسطر تفاصيل الفرق مرقمة بصفحات زي findings.txt: الجديد الأول
+    (بترتيب الخطورة)، بعده اللي اتغيرت خطورته، وبعده اللي اتصلح."""
+    lines = []
+    if d['new']:
+        lines.append('—— 🆕 ظهر جديد (%d) ——' % len(d['new']))
+        lines += [_diff_finding_line(f, '🆕') for f in d['new']]
+    if d['changed']:
+        lines.append('—— 🔀 اتغيرت خطورته (%d) ——' % len(d['changed']))
+        for o, n in d['changed']:
+            arrow = '⬆️' if _diff_rank(n) > _diff_rank(o) else '⬇️'
+            lines.append('%s — كانت %s وبقت %s %s' % (
+                _diff_finding_line(n, '🔀'), o.get('severity') or '؟',
+                n.get('severity') or '؟', arrow))
+    if d['resolved']:
+        lines.append('—— ✅ اتصلح/اختفى (%d) ——' % len(d['resolved']))
+        lines += [_diff_finding_line(f, '✅') for f in d['resolved']]
+    return lines
+
+
+def _diff_scan_findings(files):
+    """نتائج موحدة صالحة للمقارنة من ملفات تشغيلة، أو None: لازم
+    findings.json موجود وشكله شكل فحص موقع (قائمة findings) وأداته
+    مش من الأوضاع المستبعدة — فحوصات الأرقام/التسريبات/البصمة
+    ملفاتها الموحدة بشكل تاني ومش بتتقارن هنا."""
+    fj = (files or {}).get('findings_json')
+    if not isinstance(fj, dict):
+        return None
+    if fj.get('tool') in DIFF_EXCLUDED_KINDS:
+        return None
+    fl = fj.get('findings')
+    if not isinstance(fl, list):
+        return None
+    return [f for f in fl if isinstance(f, dict)]
+
+
+def _diff_eligible(user_id, domain=None):
+    """شغلانات فحص موقع مكتملة (بعد التحديث من GitHub)، الأحدث أولًا —
+    اختياريًا لدومين معيّن. الأوضاع المستبعدة (أرقام/تسريبات/بصمة/
+    هوية/كود) مش فحوصات مواقع ومش بتتدخل في المقارنة."""
+    rows = [sweep_job(j) for j in list_jobs(user_id, 30)]
+    elig = [j for j in rows
+            if j[5] == 'done' and j[3] in TOOL_NAMES
+            and j[3] not in DIFF_EXCLUDED_KINDS]
+    if domain:
+        elig = [j for j in elig if j[4] == domain]
+    return rows, elig
+
+
+def start_diff(chat_id, user_id, domain=None):
+    """«فرق الفحوصات»: ملخص الفرق بين آخر فحصين مكتملين لنفس الموقع
+    في رسالة، وتفاصيله بصفحات (dfp:) لو فيه فروق تتكتب."""
+    rows, elig = _diff_eligible(user_id, domain)
+    if domain is None:
+        if not elig:
+            if not rows:
+                send(chat_id, 'مفيش فحوصات لسه عشان أقارن بينها. اعمل فحص موقع الأول بـ /fullscan أو /scan.')
+            else:
+                send(chat_id, 'الفرق بيتحسب على فحوصات المواقع بس — فحوصاتك اللي فاتت '
+                              'كلها من أوضاع مش بتتقارن (أرقام/تسريبات/بصمة/هوية/كود). '
+                              'اعمل فحص موقع مرتين لنفس الدومين وبعدين قارن بـ /diff.')
+            return
+        domain = elig[0][4]
+    cands = [j for j in elig if j[4] == domain]
+    if not cands:
+        others = [j for j in rows if j[4] == domain and j[3] in DIFF_EXCLUDED_KINDS]
+        if others:
+            send(chat_id, 'اللي لقيته لـ %s مش فحوصات مواقع (أرقام/تسريبات/بصمة/هوية/كود) — '
+                          'الفرق بيتحسب على فحوصات المواقع بس. اعمل فحص موقع مرتين وبعدين قارن.' % domain)
+        else:
+            send(chat_id, 'مفيش فحص موقع مكتمل لـ %s لسه — اعمل فحصين الأول وبعدين قارن بـ /diff.' % domain)
+        return
+    picked = []
+    last_err = None
+    for j in cands:
+        rid = resolve_run(j)
+        if not rid:
+            continue
+        files = run_files(rid)
+        fl = _diff_scan_findings(files)
+        if fl is None:
+            if files.get('error'):
+                last_err = files['error']
+            continue
+        picked.append((j, rid, fl))
+        if len(picked) == 2:
+            break
+    if len(picked) < 2:
+        msg = ('محتاج فحصين على الأقل لنفس الموقع عشان أقارن — لقيت %d بس لـ %s '
+               'بنتائج موحدة متاحة. اعمل فحص جديد لنفس الدومين وبعدين قارن.'
+               % (len(picked), domain))
+        if last_err:
+            msg += '\nملحوظة: ملفات تشغيلة منهم مش متاحة دلوقتي (%s)' % last_err
+        send(chat_id, msg)
+        return
+    (new_j, new_rid, new_fl), (old_j, old_rid, old_fl) = picked[0], picked[1]
+    d = compute_scan_diff(old_fl, new_fl)
+    fmt_t = '%Y-%m-%d %H:%M'
+    out = ['🔀 فرق الفحوصات — %s' % domain,
+           'الفحص الأقدم: #%d (%s — %s)' % (old_j[0], old_j[3],
+                                            time.strftime(fmt_t, time.localtime(old_j[6]))),
+           'الفحص الأحدث: #%d (%s — %s)' % (new_j[0], new_j[3],
+                                            time.strftime(fmt_t, time.localtime(new_j[6]))),
+           '🆕 ظهر جديد: %d' % len(d['new']),
+           '✅ اتصلح/اختفى: %d' % len(d['resolved']),
+           '🔀 اتغيرت خطورته: %d' % len(d['changed']),
+           '➖ من غير تغيير: %d' % d['unchanged'],
+           diff_verdict_line(d)]
+    lines = build_diff_lines(d)
+    kb_rows = []
+    if lines:
+        kb_rows.append([btn('📄 تفاصيل الفرق', 'dfp:%d:%d:1' % (old_rid, new_rid))])
+    kb_rows.append([btn('🏠 القائمة الرئيسية', 's:home')])
+    send(chat_id, '\n'.join(out), kb(kb_rows))
+
+
+def show_diff_page(cb, chat_id, msg_id, old_run, new_run, page):
+    """صفحة من تفاصيل الفرق: بتعيد حساب الفرق من findings.json بتاع
+    التشغيلتين (الكاش بيخليها رخيصة) وبتعرض 10 أسطر في الصفحة بنفس
+    أسلوب صفحات النتائج (pg:) — من غير أي حالة محفوظة."""
+    files_o = run_files(old_run)
+    files_n = run_files(new_run)
+    old_fl = _diff_scan_findings(files_o)
+    new_fl = _diff_scan_findings(files_n)
+    if old_fl is None or new_fl is None:
+        err = files_o.get('error') or files_n.get('error')
+        answer_cb(cb['id'], 'تفاصيل الفرق ما اتفتحتش — بعتلك السبب في رسالة ⚠️')
+        if err:
+            send(chat_id, '⚠️ مش قادر أفتح تفاصيل الفرق دلوقتي.\n'
+                          'السبب: %s\n'
+                          'جرّب تاني كمان شوية — أو قارن من جديد بـ /diff.' % err)
+        else:
+            send(chat_id, '⚠️ ملفات واحدة من التشغيلتين مفيهاش نتائج موحدة '
+                          'صالحة للمقارنة (ممكن تكون قديمة من قبل توحيد '
+                          'النتائج). اعمل فحصين جداد وقارن بينهم.')
+        return
+    lines = build_diff_lines(compute_scan_diff(old_fl, new_fl))
+    if not lines:
+        answer_cb(cb['id'], 'مفيش فروق تتكتب — الفحصان زي بعض.')
+        return
+    pages = max(1, (len(lines) + DIFF_PAGE_LINES - 1) // DIFF_PAGE_LINES)
+    page = min(max(1, page), pages)
+    chunk = lines[(page - 1) * DIFF_PAGE_LINES: page * DIFF_PAGE_LINES]
+    header = '📄 صفحة %d من %d — تفاصيل الفرق (%d سطر)' % (page, pages, len(lines))
+    body = header + '\n' + '\n'.join(chunk)
+    row = []
+    if page > 1:
+        row.append(btn('⬅️ رجوع', 'dfp:%d:%d:%d' % (old_run, new_run, page - 1)))
+    row.append(btn('%d/%d' % (page, pages), 'pgn:'))
+    if page < pages:
+        row.append(btn('التالي ⏭', 'dfp:%d:%d:%d' % (old_run, new_run, page + 1)))
+    answer_cb(cb['id'])
+    if msg_id:
+        edit(chat_id, msg_id, body, kb([row, [btn('🏠 القائمة الرئيسية', 's:home')]]))
+
+
 def start_scan(chat_id, user_id, tool, domain):
     """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
@@ -1691,6 +3849,16 @@ def start_scan(chat_id, user_id, tool, domain):
                  % (len(parsed['ids']), MAX_LEAK_IDS))
         else:
             send(chat_id, 'قائمة المعرّفات مش سليمة — ابعت إيميلات (name@mail.com) و/أو أرقام دولية (+20...)، واحد في كل سطر أو بينهم فواصل.')
+        return
+    if tool == 'selfreport':
+        parsed = clean_selfreport_target(domain)
+        if parsed and not parsed['too_many']:
+            start_selfreport_scan(chat_id, user_id, parsed['target'])
+        elif parsed and parsed['too_many']:
+            send(chat_id, 'القائمة عدت حدود التشغيلة الواحدة — %s. قلّل العدد وحاول تاني.'
+                 % selfreport_over_text(parsed))
+        else:
+            send(chat_id, 'قائمة المعرّفات مش سليمة — ابعت أسماء مستخدمين و/أو إيميلات و/أو أرقام، واحد في كل سطر أو بينهم فواصل.')
         return
     if tool == 'code':
         slug = clean_repo(domain)
@@ -1782,6 +3950,14 @@ def handle_command(chat_id, user_id, text):
                 send(chat_id, 'القائمة فيها %d معرّف — الحد الأقصى %d معرّفات في التشغيلة الواحدة.' % (len(parsed['ids']), MAX_LEAK_IDS))
             else:
                 send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها بعد leaks إيميلات و/أو أرقام دولية مفصولة بفواصل.')
+        elif len(args) >= 2 and args[0] == 'selfreport':
+            parsed = clean_selfreport_target(' '.join(args[1:]))
+            if parsed and not parsed['too_many']:
+                start_selfreport_scan(chat_id, user_id, parsed['target'])
+            elif parsed:
+                send(chat_id, 'القائمة عدت حدود التشغيلة الواحدة — %s.' % selfreport_over_text(parsed))
+            else:
+                send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها بعد selfreport أسماء و/أو إيميلات و/أو أرقام مفصولة بفواصل.')
         elif len(args) >= 2 and args[0] in TOOL_NAMES:
             d = clean_domain(args[1])
             if not d:
@@ -1872,6 +4048,12 @@ def handle_command(chat_id, user_id, text):
                     start_leaks_scan(chat_id, user_id, parsed['target'])
                 else:
                     send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها إيميلات و/أو أرقام دولية مفصولة بفواصل/سطور.')
+            elif args[0] == 'selfreport':
+                parsed = clean_selfreport_target(' '.join(args[1:]))
+                if parsed and not parsed['too_many']:
+                    start_selfreport_scan(chat_id, user_id, parsed['target'])
+                else:
+                    send(chat_id, 'قائمة المعرّفات مش سليمة — ابعتها أسماء و/أو إيميلات و/أو أرقام مفصولة بفواصل/سطور.')
             elif args[0] == 'code':
                 slug = clean_repo(args[1])
                 if slug:
@@ -1902,6 +4084,8 @@ def handle_command(chat_id, user_id, text):
                 start_numbers_scan(chat_id, user_id, j[4])
             elif j[3] == 'leaks':
                 start_leaks_scan(chat_id, user_id, j[4])
+            elif j[3] == 'selfreport':
+                start_selfreport_scan(chat_id, user_id, j[4])
             else:
                 start_scan(chat_id, user_id, j[3], j[4])
     elif cmd == '/code':
@@ -1952,6 +4136,17 @@ def handle_command(chat_id, user_id, text):
             if parsed['bad']:
                 send(chat_id, '⚠️ اتجاهلت %d مدخل مش إيميل ولا رقم: %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
             start_leaks_scan(chat_id, user_id, parsed['target'])
+    elif cmd == '/selfreport':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        parsed = clean_selfreport_target(raw) if raw else None
+        if not parsed:
+            send(chat_id, 'استخدمها كده: /selfreport وبعدها معرّفاتك مخلوطة — واحد في كل سطر أو بينهم فواصل: أسماء مستخدمين (لحد %d) + إيميلات (لحد %d) + أرقام (لحد %d). البوت بيصنّف كل سطر لوحده وبيعمل تقرير بصمة موحّد واحد (حسابات علنية + تسريبات + بصمة أرقام + نظرة عامة على تعرّضك).' % (MAX_SELF_USERNAMES, MAX_SELF_EMAILS, MAX_SELF_PHONES))
+        elif parsed['too_many']:
+            send(chat_id, 'القائمة عدت حدود التشغيلة الواحدة — %s. قلّل العدد وحاول تاني.' % selfreport_over_text(parsed))
+        else:
+            if parsed['bad']:
+                send(chat_id, '⚠️ اتجاهلت %d مدخل مش بيتصنف (مش اسم ولا إيميل ولا رقم): %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
+            start_selfreport_scan(chat_id, user_id, parsed['target'])
     elif cmd == '/passcheck':
         start_passcheck(chat_id, user_id)
     elif cmd == '/linkcheck':
@@ -1960,6 +4155,42 @@ def handle_command(chat_id, user_id, text):
             run_linkcheck(chat_id, user_id, raw)
         else:
             start_linkcheck(chat_id, user_id)
+    elif cmd == '/filecheck':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        if raw.strip():
+            run_filecheck_hash(chat_id, user_id, raw)
+        else:
+            start_filecheck(chat_id, user_id)
+    elif cmd == '/mailcheck':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        if raw.strip():
+            run_mailcheck(chat_id, user_id, raw)
+        else:
+            start_mailcheck(chat_id, user_id)
+    elif cmd == '/cve':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        if raw.strip():
+            run_cve(chat_id, user_id, raw)
+        else:
+            start_cve(chat_id, user_id)
+    elif cmd == '/expiry':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        track = False
+        if raw.startswith('track '):
+            track = True
+            raw = raw[len('track '):]
+        parsed = clean_expiry_target(raw, track=track) if raw else None
+        if not parsed:
+            send(chat_id, 'استخدمها كده: /expiry وبعده دومين — فحص فوري هنا: شهادة الدومين فاضل عليها كام يوم وتسجيله بينتهي إمتى (من RDAP الرسمي). وللمتابعة اليومية لدوميناتك المعتمدة (لحد %d دومين): /expiry track وبعدها الدومينات، واحد في كل سطر أو بينهم فواصل — هتتسجل وتنبيهات هتوصلك عند 30 و14 و7 يوم قبل الانتهاء.' % MAX_EXPIRY_DOMAINS)
+        elif parsed['too_many']:
+            send(chat_id, 'القائمة فيها %d دومين — الحد الأقصى %d دومين في التشغيلة الواحدة.' % (len(parsed['domains']), MAX_EXPIRY_DOMAINS))
+        else:
+            if parsed['bad']:
+                send(chat_id, '⚠️ اتجاهلت %d مدخل مش دومين سليم: %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
+            if track:
+                start_expiry_scan(chat_id, user_id, parsed['target'])
+            else:
+                run_expiry_status(chat_id, user_id, parsed['domains'])
     elif cmd == '/watch':
         if len(args) >= 1:
             d = clean_domain(args[0])
@@ -1989,6 +4220,15 @@ def handle_command(chat_id, user_id, text):
                                    'لو وصلتك نتيجة منها تجاهلها.' % j[0]))
         else:
             send(chat_id, 'استخدمها كده: /cancel <رقم الشغلانة من /jobs>')
+    elif cmd == '/diff':
+        if len(args) >= 1:
+            d = clean_domain(args[0])
+            if not d:
+                send(chat_id, 'استخدمها كده: /diff example.com — أو /diff لوحدها وبتقارن آخر موقع اتفحص.')
+            else:
+                start_diff(chat_id, user_id, d)
+        else:
+            start_diff(chat_id, user_id)
     elif cmd == '/report':
         j = latest_job(user_id)
         if not j:
@@ -2001,13 +4241,17 @@ def handle_command(chat_id, user_id, text):
             return
         files = run_files(rid)
         if files.get('report_ar'):
-            tg_document(chat_id, 'report-ar-%s.txt' % (j[3] if j[3] in ('numbers', 'leaks') else j[4]),
+            tg_document(chat_id, 'report-ar-%s.txt' % (j[3] if j[3] in ('numbers', 'leaks', 'selfreport') else j[4]),
                         files['report_ar'],
                         '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], target_label(j[3], j[4])))
             # v11: نفس التقرير نسخة PDF منسّقة — زرار يبعتها كمستند
+            # v15: ولو آخر فحص فحص موقع، زرار «الفرق عن آخر فحص» جنبه
+            rep_row = [btn('📄 تقرير PDF', 'pdf:%d' % rid)]
+            if j[3] in TOOL_NAMES and j[3] not in DIFF_EXCLUDED_KINDS:
+                rep_row.append(btn('🔀 الفرق عن آخر فحص', 'df:%s' % j[4]))
             send(chat_id, 'ولو عايز نفس التقرير نسخة PDF منسّقة جاهزة '
                           'للمشاركة أو الطباعة:',
-                 kb([[btn('📄 تقرير PDF', 'pdf:%d' % rid)]]))
+                 kb([rep_row]))
         elif files.get('error'):
             # v9: سبب تقني واضح بدل رسالة عامة
             send(chat_id, '⚠️ ملف التقرير مش متاح دلوقتي.\nالسبب: %s' % files['error'])
@@ -2095,6 +4339,10 @@ def handle_callback(cb):
                 start_numbers_scan(chat_id, user_id, target)
             elif mode == 'leaks':
                 start_leaks_scan(chat_id, user_id, target)
+            elif mode == 'selfreport':
+                start_selfreport_scan(chat_id, user_id, target)
+            elif mode == 'expiry':
+                start_expiry_scan(chat_id, user_id, target)
             else:
                 start_scan(chat_id, user_id, mode, target)
         else:
@@ -2129,6 +4377,21 @@ def handle_callback(cb):
         else:
             answer_cb(cb['id'], 'مفيش فحص أرقام مستني تأكيد.')
         return
+    if data == 'cfmx':
+        # v19: تأكيد فحص الانتهاء + تسجيل الدومينات للمتابعة اليومية
+        # (نفس نمط cfmt/cfmn — بادئة track: على الهدف).
+        sess = sessions.get(user_id, {})
+        if (sess.get('await') == 'confirm' and sess.get('mode') == 'expiry'
+                and sess.get('target')):
+            target = sess['target']
+            sessions.pop(user_id, None)
+            answer_cb(cb['id'], 'بيتشغل مع تتبّع الانتهاء…')
+            if not target.startswith('track:'):
+                target = 'track:' + target
+            start_expiry_scan(chat_id, user_id, target)
+        else:
+            answer_cb(cb['id'], 'مفيش فحص انتهاء مستني تأكيد.')
+        return
     if data.startswith('pgn:'):
         answer_cb(cb['id'], 'دي الصفحة الحالية 📄')
         return
@@ -2152,6 +4415,21 @@ def handle_callback(cb):
             send_report_pdf(cb, chat_id, int(parts[1]))
         else:
             answer_cb(cb['id'], 'زر الـ PDF ده مش سليم.')
+        return
+    if data.startswith('dfp:'):
+        parts = data.split(':')
+        if len(parts) == 4 and all(p.isdigit() for p in parts[1:]):
+            show_diff_page(cb, chat_id, msg_id, int(parts[1]), int(parts[2]), int(parts[3]))
+        else:
+            answer_cb(cb['id'], 'زر تفاصيل الفرق ده مش سليم.')
+        return
+    if data.startswith('df:'):
+        domain = clean_domain(data[3:])
+        if domain:
+            answer_cb(cb['id'], 'بيقارن آخر فحصين…')
+            start_diff(chat_id, user_id, domain)
+        else:
+            answer_cb(cb['id'], 'زر الفرق ده مش سليم.')
         return
     if data.startswith('m:'):
         where = data[2:]
@@ -2198,6 +4476,9 @@ def handle_callback(cb):
         elif tool == 'leaks':
             # الإقرار هنا لوضع التسريبات كله (المفتاح 'leaks')، والقائمة في الجلسة
             start_leaks_scan(chat_id, user_id, sess.get('domain') or '')
+        elif tool == 'selfreport':
+            # الإقرار هنا لوضع البصمة كله (المفتاح 'selfreport')، والقائمة في الجلسة
+            start_selfreport_scan(chat_id, user_id, sess.get('domain') or '')
         elif tool:
             start_scan(chat_id, user_id, tool, domain)
         else:
@@ -2220,6 +4501,25 @@ def handle_callback(cb):
             start_leaks_scan(chat_id, user_id, rows[0][4])
         else:
             answer_cb(cb['id'], 'مفيش فحص تسريبات فات يتعاد.')
+        return
+    if data == 'rss':
+        # إعادة آخر تقرير بصمة — الهدف القانوني الكامل في سجل الشغلانة
+        rows = [x for x in list_jobs(user_id, 15) if x[3] == 'selfreport']
+        if rows:
+            answer_cb(cb['id'], 'بيعيد الفحص…')
+            start_selfreport_scan(chat_id, user_id, rows[0][4])
+        else:
+            answer_cb(cb['id'], 'مفيش تقرير بصمة فات يتعاد.')
+        return
+    if data == 'rsx':
+        # إعادة آخر فحص انتهاء — الهدف القانوني الكامل (وبادئة التتبّع)
+        # في سجل الشغلانة، زي rsl/rss.
+        rows = [x for x in list_jobs(user_id, 15) if x[3] == 'expiry']
+        if rows:
+            answer_cb(cb['id'], 'بيعيد الفحص…')
+            start_expiry_scan(chat_id, user_id, rows[0][4])
+        else:
+            answer_cb(cb['id'], 'مفيش فحص انتهاء فات يتعاد.')
         return
     if data.startswith('rs:'):
         parts = data.split(':', 2)
@@ -2270,7 +4570,8 @@ def show_page(cb, chat_id, msg_id, run_id, page):
         # شغلانة الأرقام/التسريبات: هدفها قائمة طويلة — إعادة الفحص بـ
         # rsn/rsl مش rs: (حد 64 بايت)
         rs_cb = ('rsn' if j[0] == 'numbers' else
-                 'rsl' if j[0] == 'leaks' else 'rs:%s:%s' % (j[0], j[1]))
+                 'rsl' if j[0] == 'leaks' else
+                 'rss' if j[0] == 'selfreport' else 'rs:%s:%s' % (j[0], j[1]))
         extra = [btn('🔄 إعادة فحص', rs_cb),
                  btn('📄 التقرير الكامل', 'm:report'),
                  btn('🏠 القائمة الرئيسية', 's:home')]
@@ -2330,7 +4631,8 @@ def show_explained_page(cb, chat_id, msg_id, run_id, page):
         conn.close()
     if j:
         rs_cb = ('rsn' if j[0] == 'numbers' else
-                 'rsl' if j[0] == 'leaks' else 'rs:%s:%s' % (j[0], j[1]))
+                 'rsl' if j[0] == 'leaks' else
+                 'rss' if j[0] == 'selfreport' else 'rs:%s:%s' % (j[0], j[1]))
         extra.insert(0, btn('🔄 إعادة فحص', rs_cb))
     answer_cb(cb['id'])
     if msg_id:
@@ -2401,6 +4703,26 @@ def handle_message(chat_id, user_id, text):
         sessions.pop(user_id, None)
         run_linkcheck(chat_id, user_id, t)
         return
+    # «فحص ملف مشبوه» (v16): الجلسة مستنية هاش ملزوق — بيتحقق من صيغته
+    # وبيتفحص فورياً جوه البوت (CIRCL) ومفيش أي حاجة بتتخزن. (الملف نفسه
+    # لو اتبعت كمستند بيوصّل من process_update لـ handle_file_document.)
+    if sess and sess.get('await') == 'filehash':
+        sessions.pop(user_id, None)
+        run_filecheck_hash(chat_id, user_id, t)
+        return
+    # «حماية إيميل الدومين» (v17): الجلسة مستنية الدومين — بيتنضّف
+    # وبيتفحص فورياً جوه البوت (سجلات DNS العامة عبر DoH) ومفيش أي
+    # حاجة بتتخزن.
+    if sess and sess.get('await') == 'maildomain':
+        sessions.pop(user_id, None)
+        run_mailcheck(chat_id, user_id, t)
+        return
+    # «اشرح CVE» (v18): الجلسة مستنية رقم الثغرة — بيتنضّف وبيتشرح
+    # فورياً جوه البوت (NVD + CVE.org + OSV) ومفيش أي حاجة بتتخزن.
+    if sess and sess.get('await') == 'cveid':
+        sessions.pop(user_id, None)
+        run_cve(chat_id, user_id, t)
+        return
     # تدفق القائمة الموجه: الوضع مستني إدخال الهدف
     if sess and sess.get('await') == 'input' and sess.get('mode'):
         mode = sess['mode']
@@ -2439,6 +4761,34 @@ def handle_message(chat_id, user_id, text):
                 if parsed['bad']:
                     note = '\n⚠️ اتجاهلت %d مدخل مش رقم: %s' % (
                         len(parsed['bad']), '، '.join(parsed['bad'][:5]))
+        elif mode == 'selfreport':
+            parsed = clean_selfreport_target(t)
+            if not parsed:
+                target = None
+                err = 'القائمة مش سليمة — ابعت أسماء مستخدمين و/أو إيميلات و/أو أرقام، واحد في كل سطر أو بينهم فواصل. أو دوس إلغاء.'
+            elif parsed['too_many']:
+                target = None
+                err = 'القائمة عدت حدود التشغيلة الواحدة — %s. قلّل العدد وحاول تاني، أو دوس إلغاء.' % selfreport_over_text(parsed)
+            else:
+                target = parsed['target']
+                err = ''
+                if parsed['bad']:
+                    note = '\n⚠️ اتجاهلت %d مدخل مش بيتصنف (مش اسم ولا إيميل ولا رقم): %s' % (
+                        len(parsed['bad']), '، '.join(parsed['bad'][:5]))
+        elif mode == 'expiry':
+            parsed = clean_expiry_target(t)
+            if not parsed:
+                target = None
+                err = 'القائمة مش سليمة — ابعت دومينات بصيغة example.com، واحد في كل سطر أو بينهم فواصل. أو دوس إلغاء.'
+            elif parsed['too_many']:
+                target = None
+                err = 'القائمة فيها %d دومين — الحد الأقصى %d دومين في التشغيلة الواحدة. قلّل العدد وحاول تاني، أو دوس إلغاء.' % (len(parsed['domains']), MAX_EXPIRY_DOMAINS)
+            else:
+                target = parsed['target']
+                err = ''
+                if parsed['bad']:
+                    note = '\n⚠️ اتجاهلت %d مدخل مش دومين سليم: %s' % (
+                        len(parsed['bad']), '، '.join(parsed['bad'][:5]))
         else:
             target = clean_domain(t)
             err = 'الدومين ده مش سليم — اكتبه بصيغة example.com من غير http ومن غير مسارات. أو دوس إلغاء.'
@@ -2462,6 +4812,28 @@ def handle_message(chat_id, user_id, text):
             note += ('\n📌 ولو دوست «تأكيد + تتبّع التسريبات» الإيميلات '
                      'هتتسجل للمتابعة الأسبوعية — أي اختراق جديد يظهر '
                      'فيه أي إيميل منها هيوصلك تنبيه.')
+        elif mode == 'selfreport':
+            _u, _e, _p = parse_selfreport_target(target)
+            _bits = []
+            if _u:
+                _bits.append('%d اسم مستخدم (%s)' % (len(_u), '، '.join(_u[:3])))
+            if _e:
+                _bits.append('%d إيميل (%s)' % (len(_e), '، '.join(_e[:3])))
+            if _p:
+                _bits.append('%d رقم (%s)' % (len(_p), '، '.join(_p[:3])))
+            target_disp = 'بصمتك الرقمية: ' + ' + '.join(_bits)
+            _absent = [x for x, lst in (('أسماء المستخدمين', _u), ('الإيميلات', _e), ('الأرقام', _p)) if not lst]
+            if _absent:
+                note += ('\nℹ️ %s مش مدخلة — أقسامها هتتخطّى في التقرير '
+                         'وهتتكتب «مش مدخلة» في النظرة العامة.' % ' و'.join(_absent))
+        elif mode == 'expiry':
+            _doms = target.split(',')
+            target_disp = 'قائمة دومينات (%d دومين): %s%s' % (
+                len(_doms), '، '.join(_doms[:3]), '…' if len(_doms) > 3 else '')
+            note += ('\n📌 ولو دوست «تأكيد + تتبّع الانتهاء» الدومينات '
+                     'هتتسجل للمتابعة اليومية — تنبيه عند 30 و14 و7 '
+                     'يوم قبل انتهاء أي شهادة أو تسجيل، وعند الانتهاء '
+                     'نفسه. التشغيل بيحتاج كل دومين معتمد بـ /approve.')
         else:
             target_disp = target
         send(chat_id, ('✅ تأكيد التشغيل؟\n🔧 الوضع: %s\n🎯 الهدف: %s%s\n\n'
@@ -2501,7 +4873,8 @@ def process_update(upd):
         chat_id = (msg.get('chat') or {}).get('id')
         user_id = (msg.get('from') or {}).get('id')
         text = (msg.get('text') or '').strip()
-        if chat_id is None or not text:
+        doc = msg.get('document')
+        if chat_id is None or (not text and not doc):
             return
         if OWNER_ID == 0:
             send(chat_id, '⚠️ البوت مش مضبوط: OWNER_ID مش موجود في البيئة، فمش هيقدر يخدم حد لحد ما يتظبط.')
@@ -2509,7 +4882,11 @@ def process_update(upd):
         if user_id != OWNER_ID:
             send(chat_id, 'البوت ده خاص بالمالك بس 🔒')
             return
-        if text.startswith('/'):
+        if doc:
+            # v16: ملف مرسل كمستند — بيتبصّم في الذاكرة بس لو الجلسة
+            # مستنية فحص ملف، ومبيتخزنش أبدًا (handle_file_document).
+            handle_file_document(chat_id, user_id, doc)
+        elif text.startswith('/'):
             handle_command(chat_id, user_id, text)
         else:
             handle_message(chat_id, user_id, text)
