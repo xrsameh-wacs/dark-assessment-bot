@@ -643,13 +643,15 @@ EXPLAINED_SEP = '<<<PAGEBREAK>>>'
 
 def run_files(run_id):
     """تنزيل artifact التشغيلة وقراءة findings.txt و report_ar.txt و
-    explained.txt (صفحات الشرح بالمصري الجاهزة — v7) منها.
+    explained.txt (صفحات الشرح بالمصري الجاهزة — v7) و report.pdf
+    (نسخة PDF المنسّقة — v11) منها.
     بيرجع dict بالملفات + 'error': None لو تمام، أو سبب تقني مختصر يقدر
     يتعرض على المستخدم لو أي خطوة فشلت (v9 — مفيش فشل صامت بعد كده).
     الفشل مش بيتحفظ في الكاش: محاولة تانية بعد إصلاح السبب ممكن تنجح."""
     if run_id in _artifact_cache:
         return _artifact_cache[run_id]
-    out = {'findings': None, 'report_ar': None, 'explained': None, 'error': None}
+    out = {'findings': None, 'report_ar': None, 'explained': None,
+           'pdf': None, 'error': None}
     data = gh('GET', '/repos/%s/actions/runs/%s/artifacts' % (GH_REPO, run_id))
     if data is None:
         out['error'] = 'مش قادر أوصل لقائمة ملفات التشغيلة على GitHub (%s)' % (
@@ -678,6 +680,8 @@ def run_files(run_id):
                 out['report_ar'] = zf.read(name)
             elif name.endswith('explained.txt'):
                 out['explained'] = zf.read(name).decode('utf-8', 'replace')
+            elif name.endswith('report.pdf'):
+                out['pdf'] = zf.read(name)
     except Exception as e:
         out['error'] = 'ملف النتائج اللي نزل من GitHub مش سليم (%s)' % e
         print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
@@ -1145,6 +1149,10 @@ def handle_command(chat_id, user_id, text):
             tg_document(chat_id, 'report-ar-%s.txt' % ('numbers' if j[3] == 'numbers' else j[4]),
                         files['report_ar'],
                         '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], target_label(j[3], j[4])))
+            # v11: نفس التقرير نسخة PDF منسّقة — زرار يبعتها كمستند
+            send(chat_id, 'ولو عايز نفس التقرير نسخة PDF منسّقة جاهزة '
+                          'للمشاركة أو الطباعة:',
+                 kb([[btn('📄 تقرير PDF', 'pdf:%d' % rid)]]))
         elif files.get('error'):
             # v9: سبب تقني واضح بدل رسالة عامة
             send(chat_id, '⚠️ ملف التقرير مش متاح دلوقتي.\nالسبب: %s' % files['error'])
@@ -1251,6 +1259,13 @@ def handle_callback(cb):
             show_explained_page(cb, chat_id, msg_id, int(parts[1]), int(parts[2]))
         else:
             answer_cb(cb['id'], 'زر الشرح ده مش سليم.')
+        return
+    if data.startswith('pdf:'):
+        parts = data.split(':')
+        if len(parts) == 2 and parts[1].isdigit():
+            send_report_pdf(cb, chat_id, int(parts[1]))
+        else:
+            answer_cb(cb['id'], 'زر الـ PDF ده مش سليم.')
         return
     if data.startswith('m:'):
         where = data[2:]
@@ -1360,9 +1375,14 @@ def show_page(cb, chat_id, msg_id, run_id, page):
                  btn('📄 التقرير الكامل', 'm:report'),
                  btn('🏠 القائمة الرئيسية', 's:home')]
     rows = [row]
+    tail = []
     if files.get('explained'):
         # v7: الشرح بالمصري في الرسالة نفسها — صفحات جاهزة من explained.txt
-        rows.append([btn('📖 الشرح بالمصري', 'xp:%d:1' % run_id)])
+        tail.append(btn('📖 الشرح بالمصري', 'xp:%d:1' % run_id))
+    # v11: تقرير PDF المنسّق — الزرار ظاهر دايمًا، والتشغيلات اللي قبل
+    # v11 (مفيهاش report.pdf) بتاخد رد صريح إنه متاح في الفحوصات الجديدة
+    tail.append(btn('📄 تقرير PDF', 'pdf:%d' % run_id))
+    rows.append(tail)
     if extra:
         rows.append(extra)
     answer_cb(cb['id'])
@@ -1413,10 +1433,51 @@ def show_explained_page(cb, chat_id, msg_id, run_id, page):
         extra.insert(0, btn('🔄 إعادة فحص', rs_cb))
     answer_cb(cb['id'])
     if msg_id:
-        edit(chat_id, msg_id, body, kb([row, extra]))
+        # v11: زرار تقرير PDF جنب أزرار صفحات الشرح كمان
+        edit(chat_id, msg_id, body,
+             kb([row, extra, [btn('📄 تقرير PDF', 'pdf:%d' % run_id)]]))
     if page == total:
         # زي آخر صفحة نتائج (v6): نهاية التسليم — نرجّع لوحة الأقسام اللي تحت
         send(chat_id, KB_HINT, KB)
+
+
+def send_report_pdf(cb, chat_id, run_id):
+    """زرار «📄 تقرير PDF» (v11): تنزيل report.pdf من artifact التشغيلة
+    (نفس طريق v9 الآمن في run_files) وإرساله كمستند. التشغيلات اللي قبل
+    v11 مفيهاش PDF — رد صريح إنه متاح في الفحوصات الجديدة، والفشل التقني
+    بيتبعت سببه في رسالة كاملة زي v9 (مفيش فشل صامت)."""
+    files = run_files(run_id)
+    if files.get('pdf'):
+        kind, target = None, None
+        with _db_lock:
+            conn = db()
+            j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? '
+                             'ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
+            conn.close()
+        if j:
+            kind, target = j[0], j[1]
+        fname = 'report-%s.pdf' % (
+            'numbers' if kind == 'numbers'
+            else (target or 'run-%d' % run_id).replace('/', '-'))
+        answer_cb(cb['id'], 'بيبعت تقرير PDF…')
+        tg_document(chat_id, fname, files['pdf'],
+                    '📄 تقرير PDF منسّق لفحص %s على %s'
+                    % (kind or 'scan', target_label(kind, target) if kind else ''))
+        return
+    err = files.get('error')
+    if err:
+        # v9: الفشل باين بسبب تقني — مش توست بيختفي
+        answer_cb(cb['id'], 'الـ PDF ما اتبعتش — بعتلك السبب في رسالة ⚠️')
+        send(chat_id, '⚠️ مش قادر أبعت تقرير PDF للتشغيلة دي دلوقتي.\n'
+                      'السبب: %s\n'
+                      'جرّب تاني كمان شوية — والتقرير العربي الكامل موجود '
+                      'في الملفات المرفقة مع نتيجة الفحص.' % err)
+    else:
+        answer_cb(cb['id'], 'تقرير PDF مش متاح للتشغيلة دي')
+        send(chat_id, '📄 تقرير الـ PDF مش متاح للتشغيلة دي — الـ PDF بقى '
+                      'يتبني مع الفحوصات الجديدة من v11 وطالع، والتشغيلات '
+                      'اللي قبل كده فيها التقرير العربي النصي بس. اعمل فحص '
+                      'جديد وهيوصلك زرار الـ PDF مع نتيجته.')
 
 
 def handle_message(chat_id, user_id, text):
