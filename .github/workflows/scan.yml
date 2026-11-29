@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -605,6 +605,106 @@ jobs:
           curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=numbers-list.txt"
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-numbers.txt"; fi
           if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-numbers.json"; fi
+
+  leaks:
+    if: ${{ inputs.tool == 'leaks' }}
+    # contents: write مطلوبة هنا بس: خطوة التتبّع الاختيارية بتدفع ملف
+    # المتابعة leak-watch.json لبرانش intel-data (نفس نمط intel-sync).
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate leaks list and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          IDS="${DOMAIN#track:}"
+          [[ "$IDS" =~ ^[^,]+(,[^,]+){0,9}$ ]] || { say "رفضت فحص التسريبات: القائمة لازم تكون من 1 لـ 10 معرّفات مفصولة بفواصل"; exit 1; }
+          ok=1
+          IFS=',' read -ra TOKS <<< "$IDS"
+          for t in "${TOKS[@]}"; do
+            if [[ "$t" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then :
+            elif [[ "$t" =~ ^\+[0-9]{7,15}$ ]]; then :
+            else ok=0; fi
+          done
+          [ "$ok" = 1 ] || { say "رفضت فحص التسريبات: كل معرّف لازم يكون إيميل سليم أو رقم هاتف دولي (+...)"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص التسريبات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص التسريبات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص التسريبات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed leaks request"
+      - name: Run leaks check (XposedOrNot free API — breach names and data types only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          IDS="${DOMAIN#track:}"; NCOUNT=$(printf '%s' "$IDS" | awk -F, '{print NF}')
+          say "🕳️ بدأ فحص تسريباتك — ${NCOUNT} معرّف: XposedOrNot للإيميلات (أسماء اختراقات وأنواع بيانات بس — مفيش قيم مسرّبة أبدًا)"
+          run_tool leakscheck 900 'python3 ../scanner/leaks_check.py "$DOMAIN" leaks.json report.txt || true; echo "XposedOrNot API (مجاني من غير مفتاح — breach-analytics + check-email)" > ver-leakscheck.txt'
+          skip_tool hibp "مش مفعّلة: واجهة Have I Been Pwned مدفوعة المفتاح — المصدر المجاني المستخدم هنا XposedOrNot"
+          skip_tool phonebreach "مش متاح: مفيش مصدر مجاني موثّق بيدعم فحص تسريبات أرقام الهواتف (XposedOrNot للإيميلات بس)"
+          stage_mark 1-leaks
+          touch report.txt leaks.json
+      - name: Register breach tracking baseline (only when tracking was requested)
+        if: always()
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "tracking not requested — skipping registration"; exit 0; fi
+          [ -s out/leaks.json ] || { echo "no leaks.json — nothing to register"; exit 0; }
+          git config user.name "leak-track"
+          git config user.email "leak-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          python3 scanner/leak_track.py register out/leaks.json wt/leak-watch.json
+          cd wt
+          git add leak-watch.json
+          git commit -m "leak-watch: register/update baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Build leaks report
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send leaks result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص فحص تسريباتك. التقرير الكامل في الملف التالي."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=leaks-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-leaks.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-leaks.json"; fi
 
   watch:
     if: ${{ inputs.tool == 'watch' }}
