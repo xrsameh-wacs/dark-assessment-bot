@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'lookalike' && inputs.tool != 'stack' && inputs.tool != 'nightwatch' && inputs.tool != 'namewatch' && inputs.tool != 'impersonate' && inputs.tool != 'pastewatch' && inputs.tool != 'investigate' && inputs.tool != 'docwatch' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -272,6 +272,13 @@ jobs:
           cd out 2>/dev/null || { mkdir -p out && cd out; }
           touch report.txt
           TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Voice summary (edge-tts Egyptian, v25)
+        if: always()
+        continue-on-error: true
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          pip install -q "edge-tts==7.4.1" || true
+          python3 ../scanner/voice_summary.py || true
       - name: Upload audit artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -1026,3 +1033,764 @@ jobs:
           else
             curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=⏰ فحص الانتهاء خلص بس حالة الدومينات ما اتبنتش — حاول تاني."
           fi
+  lookalike:
+    if: ${{ inputs.tool == 'lookalike' }}
+    # contents: write مطلوبة هنا بس: خطوة التتبّع الاختيارية بتدفع ملف
+    # المتابعة lookalike-watch.json لبرانش intel-data (نفس نمط expiry).
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate domain list and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          DOMS="${DOMAIN#track:}"
+          [[ "$DOMS" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(,([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}){0,9}$ ]] || { say "رفضت فحص الشبيهات: القائمة لازم تكون من 1 لـ 10 دومينات بصيغة example.com مفصولة بفواصل"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص الشبيهات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص الشبيهات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص الشبيهات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed lookalike request"
+      - name: Fetch current lookalike watch file (tracking runs only)
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "not a tracking run — no watch file needed"; exit 0; fi
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:lookalike-watch.json > lookalike-watch.json 2>/dev/null || echo "no lookalike-watch.json on intel-data yet"
+          fi
+          [ -s lookalike-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > lookalike-watch.json
+          cat lookalike-watch.json
+      - name: Generate lookalike variants and check which resolve (DNS only, via DoH)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          DOMS="${DOMAIN#track:}"
+          NCOUNT=$(printf '%s' "$DOMS" | awk -F, '{print NF}')
+          say "🎭 بدأ فحص الدومينات الشبيهة — ${NCOUNT} دومين: توليد متغيرات بـ dnstwist وفحص اللي بيحل فعليًا في DNS العام (من غير أي زيارة لأي دومين شبيه)"
+          pip install -q 'dnstwist==20250130'
+          mkdir -p out
+          python3 scanner/lookalike_check.py run "$DOMS" out
+          cat out/report.txt
+          if [[ "$DOMAIN" == track:* ]]; then
+            [ -s lookalike-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > lookalike-watch.json
+            python3 scanner/lookalike_track.py register out/lookalike.json lookalike-watch.json
+            cat lookalike-watch.json
+          fi
+      - name: Save lookalike watch file to intel-data (tracking runs only)
+        if: always()
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "tracking not requested — watch file stays local to this run"; exit 0; fi
+          [ -s lookalike-watch.json ] || { echo "no lookalike-watch.json — nothing to save"; exit 0; }
+          git config user.name "lookalike-track"
+          git config user.email "lookalike-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp lookalike-watch.json wt/lookalike-watch.json
+          cd wt
+          git add lookalike-watch.json
+          git commit -m "lookalike-watch: register/update baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send lookalike report to Telegram
+        if: always()
+        run: |
+          if [ -s out/report.txt ]; then
+            MSG=$(head -c 3500 out/report.txt)
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=${MSG}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🎭 فحص الدومينات الشبيهة خلص بس التقرير ما اتبنى — حاول تاني."
+          fi
+
+  stack:
+    if: ${{ inputs.tool == 'stack' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتدفع ملف المتابعة
+    # stack-watch.json لبرانش intel-data (نفس نمط expiry/lookalike).
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate product list and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^track:([a-z0-9][a-z0-9.+-]*(@[0-9][0-9a-z.+-]*)?)(,[a-z0-9][a-z0-9.+-]*(@[0-9][0-9a-z.+-]*)?){0,11}$ ]] || { say "رفضت تسجيل متابعة الثغرات: القائمة لازم تكون track: وبعدها لحد 12 منتج بصيغة slug@version من كتالوج البوت"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت تسجيل متابعة الثغرات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت تسجيل متابعة الثغرات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت تسجيل متابعة الثغرات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed stack request"
+      - name: Fetch current stack watch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:stack-watch.json > stack-watch.json 2>/dev/null || echo "no stack-watch.json on intel-data yet"
+          fi
+          [ -s stack-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > stack-watch.json
+          cat stack-watch.json
+      - name: Register products and seed the CVE baseline (NVD keyless poll)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          NCOUNT=$(printf '%s' "${DOMAIN#track:}" | awk -F, '{print NF}')
+          say "🛡️ بدأ تسجيل متابعة ثغرات تقنياتك — ${NCOUNT} منتج: زرع خط أساس من NVD دلوقتي (استطلاع بالكلمات المفتاحية، بينام بين الطلبات احترامًا لحد NVD من غير مفتاح)"
+          [ -s stack-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > stack-watch.json
+          python3 scanner/cve_track.py register-target "$DOMAIN" stack-watch.json status.txt
+          cat status.txt
+      - name: Save stack watch file to intel-data
+        if: always()
+        run: |
+          [ -s stack-watch.json ] || { echo "no stack-watch.json — nothing to save"; exit 0; }
+          git config user.name "cve-track"
+          git config user.email "cve-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp stack-watch.json wt/stack-watch.json
+          cd wt
+          git add stack-watch.json
+          git commit -m "stack-watch: register/update baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send stack registration status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🛡️ تسجيل متابعة الثغرات خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  nightwatch:
+    if: ${{ inputs.tool == 'nightwatch' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل/الإيقاف بتدفع ملف
+    # nightwatch.json لبرانش intel-data (نفس نمط expiry/stack).
+    # التشغيل الأسبوعي نفسه من nightwatch.yml اللي بيبعت طلبات
+    # فحص شامل موقّعة لـ scan.yml لكل دومين مسجل.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          if [[ "$DOMAIN" != "off:" ]]; then
+            DOMS="${DOMAIN#track:}"
+            [[ "$DOMAIN" == track:* && "$DOMS" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(,([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}){0,4}$ ]] || { say "رفضت طلب الحارس الليلي: الهدف لازم يكون track: وبعده من 1 لـ 5 دومينات معتمدة، أو off: للإيقاف"; exit 1; }
+          fi
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب الحارس الليلي: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب الحارس الليلي: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب الحارس الليلي: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed nightwatch request"
+      - name: Fetch current nightwatch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:nightwatch.json > nightwatch.json 2>/dev/null || echo "no nightwatch.json on intel-data yet"
+          fi
+          [ -s nightwatch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > nightwatch.json
+          cat nightwatch.json
+      - name: Register (or disable) the night watch
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ -s nightwatch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > nightwatch.json
+          if [[ "$DOMAIN" == "off:" ]]; then
+            say "🌙 بيتم إيقاف الحارس الليلي…"
+            python3 scanner/nightwatch_track.py disable nightwatch.json status.txt
+          else
+            NCOUNT=$(printf '%s' "${DOMAIN#track:}" | awk -F, '{print NF}')
+            say "🌙 بيتم تفعيل الحارس الليلي — تسجيل ${NCOUNT} دومين للفحص الشامل الأسبوعي التلقائي"
+            python3 scanner/nightwatch_track.py register "$DOMAIN" nightwatch.json status.txt
+          fi
+          cat status.txt
+      - name: Save nightwatch file to intel-data
+        if: always()
+        run: |
+          [ -s nightwatch.json ] || { echo "no nightwatch.json — nothing to save"; exit 0; }
+          git config user.name "nightwatch-track"
+          git config user.email "nightwatch-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp nightwatch.json wt/nightwatch.json
+          cd wt
+          git add nightwatch.json
+          git commit -m "nightwatch: register/disable update $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send nightwatch status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🌙 طلب الحارس الليلي خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  namewatch:
+    if: ${{ inputs.tool == 'namewatch' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتزرع خط أساس
+    # name-watch.json على برانش intel-data (نفس نمط nightwatch).
+    # الفحص الأسبوعي نفسه من namewatch-weekly.yml اللي بيعيد سؤال
+    # المصادر وينبّه عن الذِكر الجديد بس.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate names target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب مراقبة الاسم: الهدف لازم يكون names: وبعده من 1 لـ 5 صيغ اسم مفصولة بـ |"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('names:')
+          names = [n.strip() for n in t[len('names:'):].split('|') if n.strip()] if ok else []
+          ok = ok and 1 <= len(names) <= 5 and len(set(names)) == len(names) \
+              and all(2 <= len(n) <= 80 and not any(ord(c) < 32 or ord(c) == 127 for c in n) for n in names)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب مراقبة الاسم: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب مراقبة الاسم: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب مراقبة الاسم: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed namewatch request"
+      - name: Fetch current name-watch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:name-watch.json > name-watch.json 2>/dev/null || echo "no name-watch.json on intel-data yet"
+          fi
+          [ -s name-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > name-watch.json
+          cat name-watch.json
+      - name: Register names and seed the mention baseline
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ -s name-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > name-watch.json
+          say "🔤 بيتم تسجيل مراقبة اسمك — زرع خط الأساس من الذِكر العلني الحالي (بياخد دقيقة أو اتنين عشان إيقاع طلبات المصادر)"
+          python3 scanner/name_track.py register "$DOMAIN" name-watch.json status.txt
+          cat status.txt
+      - name: Save name-watch file to intel-data
+        if: always()
+        run: |
+          [ -s name-watch.json ] || { echo "no name-watch.json — nothing to save"; exit 0; }
+          git config user.name "name-track"
+          git config user.email "name-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp name-watch.json wt/name-watch.json
+          cd wt
+          git add name-watch.json
+          git commit -m "name-watch: register baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send namewatch status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🔤 طلب مراقبة الاسم خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  impersonate:
+    if: ${{ inputs.tool == 'impersonate' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتزرع خط أساس
+    # impersonate-watch.json على برانش intel-data (نفس نمط
+    # namewatch). الفحص الأسبوعي نفسه من impersonate-weekly.yml
+    # اللي بيعيد تشغيل نفس الجامعين وينبّه عن الحسابات الجديدة بس.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+          key: identity-tools-v4-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            identity-tools-v4-${{ runner.os }}-
+      - name: Validate usernames target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب مراقبة الانتحال: الهدف لازم يكون names: وبعده من 1 لـ 5 أسماء مستخدم سليمة مفصولة بـ |"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = t.startswith('names:')
+          names = [n.strip() for n in t[len('names:'):].split('|') if n.strip()] if ok else []
+          ok = ok and 1 <= len(names) <= 5 and len(set(names)) == len(names) \
+              and all(re.match(r'^[A-Za-z0-9_.-]{2,40}$', n) for n in names)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب مراقبة الانتحال: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب مراقبة الانتحال: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب مراقبة الانتحال: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed impersonate request"
+      - name: Fetch current impersonate-watch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:impersonate-watch.json > impersonate-watch.json 2>/dev/null || echo "no impersonate-watch.json on intel-data yet"
+          fi
+          [ -s impersonate-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > impersonate-watch.json
+          cat impersonate-watch.json
+      - name: Run identity collectors for each username (public data only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🎭 بيتم تسجيل مراقبة الانتحال — جمع الحسابات الظاهرة حاليًا لكل اسم (Sherlock + Maigret + Social-Analyzer، بياخد دقايق)"
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          NAMES="${DOMAIN#names:}"
+          IFS='|' read -ra USERS <<< "$NAMES"
+          for U in "${USERS[@]}"; do
+            [ -n "$U" ] || continue
+            mkdir -p "results/$U"; cd "results/$U"
+            TARGET="$U"; export TARGET
+            timeout 900 bash -c 'pip install -q sherlock-project >/dev/null 2>&1; sherlock "$TARGET" --print-found --timeout 20 > sherlock.txt 2>/dev/null || true' &
+            timeout 1200 bash -c 'pip install -q maigret >/dev/null 2>&1; maigret "$TARGET" --json report --no-color --timeout 20 >/dev/null 2>&1 || true' &
+            timeout 900 bash -c 'pip install -q social-analyzer >/dev/null 2>&1; social-analyzer --username "$TARGET" --websites "github,gitlab,bitbucket,twitter,instagram,facebook,reddit,youtube,tiktok,telegram,steam,twitch,medium,devto,stackoverflow" --output json > social.json 2>/dev/null || true' &
+            wait
+            find . -name "report_*_simple.json" 2>/dev/null | head -1 | xargs -r -I{} cp {} maigret.json
+            ls -la
+            cd ../..
+          done
+      - name: Register usernames and seed the accounts baseline
+        run: |
+          [ -s impersonate-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > impersonate-watch.json
+          python3 scanner/impersonate_track.py register "$DOMAIN" impersonate-watch.json status.txt results
+          cat status.txt
+      - name: Save impersonate-watch file to intel-data
+        if: always()
+        run: |
+          [ -s impersonate-watch.json ] || { echo "no impersonate-watch.json — nothing to save"; exit 0; }
+          git config user.name "impersonate-track"
+          git config user.email "impersonate-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp impersonate-watch.json wt/impersonate-watch.json
+          cd wt
+          git add impersonate-watch.json
+          git commit -m "impersonate-watch: register baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send impersonate status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=🎭 طلب مراقبة الانتحال خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  pastewatch:
+    if: ${{ inputs.tool == 'pastewatch' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتزرع خط أساس
+    # paste-watch.json على برانش intel-data (نفس نمط namewatch).
+    # الفحص الأسبوعي نفسه من pastewatch-weekly.yml اللي بيعيد
+    # سؤال المصادر وبينبّه عن اللصقات الجديدة بس. الفحص بيقرا
+    # نتائج البحث الوصفية بس — محتوى أي لصقة مش بيتفتح أبدًا.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate identifiers target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب رادار اللصقات: الهدف لازم يكون ids: وبعده إيميلات و/أو أرقام دولية مفصولة بـ | (لحد 10 إيميلات و10 أرقام)"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = t.startswith('ids:')
+          parts = [p.strip() for p in t[len('ids:'):].split('|') if p.strip()] if ok else []
+          emails = [p for p in parts if re.match(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', p)]
+          phones = [p for p in parts if re.match(r'^\+[0-9]{7,15}$', p)]
+          ok = ok and 1 <= len(parts) and len(emails) + len(phones) == len(parts) \
+              and len(emails) <= 10 and len(phones) <= 10 and len(set(parts)) == len(parts)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب رادار اللصقات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب رادار اللصقات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب رادار اللصقات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed pastewatch request"
+      - name: Fetch current paste-watch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:paste-watch.json > paste-watch.json 2>/dev/null || echo "no paste-watch.json on intel-data yet"
+          fi
+          [ -s paste-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > paste-watch.json
+          cat paste-watch.json
+      - name: Register identifiers and seed the paste baseline
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ -s paste-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > paste-watch.json
+          say "📡 بيتم تسجيل رادار اللصقات — زرع خط الأساس من اللصقات العلنية الحالية اللي فيها معرّفاتك"
+          python3 scanner/paste_track.py register "$DOMAIN" paste-watch.json status.txt
+          cat status.txt
+      - name: Save paste-watch file to intel-data
+        if: always()
+        run: |
+          [ -s paste-watch.json ] || { echo "no paste-watch.json — nothing to save"; exit 0; }
+          git config user.name "paste-track"
+          git config user.email "paste-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp paste-watch.json wt/paste-watch.json
+          cd wt
+          git add paste-watch.json
+          git commit -m "paste-watch: register baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send pastewatch status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=📡 طلب رادار اللصقات خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  docwatch:
+    if: ${{ inputs.tool == 'docwatch' }}
+    # contents: write مطلوبة هنا بس: خطوة التسجيل بتزرع خط أساس
+    # doc-watch.json على برانش intel-data (نفس نمط pastewatch).
+    # الفحص الأسبوعي نفسه من docwatch-weekly.yml اللي بيعيد
+    # سؤال المصادر وبينبّه عن المستندات الجديدة بس. الفحص بيقرا
+    # نتائج البحث الوصفية بس — محتوى أي مستند مش بيتفتح أبدًا.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate documents target and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت طلب رادار المستندات: الهدف لازم يكون docs: وبعده دخلات مفصولة بـ | — n: لصيغ الاسم (لحد 5) وe: للإيميلات (لحد 10) وp: للأرقام الدولية (لحد 10)"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = t.startswith('docs:')
+          parts = [p.strip() for p in t[len('docs:'):].split('|') if p.strip()] if ok else []
+          counts = {'n': 0, 'e': 0, 'p': 0}
+          seen = set()
+          if ok:
+              for p in parts:
+                  if len(p) < 3 or p[1] != ':' or p[0] not in 'nep':
+                      ok = False; break
+                  v = p[2:].strip()
+                  if p[0] == 'e':
+                      good = bool(re.match(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', v))
+                      v = v.lower()
+                  elif p[0] == 'p':
+                      good = bool(re.match(r'^\+[0-9]{7,15}$', v))
+                  else:
+                      good = 2 <= len(v) <= 80 and not any(ord(c) < 32 or ord(c) == 127 for c in v)
+                  if not good or (p[0] + ':' + v) in seen:
+                      ok = False; break
+                  seen.add(p[0] + ':' + v)
+                  counts[p[0]] += 1
+          ok = ok and 1 <= len(parts) and counts['n'] <= 5 and counts['e'] <= 10 and counts['p'] <= 10
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت طلب رادار المستندات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت طلب رادار المستندات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت طلب رادار المستندات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed docwatch request"
+      - name: Fetch current doc-watch file
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:doc-watch.json > doc-watch.json 2>/dev/null || echo "no doc-watch.json on intel-data yet"
+          fi
+          [ -s doc-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > doc-watch.json
+          cat doc-watch.json
+      - name: Register identifiers and seed the document baseline
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [ -s doc-watch.json ] || echo '{"version": 1, "updated": "", "watched": {}}' > doc-watch.json
+          say "📄 بيتم تسجيل رادار المستندات — زرع خط الأساس من المستندات العلنية المفهرسة حاليًا اللي فيها معرّفاتك"
+          python3 scanner/doc_track.py register "$DOMAIN" doc-watch.json status.txt
+          cat status.txt
+      - name: Save doc-watch file to intel-data
+        if: always()
+        run: |
+          [ -s doc-watch.json ] || { echo "no doc-watch.json — nothing to save"; exit 0; }
+          git config user.name "doc-track"
+          git config user.email "doc-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp doc-watch.json wt/doc-watch.json
+          cd wt
+          git add doc-watch.json
+          git commit -m "doc-watch: register baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
+      - name: Send docwatch status to Telegram
+        if: always()
+        run: |
+          if [ -s status.txt ]; then
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@status.txt"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=📄 طلب رادار المستندات خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
+          fi
+
+  investigate:
+    if: ${{ inputs.tool == 'investigate' }}
+    # «محاكاة المحقق» (v36): بذرة واحدة بتاعة المالك نفسه
+    # (seed:e:/p:/u:/n:) والمجمّعات الجاهزة بتشتغل بترتيب
+    # السلسلة: خطوة البذرة الأول، وبعدها خطوة اللصقات، وبعدها
+    # خطوة الاشتقاق (إيميل بس: الجزء اللي قبل @ كاسم مستخدم
+    # مرشح بيتبحث في الحسابات العلنية). مفيش كتابة على أي
+    # برانش هنا — مخرجات بس في out/ (الـ permissions العامة
+    # contents: read كفاية).
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+          key: investigate-tools-v36-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            investigate-tools-v36-${{ runner.os }}-
+      - name: Validate investigate seed and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          # الهدف القانوني: seed: وبعدها نوع واحد (e: إيميل /
+          # p: رقم دولي / u: اسم مستخدم / n: اسم واحد) وقيمته.
+          # الأسماء نص حر (عربي ممكن) فالتحقق بـ Python زي
+          # وظيفة namewatch — مش regex شل.
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت محاكاة المحقق: البذرة لازم تكون seed: وبعدها e:/p:/u:/n: وقيمة سليمة (إيميل أو رقم دولي أو اسم مستخدم أو اسم واحد من حرفين لـ 80 حرف)"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = t.startswith('seed:')
+          rest = t[len('seed:'):] if ok else ''
+          letter, sep, value = rest.partition(':')
+          value = value.strip()
+          if not sep:
+              ok = False
+          elif letter == 'e':
+              ok = bool(re.match(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', value))
+          elif letter == 'p':
+              ok = bool(re.match(r'^\+[0-9]{7,15}$', value))
+          elif letter == 'u':
+              ok = bool(re.match(r'^[A-Za-z0-9_.-]{2,40}$', value.lstrip('@')))
+          elif letter == 'n':
+              ok = (2 <= len(value) <= 80 and '|' not in value and ',' not in value
+                    and not any(ord(c) < 32 or ord(c) == 127 for c in value))
+          else:
+              ok = False
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت محاكاة المحقق: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت محاكاة المحقق: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت محاكاة المحقق: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed investigate request"
+      - name: Run investigator chain collectors (seed step, pastes step, derived step)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          # فك البذرة لنوع وقيمة (القيمة ممكن يكون فيها : — بنشيل
+          # أول فاصل بس)
+          REST="${DOMAIN#seed:}"; KIND="${REST%%:*}"; VALUE="${REST#*:}"
+          case "$KIND" in e) KIND_AR='إيميل';; p) KIND_AR='رقم هاتف';; u) KIND_AR='اسم مستخدم';; n) KIND_AR='اسم';; *) KIND_AR='بذرة';; esac
+          say "🕵️ بدأت محاكاة المحقق — البذرة: ${KIND_AR} (${VALUE}). هنمشي خطوة بخطوة زي ما محقق OSINT هيمشي على المعرّف ده، والسلسلة الكاملة هتوصلك أول ما تخلص."
+          : > report.txt
+          # مجمّعات الهوية لملف users.txt الحالي — نفس أوامر وظيفة
+          # selfreport بالحرف (بتتنده مرتين كحد أقصى: البذرة وبعدين
+          # الاسم المشتق).
+          run_identity_block() {
+            run_tool sherlock 2400 'pip install -q sherlock-project >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); sherlock "$u" --print-found --timeout 20 > "sherlock-$i.txt" 2>/dev/null || true; python3 ../scanner/summarize.py --convert sherlock "sherlock-$i.txt" "sec-sherlock-$i.txt" || true; done < users.txt; echo "sherlock (pip sherlock-project)" > ver-sherlock.txt' & run_tool maigret 3600 'pip install -q maigret >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); rm -f report_*_simple.json; maigret "$u" --json report --no-color --timeout 20 >/dev/null 2>&1 || true; find . -maxdepth 1 -name "report_*_simple.json" 2>/dev/null | head -1 | xargs -r -I{} cp {} "maigret-$i.json"; rm -f report_*_simple.json; python3 ../scanner/summarize.py --convert maigret "maigret-$i.json" "sec-maigret-$i.txt" || true; done < users.txt; echo "maigret (pip)" > ver-maigret.txt' & run_tool socialanalyzer 2400 'pip install -q social-analyzer >/dev/null 2>&1; i=0; while IFS= read -r u; do [ -n "$u" ] || continue; i=$((i+1)); social-analyzer --username "$u" --websites "github,gitlab,bitbucket,twitter,instagram,facebook,reddit,youtube,tiktok,telegram,steam,twitch,medium,devto,stackoverflow" --output json > "social-$i.json" 2>/dev/null || true; python3 ../scanner/summarize.py --convert socialanalyzer "social-$i.json" "sec-socialanalyzer-$i.txt" || true; done < users.txt; echo "social-analyzer (pip)" > ver-socialanalyzer.txt' & wait
+            i=0
+            while IFS= read -r u; do
+              [ -n "$u" ] || continue
+              i=$((i+1))
+              for t in sherlock maigret socialanalyzer; do
+                if [ -f "sec-$t-$i.txt" ]; then { echo "=== $t ==="; echo "USER $u"; cat "sec-$t-$i.txt"; echo; } >> report.txt; fi
+              done
+            done < users.txt
+          }
+          # ---------- خطوة البذرة (حسب النوع) ----------
+          case "$KIND" in
+            e)
+              export EMAILS="$VALUE"
+              run_tool leakscheck 900 'python3 ../scanner/leaks_check.py "$EMAILS" leaks.json || true; echo "XposedOrNot API (مجاني من غير مفتاح — breach-analytics + check-email)" > ver-leakscheck.txt'
+              skip_tool hibp "مش مفعّلة: واجهة Have I Been Pwned مدفوعة المفتاح — المصدر المجاني المستخدم هنا XposedOrNot"
+              ;;
+            p)
+              export PHONES="$VALUE"
+              run_tool numberscheck 600 'pip install -q phonenumbers >/dev/null 2>&1; python3 ../scanner/numbers_check.py "$PHONES" numbers.json numbers-valid.txt || true; echo "phonenumbers (offline validation — خطة ترقيم بس، من غير HLR)" > ver-numberscheck.txt'
+              if [ -s numbers-valid.txt ]; then
+                export VALID=$(cat numbers-valid.txt)
+                run_tool phoneinfoga 1800 'mkdir -p pi; command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || { export PATH="$PATH:$HOME/go/bin"; go install github.com/sundowndev/phoneinfoga/v2@latest >/dev/null 2>&1; }; }; export PATH="$PATH:$HOME/go/bin"; printf "%s" "$VALID" | tr "," "\n" | xargs -P 4 -I{} bash -c "timeout 180 phoneinfoga scan -n {} > pi/{}.txt 2>&1 || true"; for f in pi/*.txt; do sed -i "s/\x1b\[[0-9;]*m//g" "$f"; done; for f in pi/*.txt; do n=$(basename "$f" .txt); { echo "=== phoneinfoga ==="; echo "NUMBER $n"; cat "$f"; echo; } >> report.txt; done; echo "phoneinfoga 2.x (scan لكل رقم صالح، توازي ×4 — من غير أي APIs خارجية مدفوعة)" > ver-phoneinfoga.txt'
+              else
+                skip_tool phoneinfoga "الرقم مش صالح حسب خطة الترقيم — البصمة العامة للأرقام الصالحة بس"
+              fi
+              run_tool leakscheck 900 'python3 ../scanner/leaks_check.py "$PHONES" leaks.json || true; echo "XposedOrNot API (فحص الأرقام: unsupported موثق — المصدر ملوش نقطة فحص أرقام)" > ver-leakscheck.txt'
+              skip_tool whatsapp "مش متاح رسميًا: Meta مفيش عندها API مجاني لفحص تسجيل رقم على واتساب — والطرق غير الرسمية ممنوعة هنا"
+              skip_tool savedas "مش متاح رسميًا: قواعد GetContact/Truecaller الجماعية ملهاش API رسمي مجاني"
+              ;;
+            u)
+              printf '%s\n' "$VALUE" > users.txt
+              run_identity_block
+              ;;
+            n)
+              export SEED_NAME="$VALUE"
+              run_tool namesearch 900 'python3 ../scanner/investigate.py names "$SEED_NAME" names.json || true; echo "GDELT DOC 2.0 + DuckDuckGo Lite (نفس مصادر مراقبة الاسم v31)" > ver-namesearch.txt'
+              ;;
+          esac
+          # ---------- خطوة اللصقات (كل أنواع البذور) ----------
+          export SEED_QUERY="$VALUE"
+          run_tool pastesearch 600 'python3 ../scanner/investigate.py paste "$SEED_QUERY" pastes.json || true; echo "psbdmp + DuckDuckGo (بيانات وصفية بس — محتوى اللصقات مش بيتفتح أبدًا)" > ver-pastesearch.txt'
+          # ---------- خطوة الاشتقاق (بذرة إيميل بس) ----------
+          if [ "$KIND" = "e" ]; then
+            DERIVED=$(python3 ../scanner/investigate.py derive "$DOMAIN" || true)
+            if [ -n "$DERIVED" ]; then
+              printf '%s\n' "${DERIVED#u:}" > users.txt
+              run_identity_block
+            else
+              skip_tool deriveduser "الجزء اللي قبل @ مش صالح كاسم مستخدم — خطوة الحسابات المشتقة اتخطت (محجوبة في السلسلة)"
+            fi
+          fi
+          stage_mark 1-investigate
+          touch report.txt
+      - name: Build investigate report
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send investigate result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلصت محاكاة المحقق. التقرير الكامل في الملف التالي."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=investigate-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-investigate.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-investigate.json"; fi
