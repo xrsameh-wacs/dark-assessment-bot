@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -519,6 +519,92 @@ jobs:
           curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=identity-${DOMAIN}.txt"
           if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-identity.txt"; fi
           if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-identity.json"; fi
+
+  numbers:
+    if: ${{ inputs.tool == 'numbers' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.tools-bin
+          key: numbers-tools-v10-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            numbers-tools-v10-${{ runner.os }}-
+      - name: Validate numbers list and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          [[ "$DOMAIN" =~ ^\+[0-9]{7,15}(,\+[0-9]{7,15}){0,19}$ ]] || { say "رفضت فحص الأرقام: القائمة لازم تكون أرقام دولية (+...) مفصولة بفواصل، من 1 لـ 20 رقم"; exit 1; }
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص الأرقام: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص الأرقام: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت فحص الأرقام: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed numbers request"
+      - name: Run numbers checks (offline validation + public footprint)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out; cd out
+          MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
+          skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          STAGE_T0=$(date +%s)
+          stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
+          run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
+          NCOUNT=$(printf '%s' "$DOMAIN" | awk -F, '{print NF}')
+          say "📱 بدأ فحص أرقامك — ${NCOUNT} رقم: تحقق أوفلاين (صلاحية وشركة ونوع خط) + بصمة عامة PhoneInfoga للأرقام الصالحة"
+          run_tool numberscheck 600 'pip install -q phonenumbers >/dev/null 2>&1; python3 ../scanner/numbers_check.py "$DOMAIN" numbers.json numbers-valid.txt || true; echo "phonenumbers (offline validation — خطة ترقيم بس، من غير HLR)" > ver-numberscheck.txt'
+          if [ -s numbers-valid.txt ]; then
+            export VALID=$(cat numbers-valid.txt)
+            run_tool phoneinfoga 1800 'mkdir -p pi; command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || { export PATH="$PATH:$HOME/go/bin"; go install github.com/sundowndev/phoneinfoga/v2@latest >/dev/null 2>&1; }; }; export PATH="$PATH:$HOME/go/bin"; printf "%s" "$VALID" | tr "," "\n" | xargs -P 4 -I{} bash -c "timeout 180 phoneinfoga scan -n {} > pi/{}.txt 2>&1 || true"; for f in pi/*.txt; do sed -i "s/\x1b\[[0-9;]*m//g" "$f"; done; : > report.txt; for f in pi/*.txt; do n=$(basename "$f" .txt); { echo "=== phoneinfoga ==="; echo "NUMBER $n"; cat "$f"; echo; } >> report.txt; done; echo "phoneinfoga 2.x (scan لكل رقم صالح، توازي ×4 — من غير أي APIs خارجية مدفوعة)" > ver-phoneinfoga.txt'
+          else
+            : > report.txt
+            skip_tool phoneinfoga "مفيش أرقام صالحة في القائمة — البصمة العامة للأرقام الصالحة بس"
+          fi
+          skip_tool whatsapp "مش متاح رسميًا: Meta مفيش عندها API مجاني لفحص تسجيل رقم على واتساب (الـ contacts بتاع On-Premises اتقفل 2025) — والطرق غير الرسمية ممنوعة هنا"
+          skip_tool savedas "مش متاح رسميًا: قواعد GetContact/Truecaller الجماعية ملهاش API رسمي مجاني"
+          stage_mark 1-numbers
+          touch report.txt numbers.json
+      - name: Build numbers report
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send numbers result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص فحص أرقامك. التقرير الكامل في الملف التالي."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=numbers-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-numbers.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-numbers.json"; fi
 
   watch:
     if: ${{ inputs.tool == 'watch' }}
