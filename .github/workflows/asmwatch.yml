@@ -1,0 +1,88 @@
+name: asmwatch
+# مراقبة سطح الهجوم اليومية (v46): بتعيد اكتشاف النطاقات الفرعية
+# لدومينات المالك المسجلة من البوت (asm-state.json على برانش
+# intel-data — القائمة بتتدار من وظيفة asm في scan.yml)، وبتاخد
+# لقطة بورتات/شهادات وبتقارن بخط الأساس: تنبيه تيليجرام بس عند
+# مضيف جديد أو خدمة جديدة أو شهادة متغيرة — مفيش جديد = صمت.
+# الاكتشاف: crt.sh + تخمين DNS بقائمة كلمات صغيرة + subfinder
+# (بيتثبت لو متاح). الكشف ملاحظة خارجية بس — مفيش أي استغلال.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن تتأخر،
+# وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط في الريبو —
+# كوميتات برانش intel-data نفسه بتعد نشاط وبتخلي الجدولة حية.
+on:
+  schedule:
+    - cron: "11 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  asmwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the ASM state from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:asm-state.json > asm-state.json 2>/dev/null || echo "no asm-state.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s asm-state.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat asm-state.json
+          fi
+      - name: Install subfinder (best effort — discovery works without it)
+        if: env.WATCHED == '1'
+        run: |
+          export PATH="$PATH:$HOME/go/bin"
+          go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest >/dev/null 2>&1 || echo "subfinder install failed — crt.sh + wordlist discovery still runs"
+          command -v subfinder || true
+      - name: Discover and snapshot the attack surface, diff vs baseline
+        if: env.WATCHED == '1'
+        run: |
+          export PATH="$PATH:$HOME/go/bin"
+          python3 - <<'PYEOF'
+          import json, subprocess, sys
+          sys.path.insert(0, 'scanner')
+          import asm_track
+          state = asm_track.load_state('asm-state.json')
+          extra = []
+          for d in state['targets']:
+              try:
+                  out = subprocess.run(['subfinder', '-d', d, '-silent'],
+                                       capture_output=True, text=True, timeout=600)
+                  extra += out.stdout.splitlines()
+              except Exception as e:
+                  print('subfinder skipped for %s: %s' % (d, e))
+          with open('subfinder.txt', 'w', encoding='utf-8') as f:
+              f.write('\n'.join(extra))
+          n = asm_track.run('asm-state.json', 'out', extra_names=extra)
+          print('asm daily run: %d alerted changes' % n)
+          PYEOF
+          echo "alerts:"; cat out/alerts.txt; echo "summary:"; cat out/summary.txt
+      - name: Send alert to Telegram (only when something changed)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no changes — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '🛰️ تنبيه سطح هجوم — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated snapshot back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "asm-track"
+          git config user.email "asm-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/asm-state.json wt/asm-state.json
+          cd wt
+          git add asm-state.json
+          git commit -m "asm-state: daily snapshot $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
