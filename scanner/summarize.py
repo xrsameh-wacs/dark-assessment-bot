@@ -4077,6 +4077,676 @@ def main_selfreport(domain, rep, manifest):
     return 0
 
 
+def parse_investigate_domain(domain):
+    """فك الهدف القانوني seed:<حرف>:<قيمة> → (نوع, قيمة) أو (None, None).
+
+    نفس مدققات scanner/investigate.py والبوت (تحقق دفاعي متكرر
+    بالنمط المعتاد — كل طبقة بتتحقق بنفسها)."""
+    t = (domain or '').strip()
+    if not t.startswith('seed:'):
+        return None, None
+    letter, sep, value = t[len('seed:'):].partition(':')
+    kinds = {'e': 'email', 'p': 'phone', 'u': 'username', 'n': 'name'}
+    if not sep or letter not in kinds:
+        return None, None
+    value = value.strip()
+    if letter == 'e':
+        if not re.match(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', value):
+            return None, None
+        value = value.lower()
+    elif letter == 'p':
+        if not re.match(r'^\+[0-9]{7,15}$', value):
+            return None, None
+    elif letter == 'u':
+        value = value.lstrip('@')
+        if not re.match(r'^[A-Za-z0-9_.-]{2,40}$', value):
+            return None, None
+    elif letter == 'n':
+        if not (2 <= len(value) <= 80
+                and not any(ord(c) < 32 or ord(c) == 127 for c in value)
+                and '|' not in value and ',' not in value):
+            return None, None
+    return kinds[letter], value
+
+
+def load_pastes():
+    """بيقرأ pastes.json اللي كتبه scanner/investigate.py (سؤال واحد)."""
+    try:
+        j = json.load(open('pastes.json', encoding='utf-8'))
+        return j if isinstance(j, dict) else {}
+    except Exception:
+        return {}
+
+
+def load_names():
+    """بيقرأ names.json اللي كتبه scanner/investigate.py (سؤال واحد)."""
+    try:
+        j = json.load(open('names.json', encoding='utf-8'))
+        return j if isinstance(j, dict) else {}
+    except Exception:
+        return {}
+
+
+_AR_DIGITS = '٠١٢٣٤٥٦٧٨٩'
+
+
+def _ar_num(n):
+    """أرقام عربية مشرقية لعناوين الخطوات (١، ٢، ٣...)."""
+    return ''.join(_AR_DIGITS[int(d)] for d in str(n))
+
+
+def _inv_pastes_step(ctx):
+    """خطوة اللصقات العلنية — مشتركة بين كل أنواع البذور."""
+    pastes = ctx.get('pastes')
+    title = 'هل البذرة دي اتداولت في لصقات علنية؟'
+    if pastes is None:
+        return {'title': title, 'state': 'error', 'lines': [
+            'الخطوة دي متعرفش: ملف نتائج سؤال مصادر اللصقات مش '
+            'موجود في التشغيلة دي — مش هنقدر نقول ظهرت ولا لأ.']}
+    if pastes.get('status') != 'ok':
+        return {'title': title, 'state': 'error', 'lines': [
+            'مصادر اللصقات مردتش في التشغيلة دي (فهرس psbdmp + '
+            'نتائج DuckDuckGo) — الخطوة دي نتيجتها «مش معروف»، '
+            'مش «مفيش»: الغياب هنا غياب مصدر مش غياب ظهور.']}
+    found = pastes.get('pastes') or []
+    if not found:
+        return {'title': title, 'state': 'empty', 'lines': [
+            'المصادر ردت ومفيش لصقات علنية ظاهرة فيها البذرة دي '
+            'لحد النهاردة — في المصادر دي بس (فهرس psbdmp + '
+            'لصقات Pastebin المفهرسة في DuckDuckGo)، مش الويب كله.']}
+    lines = ['⚠️ لقينا %d لصقة علنية البذرة ظاهرة فيها (بيانات '
+             'وصفية بس — البوت مفتحش محتوى أي لصقة):' % len(found)]
+    for p in found[:5]:
+        meta = ' — '.join(x for x in (p.get('source'), p.get('date')) if x)
+        lines.append('• %s%s' % (p.get('url') or '', (' (%s)' % meta) if meta else ''))
+    if len(found) > 5:
+        lines.append('• …و%d لصقة كمان (القائمة الكاملة في التقرير).'
+                     % (len(found) - 5))
+    lines.append('ظهور البذرة في لصقة مش إثبات غلط — غالبًا '
+                 'بيانات قديمة متداولة من تسريبات معروفة، بس '
+                 'معناها إنها بقت متداولة بره سيطرتك.')
+    return {'title': title, 'state': 'found', 'lines': lines}
+
+
+def _inv_accounts_lines(user, cap=10):
+    """سطور الحسابات العلنية من بيانات أقسام الهوية (سطور OSINT)."""
+    lines = []
+    for s in (user.get('lines') or [])[:cap]:
+        lines.append('• ' + s.replace('OSINT ', '', 1) if s.startswith('OSINT ')
+                     else '• ' + s)
+    extra = (user.get('accounts') or 0) - len(lines)
+    if extra > 0:
+        lines.append('• …و%d حساب/نتيجة كمان (القائمة الكاملة في التقرير).' % extra)
+    return lines
+
+
+def build_investigate_chain(ctx):
+    """بناء سلسلة التحقيق خطوة بخطوة من البيانات المتجمعة فعليًا.
+
+    ctx مفاتيحه: seed_kind/seed_value + مخرجات كل مجمّع (سجل
+    التسريبات وسجل الرقم وبصمته وقسم هوية البذرة وقسم هوية
+    الاسم المشتق ونتائج اللصقات ونتائج ذِكر الاسم). كل خطوة
+    حالتها من بياناتها هي بس: found/empty (المصدر رد) أو
+    error (المصدر مردش/الملف مفقود) أو nosource (مفيش مصدر
+    متاح للخطوة دي أصلًا) أو blocked (محتاجة حقيقة من خطوة
+    فاتت وملقيناهاش — بتتصاغ كده بدل ما تتخترع). الخطوة
+    الأخيرة دايمًا «الصورة الكاملة» وبتتجمع من حقائق الخطوات
+    اللي فاتت بس."""
+    kind = ctx.get('seed_kind')
+    value = ctx.get('seed_value') or ''
+    steps = []
+    facts = {'breached': 0, 'breach_names': [], 'accounts': 0,
+             'pastes': 0, 'mentions': 0, 'phone_valid': False,
+             'footprint_links': 0}
+
+    if kind == 'email':
+        rec = ctx.get('leak_record')
+        if rec is None:
+            steps.append({'title': 'نقطة البداية: الإيميل في التسريبات المعروفة',
+                          'state': 'error', 'lines': [
+                              'الخطوة دي متعرفش: بيانات فحص التسريبات '
+                              'مش متاحة في التشغيلة دي (أداة الفحص '
+                              'فشلت أو ملفها مفقود) — مش هنقدر نقول '
+                              'الإيميل ظاهر في تسريبات ولا لأ.']})
+        elif rec.get('status') == 'found':
+            breaches = rec.get('breaches') or []
+            facts['breached'] = len(breaches)
+            facts['breach_names'] = [b.get('name') for b in breaches if b.get('name')]
+            lines = ['بدأنا بالإيميل %s وسألنا قاعدة التسريبات '
+                     'المعروفة (XposedOrNot): الإيميل ظاهر في %d '
+                     'اختراق معروف:' % (value, len(breaches))]
+            for b in breaches[:5]:
+                lines.append(_leak_breach_line(b))
+            if len(breaches) > 5:
+                lines.append('- …و%d اختراق كمان (القائمة الكاملة في التقرير).'
+                             % (len(breaches) - 5))
+            types_en = set()
+            for b in breaches:
+                types_en.update(b.get('data_types') or [])
+            if 'Usernames' in types_en:
+                lines.append('ولاحظ: أنواع البيانات المسربة شملت '
+                             '«أسماء مستخدمين» — قيمها مش بتظهر أبدًا، '
+                             'بس وجود النوع نفسه بيقول للمحقق إن فيه '
+                             'أسماء مرتبطة بالإيميل ده تستاهل يدور عليها.')
+            lines.append('من هنا المحقق عرف إن الإيميل ده قديم '
+                         'ومتداول، وإن أي حساب مربوط بيه بكلمة مرور '
+                         'قديمة معرّض — ودي أول حلقة في السلسلة.')
+            steps.append({'title': 'نقطة البداية: الإيميل في التسريبات المعروفة',
+                          'state': 'found', 'lines': lines})
+        elif rec.get('status') == 'error':
+            steps.append({'title': 'نقطة البداية: الإيميل في التسريبات المعروفة',
+                          'state': 'error', 'lines': [
+                              'سألنا قاعدة التسريبات (XposedOrNot) '
+                              'والمصدر رد بخطأ في التشغيلة دي — نتيجة '
+                              'الخطوة دي «مش معروف»، مش «نضيف».']})
+        else:
+            steps.append({'title': 'نقطة البداية: الإيميل في التسريبات المعروفة',
+                          'state': 'empty', 'lines': [
+                              'بدأنا بالإيميل %s وسألنا قاعدة التسريبات '
+                              'المعروفة (XposedOrNot): الإيميل مش ظاهر '
+                              'في أي اختراق معروف عند المصدر لحد '
+                              'النهاردة. ده بيضعّف أول حلقة — بس '
+                              '«مش ظاهر» مش معناها «آمن تمامًا».' % value]})
+        steps.append(_inv_pastes_step(ctx))
+        if ctx.get('pastes') and ctx['pastes'].get('status') == 'ok':
+            facts['pastes'] = len(ctx['pastes'].get('pastes') or [])
+        du = ctx.get('derived_name')
+        duser = ctx.get('derived_user')
+        if not du:
+            steps.append({'title': 'الاسم المشتق من الإيميل: أول مرشح للمحقق',
+                          'state': 'blocked', 'lines': [
+                              'المحقق عادة بيجرّب الجزء اللي قبل @ '
+                              'كاسم مستخدم مرشح — بس الجزء ده في '
+                              'الإيميل بتاعك مش صالح كاسم مستخدم '
+                              '(حروف/طول بره قواعد الأسماء)، فمفيش '
+                              'خطوة اشتقاق هنا: مفيش حاجة سليمة '
+                              'تتبني عليها.']})
+        elif duser is None:
+            steps.append({'title': 'الاسم المشتق من الإيميل: «%s»' % du,
+                          'state': 'error', 'lines': [
+                              'اشتققنا الاسم المرشح «%s» من الإيميل '
+                              'نفسه، بس بيانات فحص الحسابات للاسم ده '
+                              'مش متاحة في التشغيلة دي — الخطوة دي '
+                              'متعرفش.' % du]})
+        elif not duser.get('accounts'):
+            steps.append({'title': 'الاسم المشتق من الإيميل: «%s»' % du,
+                          'state': 'empty', 'lines': [
+                              'من الإيميل نفسه، المحقق بيجرّب الجزء '
+                              'اللي قبل @ كاسم مستخدم مرشح: «%s». '
+                              'دوّرنا بيه في الحسابات العلنية '
+                              '(Sherlock وMaigret وSocial-Analyzer) '
+                              'وملقيناش حسابات ظاهرة بالاسم ده — '
+                              'الحلقة دي وقفت هنا.' % du]})
+        else:
+            facts['accounts'] = duser.get('accounts') or 0
+            lines = ['من الإيميل نفسه، المحقق بيجرّب الجزء اللي '
+                     'قبل @ كاسم مستخدم مرشح: «%s». بالاسم ده لقينا '
+                     '%d حساب/نتيجة علنية بنفس الاسم:'
+                     % (du, duser.get('accounts') or 0)]
+            lines += _inv_accounts_lines(duser)
+            lines.append('وجود حساب بنفس الاسم المشتق مش إثبات إنه '
+                         'بتاع صاحب الإيميل — بس دي أول حتة أي محقق '
+                         'هيفتحها، ولو حساب منهم بصورة أو اسم ظاهر '
+                         'مشابه، الصورة بتكمل بسرعة.')
+            lines.append('ملحوظة صدق: مجمّعات البوت بتجيب الموقع '
+                         'والرابط بس — تفاصيل البروفايل نفسه (الاسم '
+                         'الظاهر/الصورة) مفيش مجمّع ليها هنا، '
+                         'فالخطوة دي بتقف عند الروابط.')
+            steps.append({'title': 'الاسم المشتق من الإيميل: «%s»' % du,
+                          'state': 'found', 'lines': lines})
+
+    elif kind == 'phone':
+        rec = ctx.get('num_record')
+        if rec is None:
+            steps.append({'title': 'نقطة البداية: الرقم نفسه',
+                          'state': 'error', 'lines': [
+                              'الخطوة دي متعرفش: بيانات فحص الرقم '
+                              'الأوفلاين مش متاحة في التشغيلة دي.']})
+        elif rec.get('valid'):
+            facts['phone_valid'] = True
+            steps.append({'title': 'نقطة البداية: الرقم نفسه',
+                          'state': 'found', 'lines': [
+                              'بدأنا بالرقم %s: صالح حسب خطة الترقيم '
+                              'الرسمية (phonenumbers — فحص أوفلاين).'
+                              % value,
+                              '• البلد/المنطقة: %s (%s)'
+                              % (rec.get('geo') or 'مش معروف', rec.get('region') or '—'),
+                              '• الشركة المسجلة للبادئة: %s' % (rec.get('carrier_ar') or 'مش معروفة'),
+                              '• نوع الخط: %s' % (rec.get('type_ar') or 'مش معروف'),
+                              'من سطر واحد، المحقق عرف بلدك وشركتك '
+                              'ونوع خطك — ودي حقائق بتضيّق البحث جدًا '
+                              'بعد كده. «صالح» معناها متوافق مع خطة '
+                              'الترقيم — مش إثبات إن الخط شغال فعليًا.']})
+        else:
+            steps.append({'title': 'نقطة البداية: الرقم نفسه',
+                          'state': 'empty', 'lines': [
+                              'بدأنا بالرقم %s: مش صالح حسب خطة '
+                              'الترقيم الرسمية%s — السلسلة بتقف '
+                              'بدري لما البذرة نفسها مش سليمة.'
+                              % (value, (' — ' + rec['reason']) if rec.get('reason') else '')]})
+        fp = ctx.get('footprint') or {}
+        fields = fp.get('fields') or []
+        dorks = fp.get('dorks') or []
+        facts['footprint_links'] = len(dorks)
+        if fields or dorks:
+            lines = ['بعد ما عرفنا حقائق الرقم، المحقق بيدوّر على '
+                     'بصمته العامة (PhoneInfoga — مصادر علنية):']
+            for f in fields[:6]:
+                lines.append('• ' + f)
+            if dorks:
+                lines.append('• روابط بحث عامة مقترحة للتحقق اليدوي: '
+                             '%d رابط (دي روابط بحث مش نتائج مؤكدة).'
+                             % len(dorks))
+            steps.append({'title': 'البصمة العامة للرقم', 'state': 'found',
+                          'lines': lines})
+        else:
+            steps.append({'title': 'البصمة العامة للرقم', 'state': 'empty',
+                          'lines': [
+                              'دوّرنا على بصمة عامة للرقم (PhoneInfoga) '
+                              'ومفيش حقول علنية ظاهرة في التشغيلة دي — '
+                              'أو الأداة فشلت، وحالتها في قسم حالة '
+                              'الأدوات تحت.']})
+        lrec = ctx.get('leak_record')
+        if lrec is not None and lrec.get('status') == 'unsupported':
+            steps.append({'title': 'الرقم في التسريبات؟', 'state': 'nosource',
+                          'lines': [
+                              'المحقق هيجرّب يدور على الرقم في '
+                              'التسريبات — وهنا الصدق بيقول: المصدر '
+                              'المجاني (XposedOrNot) ملوش فحص تسريبات '
+                              'للأرقام أصلًا، وخدمة Have I Been Pwned '
+                              'للأرقام مدفوعة. فالخطوة دي ملهاش مصدر '
+                              'متاح هنا — مش «الرقم نضيف»، هي «مفيش '
+                              'مصدر متاح للخطوة دي».']})
+        elif lrec is None:
+            steps.append({'title': 'الرقم في التسريبات؟', 'state': 'error',
+                          'lines': [
+                              'بيانات خطوة التسريبات مش متاحة في '
+                              'التشغيلة دي — وعمومًا فحص تسريبات '
+                              'الأرقام ملوش مصدر مجاني متاح هنا (شوف '
+                              'حالة «مش متاح» الموثقة في وضع '
+                              'التسريبات).']})
+        steps.append(_inv_pastes_step(ctx))
+        if ctx.get('pastes') and ctx['pastes'].get('status') == 'ok':
+            facts['pastes'] = len(ctx['pastes'].get('pastes') or [])
+
+    elif kind == 'username':
+        user = ctx.get('seed_user')
+        if user is None:
+            steps.append({'title': 'نقطة البداية: اسم المستخدم في الحسابات العلنية',
+                          'state': 'error', 'lines': [
+                              'الخطوة دي متعرفش: بيانات فحص الحسابات '
+                              'مش متاحة في التشغيلة دي (المجمّعات '
+                              'فشلت أو ملفاتها مفقودة).']})
+        elif not user.get('accounts'):
+            steps.append({'title': 'نقطة البداية: اسم المستخدم في الحسابات العلنية',
+                          'state': 'empty', 'lines': [
+                              'بدأنا باسم المستخدم «%s» ودوّرنا في '
+                              'الحسابات العلنية (Sherlock وMaigret '
+                              'وSocial-Analyzer): مفيش حسابات ظاهرة '
+                              'بنفس الاسم — السلسلة بتقف بدري هنا.'
+                              % value]})
+        else:
+            facts['accounts'] = user.get('accounts') or 0
+            lines = ['بدأنا باسم المستخدم «%s» ودوّرنا في الحسابات '
+                     'العلنية (Sherlock وMaigret وSocial-Analyzer): '
+                     'لقينا %d حساب/نتيجة علنية بنفس الاسم:'
+                     % (value, user.get('accounts') or 0)]
+            lines += _inv_accounts_lines(user)
+            lines.append('وجود حساب بنفس الاسم مش إثبات إنه بتاع '
+                         'شخص معين — بس المحقق بيبدأ من هنا: كل '
+                         'حساب علني هو باب لبروفايل ممكن يكشف اسم '
+                         'ظاهر أو صورة أو روابط تانية.')
+            lines.append('ملحوظة صدق: مجمّعات البوت بتجيب الموقع '
+                         'والرابط بس — تفاصيل البروفايل نفسه (الاسم '
+                         'الظاهر/الصورة) مفيش مجمّع ليها هنا، '
+                         'فالخطوة دي بتقف عند الروابط.')
+            steps.append({'title': 'نقطة البداية: اسم المستخدم في الحسابات العلنية',
+                          'state': 'found', 'lines': lines})
+        steps.append(_inv_pastes_step(ctx))
+        if ctx.get('pastes') and ctx['pastes'].get('status') == 'ok':
+            facts['pastes'] = len(ctx['pastes'].get('pastes') or [])
+        steps.append({'title': 'من اسم المستخدم لإيميل؟', 'state': 'blocked',
+                      'lines': [
+                          'فحص التسريبات محتاج إيميل، والخطوات اللي '
+                          'فاتت مطلعتش أي إيميل مؤكد — الحسابات '
+                          'العلنية مش بتكشف إيميلات أصحابها. فالخطوة '
+                          'دي واقفة بصراحة: مفيش حاجة سليمة تتبني '
+                          'عليها، ومش هنخترع إيميل من الاسم (أي '
+                          'تخمين من نوع «الاسم + @gmail» هيبقى '
+                          'اختراع مش حقيقة).']})
+
+    elif kind == 'name':
+        names = ctx.get('names')
+        if names is None:
+            steps.append({'title': 'نقطة البداية: ذِكر الاسم علنيًا',
+                          'state': 'error', 'lines': [
+                              'الخطوة دي متعرفش: ملف نتائج سؤال '
+                              'مصادر الذِكر مش موجود في التشغيلة دي.']})
+        elif names.get('status') != 'ok':
+            steps.append({'title': 'نقطة البداية: ذِكر الاسم علنيًا',
+                          'state': 'error', 'lines': [
+                              'مصادر ذِكر الاسم مردتش في التشغيلة دي '
+                              '(أخبار GDELT + نتائج DuckDuckGo) — '
+                              'نتيجة الخطوة دي «مش معروف»، مش «مفيش '
+                              'ذِكر».']})
+        elif not (names.get('articles') or []):
+            steps.append({'title': 'نقطة البداية: ذِكر الاسم علنيًا',
+                          'state': 'empty', 'lines': [
+                              'بدأنا بالاسم «%s» وسألنا مصادر الذِكر '
+                              'العلني (أخبار GDELT + نتائج DuckDuckGo '
+                              'العامة): مفيش ذِكر ظاهر في المصادر دي '
+                              'خلال نافذتها (آخر 3 شهور للأخبار) — '
+                              'في المصادر دي بس، مش الويب كله.' % value]})
+        else:
+            arts = names.get('articles') or []
+            facts['mentions'] = len(arts)
+            lines = ['بدأنا بالاسم «%s» وسألنا مصادر الذِكر العلني '
+                     '(أخبار GDELT + نتائج DuckDuckGo العامة): '
+                     'لقينا %d ذِكر علني:' % (value, len(arts))]
+            for a in arts[:5]:
+                meta = ' — '.join(x for x in (a.get('domain') or a.get('source'),
+                                              a.get('date')) if x)
+                lines.append('• %s%s' % (a.get('title') or '(من غير عنوان)',
+                                         (' — ' + meta) if meta else ''))
+                if a.get('url'):
+                    lines.append('  ' + a['url'])
+            if len(arts) > 5:
+                lines.append('• …و%d ذِكر كمان (القائمة الكاملة في التقرير).'
+                             % (len(arts) - 5))
+            lines.append('كل ذِكر هو سياق: مين اتكلم عن الاسم ده '
+                         'وامتى وفي أي موضوع — ومن تراكم السياقات '
+                         'المحقق بيبني صورة عن الشخص.')
+            steps.append({'title': 'نقطة البداية: ذِكر الاسم علنيًا',
+                          'state': 'found', 'lines': lines})
+        steps.append(_inv_pastes_step(ctx))
+        if ctx.get('pastes') and ctx['pastes'].get('status') == 'ok':
+            facts['pastes'] = len(ctx['pastes'].get('pastes') or [])
+        steps.append({'title': 'من الاسم لاسم مستخدم؟', 'state': 'blocked',
+                      'lines': [
+                          'الاسم لوحده ميأكدش أي اسم مستخدم: ناس '
+                          'كتير بنفس الاسم، وأي اسم مستخدم هنقترحه '
+                          'من الاسم هيبقى تخمين مش حقيقة مبنية على '
+                          'مصدر. فالخطوة دي واقفة بصراحة: مفيش '
+                          'حاجة تبني عليها من غير معرّف تاني '
+                          'مؤكد (إيميل/رقم/اسم مستخدم معروف).']})
+
+    # ---------------- الخطوة الأخيرة: الصورة الكاملة + الدرس الدفاعي --
+    summary_lines = []
+    if facts['breached']:
+        summary_lines.append('• إيميلك ظاهر في %d اختراق معروف (%s) — '
+                             'دي أخطر حلقة في السلسلة.'
+                             % (facts['breached'],
+                                '، '.join(facts['breach_names'][:3])))
+    if facts['accounts']:
+        summary_lines.append('• %d حساب/نتيجة علنية بنفس الاسم '
+                             '(المستخدم أو المشتق) — كل واحد باب '
+                             'مفتوح على بروفايل.' % facts['accounts'])
+    if facts['mentions']:
+        summary_lines.append('• %d ذِكر علني للاسم في الأخبار '
+                             'ونتائج البحث.' % facts['mentions'])
+    if facts['pastes']:
+        summary_lines.append('• البذرة ظاهرة في %d لصقة علنية '
+                             'متداولة.' % facts['pastes'])
+    if facts['phone_valid']:
+        summary_lines.append('• حقائق الرقم الأساسية (البلد والشركة '
+                             'ونوع الخط) متاحة لأي حد من الرقم نفسه.')
+    if facts['footprint_links']:
+        summary_lines.append('• للرقم %d رابط بحث عام مقترح في '
+                             'بصمته العلنية.' % facts['footprint_links'])
+    if not summary_lines:
+        summary_lines.append('• السلسلة طلعت فاضية في المصادر '
+                             'المجانية المتاحة هنا: مفيش حقيقة '
+                             'واحدة اتجمعت عنك من البذرة دي في '
+                             'التشغيلة دي. ده مش حكم أمان — مصادر '
+                             'تانية أو وقت تاني ممكن يطلعوا حاجات '
+                             'تانية.')
+    summary_lines.append('')
+    summary_lines.append('🔒 الدرس الدفاعي — تقفل إيه الأول؟')
+    fixes = []
+    if facts['breached']:
+        fixes.append('غيّر كلمة مرور الإيميل ده فورًا (ولو مستخدمة '
+                     'في حتت تانية غيّرها هناك كمان — متعيدش '
+                     'استخدامها) وفعّل التحقق بخطوتين.')
+    if facts['pastes']:
+        fixes.append('اعتبر أي كلمة مرور استخدمتها مع البذرة دي '
+                     'مكشوفة وغيّرها، وفعّل التحقق بخطوتين على '
+                     'الحسابات المرتبطة بيها.')
+    if facts['accounts']:
+        fixes.append('راجع الحسابات العلنية بنفس الاسم: خصوصية '
+                     'كل بروفايل، وإيه اللي ظاهر للي مش أصدقاء — '
+                     'وقلّل اللي بيتربط ببعضه (نفس الصورة/الاسم '
+                     'الظاهر في كل حتة).')
+    if facts['mentions']:
+        fixes.append('راجع الذِكر العلني لاسمك: اللي اتنشر بموافقتك '
+                     'خليه، واللي تقدر تطلب إزالته من مصدره اطلبه.')
+    if facts['phone_valid']:
+        fixes.append('رقمك متداول كمعرّف أساسي — فعّل التحقق '
+                     'بخطوتين بتطبيق مصادقة مش برسائل SMS على قد '
+                     'ما تقدر، وخلي بالك من محاولات التصيّد اللي '
+                     'هتستخدم بلدك وشركتك في الإقناع.')
+    if not fixes:
+        fixes.append('مفيش إجراء عاجل من التشغيلة دي — بس خليك '
+                     'على نفس العادات: كلمات مرور فريدة + تحقق '
+                     'بخطوتين + مراجعة دورية بفحص زي ده.')
+    for i, fx in enumerate(fixes[:3], 1):
+        summary_lines.append('%d. %s' % (i, fx))
+    steps.append({'title': 'الصورة الكاملة اللي اتجمعت من نقطة بداية واحدة',
+                  'state': 'info', 'lines': summary_lines})
+    return steps
+
+
+def build_investigate_findings(steps):
+    """سطور findings.txt: كل خطوة عنوان + سطورها (التصفح بالبوت)."""
+    out = []
+    for i, st in enumerate(steps, 1):
+        out.append('🕵️ الخطوة %s — %s' % (_ar_num(i), st['title']))
+        out += st['lines']
+        out.append('')
+    while out and out[-1] == '':
+        out.pop()
+    return out
+
+
+def build_investigate_report_ar(seed_kind, seed_value, steps, manifest):
+    """التقرير العربي الكامل للمحاكاة: السلسلة كلها + الحدود + حالة الأدوات."""
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'name': 'اسم'}.get(seed_kind, seed_kind)
+    r = ['تقرير محاكاة المحقق — من بذرة واحدة (%s: %s)' % (kind_ar, seed_value)]
+    r.append('دي محاكاة دفاعية: نفس الخطوات اللي محقق OSINT هيعملها '
+             'على معرّفك العلني، بمصادر البوت المجانية الجاهزة بس — '
+             'عشان تشوف بعينه وتقفل اللي تقدر تقفله.')
+    for i, st in enumerate(steps, 1):
+        r.append('')
+        r.append('=== الخطوة %s — %s ===' % (_ar_num(i), st['title']))
+        r += st['lines']
+    r.append('')
+    r.append('=== حدود المحاكاة وملحوظات ===')
+    r.append('• المصادر هي مصادر البوت الجاهزة بس: تسريبات XposedOrNot '
+             'للإيميلات، وphonenumbers + PhoneInfoga للأرقام، ومجمّعات '
+             'الحسابات العلنية (Sherlock/Maigret/Social-Analyzer)، '
+             'ومصادر ذِكر الاسم (GDELT + DuckDuckGo)، وفهارس اللصقات '
+             '(psbdmp + DuckDuckGo) — مفيش أي مصدر جديد اتفتح للمحاكاة دي.')
+    r.append('• ' + HIBP_STATE_LINE + ' — وفحص تسريبات الأرقام ملوش '
+             'مصدر مجاني أصلًا (خطوة «مفيش مصدر متاح» في السلسلة).')
+    r.append('• البوت عمره ما بيجيب قيم مسرّبة ولا محتوى لصقات: أسماء '
+             'اختراقات وأنواع بيانات وروابط وصفية بس.')
+    r.append('• تشابه الأسماء وارد دايمًا: حساب بنفس الاسم مش إثبات '
+             'إنه بتاع صاحب البذرة — السلسلة بتوري «اللي المحقق هيبص '
+             'عليه» مش «حقائق مؤكدة عن شخص».')
+    bad = [e for e in (manifest or []) if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    if bad:
+        r.append('')
+        r.append('=== حالة الأدوات ===')
+        for e in bad:
+            r.append('• %s — %s%s' % (e.get('tool'), e.get('status'),
+                                      (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    r.append('')
+    r.append('ملحوظة: المحاكاة دي تعليمية ودفاعية — الغرض إنك تشوف '
+             'تعرّضك العلني بعين اللي بيدوّر، وتقفل الحلقات الأضعف الأول.')
+    return '\n'.join(r)
+
+
+def build_investigate_explained(seed_kind, seed_value, steps):
+    """صفحات «الشرح بالمصري»: ترويسة + وحدة لكل خطوة (نفس السرد)."""
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'name': 'اسم'}.get(seed_kind, seed_kind)
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    n_found = len([s for s in steps if s['state'] == 'found'])
+    header = '\n'.join([
+        '🕵️ محاكاة المحقق — بدأنا من بذرة واحدة بس',
+        '🎯 البذرة: %s (%s)' % (seed_value, kind_ar),
+        '🛠️ الوضع: investigate',
+        '🕐 التاريخ: %s' % when,
+        'دي الخطوات اللي محقق OSINT هيعملها على المعرّف ده '
+        'بالمصادر العلنية المجانية — %d خطوة، منها %d طلعت حقائق '
+        'فعلية. كل خطوة بتتبني على اللي قبلها بس، واللي ملوش '
+        'مصدر أو ملوش حاجة يتبني عليها مكتوب كده بصراحة.'
+        % (len(steps), n_found),
+    ])
+    units = [header]
+    for i, st in enumerate(steps, 1):
+        units.append('\n'.join(
+            ['🕵️ الخطوة %s — %s' % (_ar_num(i), st['title'])] + st['lines']))
+    return _paginate_units(units)
+
+
+def build_investigate_pdf_blocks(seed_kind, seed_value, steps,
+                                 report_ar_text, when=None):
+    """كتل PDF المحاكاة: غلاف + ملخص السلسلة، والجسم من report_ar."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'name': 'اسم'}.get(seed_kind, seed_kind)
+    n_found = len([s for s in steps if s['state'] == 'found'])
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير محاكاة المحقق'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'البذرة: %s (%s)' % (seed_value, kind_ar)},
+        {'kind': 'cover', 'text': 'وضع الفحص: investigate'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص السلسلة'},
+        {'kind': 'box_line', 'text': 'خطوات السلسلة: %d | خطوات طلعت '
+                                     'حقائق: %d' % (len(steps), n_found)},
+        {'kind': 'box_bold', 'text':
+         'الحكم: السلسلة دي بتوريك اللي غريب يقدر يجمّعه عنك من '
+         'معرّف واحد علني — التفاصيل والدرس الدفاعي تحت.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_investigate(domain, rep, manifest):
+    """وضع «محاكاة المحقق» (v36): بيكتب نفس ملفات المخرجات المعتادة،
+    وجسمها هو سرد السلسلة خطوة بخطوة."""
+    seed_kind, seed_value = parse_investigate_domain(domain)
+    if seed_kind is None:
+        seed_kind, seed_value = 'name', (domain or '')
+    leak_records, _leak_summary = load_leaks()
+    num_records, _num_summary = load_numbers()
+    footprints = parse_phoneinfoga_sections(rep)
+    users_data = parse_identity_user_sections(rep)
+    pastes = load_pastes()
+    names = load_names()
+
+    def _record(records, rid, kind=None):
+        for r in records:
+            if r.get('id') == rid and (kind is None or r.get('kind') == kind):
+                return r
+        return None
+
+    def _num_record(records, e164):
+        for r in records:
+            if r.get('e164') == e164 or r.get('input') == e164:
+                return r
+        return None
+
+    def _user(uname):
+        for u in users_data:
+            if u.get('user') == uname:
+                return u
+        return None
+
+    ctx = {'seed_kind': seed_kind, 'seed_value': seed_value,
+           'leak_record': None, 'num_record': None, 'footprint': None,
+           'seed_user': None, 'derived_name': None, 'derived_user': None,
+           'pastes': pastes or None, 'names': names or None}
+    if seed_kind == 'email':
+        ctx['leak_record'] = _record(leak_records, seed_value, 'email')
+        local = seed_value.split('@', 1)[0]
+        if re.match(r'^[A-Za-z0-9_.-]{2,40}$', local):
+            ctx['derived_name'] = local
+            ctx['derived_user'] = _user(local)
+    elif seed_kind == 'phone':
+        ctx['num_record'] = _num_record(num_records, seed_value)
+        ctx['footprint'] = footprints.get(seed_value)
+        ctx['leak_record'] = _record(leak_records, seed_value, 'phone')
+    elif seed_kind == 'username':
+        ctx['seed_user'] = _user(seed_value)
+
+    steps = build_investigate_chain(ctx)
+    findings = build_investigate_findings(steps)
+    n_found = len([s for s in steps if s['state'] == 'found'])
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'name': 'اسم'}.get(seed_kind, seed_kind)
+
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: investigate | الهدف: بذرة %s: %s' % (kind_ar, seed_value),
+         '🕵️ محاكاة المحقق: سلسلة من %d خطوة — %d منها طلعت حقائق فعلية، '
+         'والباقي واقف بصراحة (فاضي/محجوب/ملهوش مصدر).'
+         % (len(steps), n_found)]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — السلسلة الكاملة %d سطر' % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'investigate',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'seed': {'kind': seed_kind, 'value': seed_value},
+        'counts': {'steps': len(steps), 'steps_found': n_found},
+        'chain': [{'title': st['title'], 'state': st['state'],
+                   'lines': st['lines']} for st in steps],
+    }, ensure_ascii=False, indent=1))
+    inv_ar_text = build_investigate_report_ar(seed_kind, seed_value, steps, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(inv_ar_text)
+    pages_txt = build_investigate_explained(seed_kind, seed_value, steps)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_investigate_pdf_blocks(seed_kind, seed_value, steps,
+                                            inv_ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-investigate-%s-S%d\n' % (ts12, len(steps)))
+    if not os.path.exists('report.html'):
+        import html as _h
+        open('report.html', 'w', encoding='utf-8').write(
+            '<html><body><pre>%s</pre></body></html>' % _h.escape(rep))
+    return 0
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -4110,6 +4780,11 @@ def main():
         # الأوضاع التلاتة (هوية/تسريبات/أرقام) في تقرير موحّد واحد أوله
         # قسم النظرة العامة على التعرّض.
         return main_selfreport(domain, rep, manifest)
+    if tool == 'investigate':
+        # v36: وضع «محاكاة المحقق» ليه منشئ مخرجات خاص — بيبني سرد
+        # السلسلة خطوة بخطوة من مخرجات نفس المجمّعات (تسريبات/أرقام/
+        # هوية/ذِكر/لصقات) لبذرة واحدة.
+        return main_investigate(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
     if tool == 'code':

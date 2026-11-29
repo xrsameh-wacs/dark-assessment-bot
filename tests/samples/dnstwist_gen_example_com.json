@@ -1,0 +1,219 @@
+[
+    {
+        "dns_a": [
+            "198.18.23.253"
+        ],
+        "domain": "exampl-e.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.23.255"
+        ],
+        "domain": "examp-le.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.24.11"
+        ],
+        "domain": "e-xample.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.24.15"
+        ],
+        "domain": "exa-mple.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.24.17"
+        ],
+        "domain": "exam-ple.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.24.2"
+        ],
+        "domain": "ex-ample.com",
+        "fuzzer": "hyphenation"
+    },
+    {
+        "dns_a": [
+            "198.18.23.251"
+        ],
+        "domain": "exaple.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.23.252"
+        ],
+        "domain": "exmple.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.24.13"
+        ],
+        "domain": "eample.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.24.14"
+        ],
+        "domain": "exampe.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.24.19"
+        ],
+        "domain": "xample.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.24.21"
+        ],
+        "domain": "examle.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.24.6"
+        ],
+        "domain": "exampl.com",
+        "fuzzer": "omission"
+    },
+    {
+        "dns_a": [
+            "198.18.23.254"
+        ],
+        "domain": "exammple.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.0"
+        ],
+        "domain": "exaample.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.10"
+        ],
+        "domain": "exampple.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.12"
+        ],
+        "domain": "examplee.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.1"
+        ],
+        "domain": "eexample.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.3"
+        ],
+        "domain": "examplle.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.7"
+        ],
+        "domain": "exxample.com",
+        "fuzzer": "repetition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.16"
+        ],
+        "domain": "e.xample.com",
+        "fuzzer": "subdomain"
+    },
+    {
+        "dns_a": [
+            "198.18.24.22"
+        ],
+        "domain": "exa.mple.com",
+        "fuzzer": "subdomain"
+    },
+    {
+        "dns_a": [
+            "198.18.24.23"
+        ],
+        "domain": "exam.ple.com",
+        "fuzzer": "subdomain"
+    },
+    {
+        "dns_a": [
+            "198.18.24.24"
+        ],
+        "domain": "examp.le.com",
+        "fuzzer": "subdomain"
+    },
+    {
+        "dns_a": [
+            "198.18.24.25"
+        ],
+        "domain": "ex.ample.com",
+        "fuzzer": "subdomain"
+    },
+    {
+        "dns_a": [
+            "198.18.24.18"
+        ],
+        "domain": "exapmle.com",
+        "fuzzer": "transposition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.20"
+        ],
+        "domain": "examlpe.com",
+        "fuzzer": "transposition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.4"
+        ],
+        "domain": "exmaple.com",
+        "fuzzer": "transposition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.5"
+        ],
+        "domain": "eaxmple.com",
+        "fuzzer": "transposition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.8"
+        ],
+        "domain": "exampel.com",
+        "fuzzer": "transposition"
+    },
+    {
+        "dns_a": [
+            "198.18.24.9"
+        ],
+        "domain": "xeample.com",
+        "fuzzer": "transposition"
+    }
+]
