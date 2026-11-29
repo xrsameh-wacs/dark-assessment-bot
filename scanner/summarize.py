@@ -3037,6 +3037,10 @@ WHATSAPP_STATE_LINE = ('💬 واتساب: مش متاح فحصها رسميًا
                        'مجاني عند Meta لفحص «الرقم مسجل على واتساب ولا لأ»')
 SAVEDAS_STATE_LINE = ('🏷️ الناس مسجلاك إيه (GetContact/Truecaller): مش متاح '
                       '— القواعد دي جماعية المصدر وملهاش API رسمي مجاني')
+# v12: فحص تسريبات الرقم نفسه — مفيش مصدر مجاني موثّق بيدعم أرقام
+# الهواتف (XposedOrNot للإيميلات بس، وHIBP اللي بيدعم الأرقام مدفوع).
+BREACH_STATE_LINE = ('🕳️ تسريبات الرقم: مش متاح فحصها — مفيش مصدر مجاني '
+                     'موثّق بيدعم فحص تسريبات أرقام الهواتف')
 
 
 def load_numbers():
@@ -3114,6 +3118,7 @@ def build_numbers_findings(records):
             L.append('- %s — مش صالح: %s' % (r.get('input'), r.get('reason') or 'سبب مش معروف'))
     L.append(WHATSAPP_STATE_LINE)
     L.append(SAVEDAS_STATE_LINE)
+    L.append(BREACH_STATE_LINE)
     return L
 
 
@@ -3141,6 +3146,7 @@ def _num_detail_block(r, fp):
         L += ['    ' + d for d in dorks[:3]]
     L.append('  ' + WHATSAPP_STATE_LINE)
     L.append('  ' + SAVEDAS_STATE_LINE)
+    L.append('  ' + BREACH_STATE_LINE)
     return L
 
 
@@ -3176,6 +3182,9 @@ def build_numbers_report_ar(records, footprints, manifest):
              'ومفيش اسم مختلق هيتعرض كأنه «الناس مسجلاك بيه».')
     r.append('• الاسم/البصمة العامة المعروضة لكل رقم جاية من PhoneInfoga (بيانات علنية) وروابط '
              'بحث مقترحة للتحقق اليدوي — دي مش أسماء من دفاتر عناوين حد.')
+    r.append('• ' + BREACH_STATE_LINE + ' (فحص التسريبات المتاح في البوت للإيميلات بس '
+             'من وضع «تسريباتي» — مصدر XposedOrNot المجاني ملوش فحص أرقام أصلًا، '
+             'والمصدر اللي بيدعم الأرقام (Have I Been Pwned) واجهته مدفوعة فمش مفعّلة).')
     bad = [e for e in (manifest or []) if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
     if bad:
         r.append('')
@@ -3281,6 +3290,314 @@ def main_numbers(domain, rep, manifest):
     return 0
 
 
+# --------------------------------------------------- وضع «تسريباتي» (v12) --
+# فحص ظهور إيميلات/أرقام المالك نفسه في التسريبات المعروفة — المصدر
+# المجاني الموثّق XposedOrNot (scanner/leaks_check.py بيكتب leaks.json):
+# أسماء الاختراقات وتواريخها وأنواع البيانات المكشوفة بس — مفيش أي قيم
+# مسرّبة بتتجيب أو بتتكتب في أي ملف، هنا أو في أي وضع تاني.
+#   - أرقام الهواتف: المصدر ملوش فحص أرقام أصلًا → حالة unsupported صادقة.
+#   - Have I Been Pwned: واجهته مدفوعة المفتاح → «مش مفعّلة» بس.
+HIBP_STATE_LINE = ('🕳️ Have I Been Pwned: مش مفعّلة — واجهتها مدفوعة '
+                   'المفتاح، والمصدر المستخدم هنا XposedOrNot المجاني')
+PHONE_BREACH_LINE = ('فحص تسريبات الأرقام مش متاح — مفيش مصدر مجاني '
+                     'موثّق بيدعم فحص تسريبات أرقام الهواتف')
+_PWRISK_AR = {'plaintext': 'كانت بنص صريح', 'easytocrack': 'كانت سهلة الكسر',
+              'stronghash': 'كانت مشفّرة بقوة', 'unknown': 'مش معروف'}
+
+
+def load_leaks():
+    """بيقرأ leaks.json اللي كتبه leaks_check.py في مجلد الشغل."""
+    try:
+        j = json.load(open('leaks.json', encoding='utf-8'))
+        return j.get('identifiers', []), j.get('summary', {})
+    except Exception:
+        return [], {}
+
+
+def _leak_breach_line(b):
+    """سطر اختراق واحد: الاسم + التاريخ + أنواع البيانات (مفيش قيم أبدًا)."""
+    line = '- %s' % (b.get('name') or 'اختراق مش مسمّى')
+    if b.get('date'):
+        line += ' — اتكشف %s' % b['date']
+    if b.get('records'):
+        line += ' | سجلات متأثرة: %s' % format(b['records'], ',')
+    types = b.get('data_types_ar') or []
+    if types:
+        line += ' | أنواع البيانات اللي اتسربت: %s' % '، '.join(types)
+    risk = _PWRISK_AR.get((b.get('password_risk') or '').lower())
+    if risk and 'Passwords' in (b.get('data_types') or []):
+        line += ' | كلمات المرور فيه: %s' % risk
+    return line
+
+
+def _leak_guidance(r):
+    """«تتصرف إزاي؟» لمعرّف ظاهر في اختراقات — مبنية على أنواع البيانات بس."""
+    all_types = set()
+    for b in r.get('breaches', []):
+        all_types.update(b.get('data_types') or [])
+    g = []
+    if 'Passwords' in all_types:
+        g.append('⚠️ كلمات مرور ظهرت في الاختراقات دي: غيّر كلمة مرور الإيميل '
+                 'ده نفسه فوراً، وأي حساب تاني بيستخدم نفس الكلمة أو كلمة '
+                 'شبهها — واستخدم «افحص باسوردي» (/passcheck) عشان تتأكد إن '
+                 'كلمات مرورك التانية مش محروقة.')
+    if 'Credit card details' in all_types or 'Bank account numbers' in all_types:
+        g.append('💳 بيانات مالية ظهرت: راقب كشوف حساباتك وبطاقاتك، ولو '
+                 'البطاقة لسه شغالة فكّر في استبدالها وكلم البنك لو لاحظت '
+                 'أي عملية غريبة.')
+    if 'Phone numbers' in all_types:
+        g.append('📱 رقمك بقى متداول عند المتصيّدين: خد بالك من رسايل '
+                 'ومكالمات التصيّد اللي هتزيد، ومفيش جهة رسمية بتطلب '
+                 'كلمات مرور أو أكواد برسالة.')
+    g.append('فعّل التحقق بخطوتين (2FA) على الإيميل ده وعلى حساباتك المهمة '
+             '— ده أهم خطوة بتحميك حتى لو كلمة مرور قديمة اتسربت.')
+    return g
+
+
+def _leak_detail_block(r):
+    """كتلة تفاصيل معرّف واحد (بتتشارك بين report_ar و explained)."""
+    L = ['• ' + r.get('id', '')]
+    st = r.get('status')
+    if st == 'found':
+        head = '  الحالة: 🚨 ظاهر في %d اختراق معروف' % len(r.get('breaches', []))
+        if r.get('risk'):
+            head += ' | تقييم الخطورة عند المصدر: %s' % r['risk']
+        L.append(head)
+        L.append('  الاختراقات:')
+        for b in r.get('breaches', []):
+            L.append('  ' + _leak_breach_line(b))
+        L.append('  تتصرف إزاي؟')
+        for g in _leak_guidance(r):
+            L.append('  - ' + g)
+    elif st == 'clean':
+        L.append('  الحالة: ✅ مش ظاهر في أي اختراق معروف عند المصدر '
+                 '(XposedOrNot) لحد النهاردة — ده مش ضمان مطلق، قواعد '
+                 'التسريبات بتتحدث ولسه في اختراقات مش معلنة.')
+    elif st == 'unsupported':
+        L.append('  الحالة: 🕳️ ' + PHONE_BREACH_LINE + '.')
+    else:
+        L.append('  الحالة: ⚠️ الفحص فشل المرة دي — المصدر (XposedOrNot) '
+                 'مردش، فمفيش نتيجة مؤكدة للمعرّف ده. حاول تاني بعد شوية.')
+    return L
+
+
+def build_leaks_findings(records, summary):
+    """أسطر findings.txt لوضع تسريباتي: الظاهر في تسريبات الأول."""
+    L = ['🕳️ نتائج تسريباتي — %d معرّف (🚨 اختراقات مكتشفة: %d)'
+         % (summary.get('total', len(records)), summary.get('breaches_total', 0))]
+    found = [r for r in records if r.get('status') == 'found']
+    rest = [r for r in records if r.get('status') != 'found']
+    for r in sorted(found, key=lambda x: -len(x.get('breaches', []))):
+        L.append('📧 %s — 🚨 ظاهر في %d اختراق:' % (r['id'], len(r['breaches'])))
+        for b in r['breaches']:
+            L.append(_leak_breach_line(b))
+    for r in rest:
+        if r['status'] == 'clean':
+            L.append('📧 %s — ✅ مش ظاهر في أي اختراق معروف' % r['id'])
+        elif r['status'] == 'unsupported':
+            L.append('📱 %s — 🕳️ %s' % (r['id'], PHONE_BREACH_LINE))
+        else:
+            L.append('📧 %s — ⚠️ الفحص فشل (المصدر مردش)' % r['id'])
+    L.append(HIBP_STATE_LINE)
+    return L
+
+
+def build_leaks_report_ar(records, summary, manifest):
+    """التقرير العربي الكامل لوضع تسريباتي — تفاصيل كل معرّف + حدود الفحص."""
+    r = ['تقرير فحص leaks على قائمة معرّفاتك (%d معرّف) — بالعربي وبالمصري'
+         % summary.get('total', len(records))]
+    r.append('إجمالي المعرّفات: %d | 📧 إيميلات %d (🚨 ظاهرة في تسريبات %d | '
+             '✅ نضيفة %d | ⚠️ فشل فحصها %d) | 📱 أرقام %d | إجمالي الاختراقات: %d'
+             % (summary.get('total', len(records)), summary.get('emails', 0),
+                summary.get('found', 0), summary.get('clean', 0),
+                summary.get('errors', 0), summary.get('phones', 0),
+                summary.get('breaches_total', 0)))
+    if summary.get('found'):
+        r.append('الخلاصة بسرعة: فيه %d إيميل من بتوعك ظاهر في اختراقات '
+                 'معروفة — راجع كتل «تتصرف إزاي؟» تحت كل إيميل، وأهم خطوة '
+                 'فورية: تغيير كلمات المرور وتفعيل التحقق بخطوتين.'
+                 % summary['found'])
+    elif summary.get('emails'):
+        r.append('الخلاصة بسرعة: ولا إيميل من اللي فحصتهم ظاهر في أي اختراق '
+                 'معروف عند المصدر لحد النهاردة — كمّل بنفس الحذر وفعّل '
+                 'التحقق بخطوتين برضه.')
+    else:
+        r.append('الخلاصة بسرعة: مفيش بيانات تسريبات وصلت في التشغيلة دي '
+                 '(ملف الفحص مش موجود أو القائمة مكانتش فيها إيميلات).')
+    if summary.get('track'):
+        r.append('📌 التتبّع: التشغيلة دي اتسجلت للمتابعة — أي اختراق جديد '
+                 'يظهر فيه إيميل من المتابَعين هيوصلك تنبيه على طول '
+                 '(الأرقام مش بتتتابع: فحص تسريباتها مش متاح أصلًا).')
+    r.append('')
+    r.append('=== تفاصيل كل معرّف ===')
+    for rec in records:
+        r.append('')
+        r += _leak_detail_block(rec)
+    r.append('')
+    r.append('=== حدود الفحص وملحوظات ===')
+    r.append('• المصدر: XposedOrNot — قاعدة تسريبات عامة ومجانية ومن غير '
+             'مفتاح، والفحص بيتم بواجهتها الرسمية. النتائج بتعكس اللي '
+             'القاعدة تعرفه لحد النهاردة بس؛ اختراقات لسه مش معلنة أو '
+             'قواعد خاصة مش هتظهر هنا.')
+    r.append('• ' + HIBP_STATE_LINE + ' — لو فعّلتها بمفتاحك في أي وقت '
+             'هتتضاف كمصدر تاني للمقارنة.')
+    r.append('• ' + PHONE_BREACH_LINE + ' — XposedOrNot للإيميلات بس '
+             'ومفيهوش فحص أرقام أصلًا، والمصدر اللي بيدعم الأرقام مدفوع.')
+    r.append('• البوت عمره ما بيجيب «البيانات اللي اتسربت نفسها» (قيم '
+             'كلمات المرور أو محتوى السجلات): دي موجودة بس في قواعد '
+             'مسروقة متداولة بره أي إطار رسمي، والخدمات المحترمة نفسها '
+             'بترفض ترجعها. اللي هنا أسماء الاختراقات وتواريخها وأنواع '
+             'البيانات بس — وده كفاية عشان تعرف تغيّر إيه بالظبط.')
+    r.append('• «مش ظاهر» مش معناها «آمن تماماً»: معناها مش موجود في '
+             'القواعد العامة المعروفة لحد النهاردة.')
+    bad = [e for e in (manifest or []) if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    if bad:
+        r.append('')
+        r.append('=== حالة الأدوات ===')
+        for e in bad:
+            r.append('• %s — %s%s' % (e.get('tool'), e.get('status'),
+                                      (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    r.append('')
+    r.append('ملحوظة: الشرح ده تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها، وأي بند مكتوب إنه اشتباه يبقى محتاج تحقق يدوي قبل ما يتحسب ثغرة مؤكدة.')
+    return '\n'.join(r)
+
+
+def build_leaks_explained(records, summary):
+    """صفحات «التفاصيل في الرسالة» لوضع تسريباتي — كتلة كل معرّف وحدة."""
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    header = '\n'.join([
+        '🕳️ تفاصيل تسريباتي — معرّف معرّف',
+        '🎯 الهدف: قائمة معرّفاتك (%d معرّف)' % summary.get('total', len(records)),
+        '🛠️ الوضع: leaks',
+        '🕐 التاريخ: %s' % when,
+        '📊 الإجمالي: %d معرّف | 🚨 اختراقات ظاهرة: %d | ✅ إيميلات نضيفة: %d'
+        % (summary.get('total', len(records)),
+           summary.get('breaches_total', 0), summary.get('clean', 0)),
+        'كل معرّف تحت: الاختراقات اللي ظهر فيها بأنواع البيانات اللي '
+        'اتسربت، و«تتصرف إزاي؟» — مفيش أي قيم مسرّبة هنا أبدًا.',
+    ])
+    units = [header]
+    for rec in records:
+        units.append('\n'.join(_leak_detail_block(rec)))
+    if not records:
+        units.append('مفيش بيانات تسريبات في التشغيلة دي — راجع ملف التقرير.')
+    return _paginate_units(units)
+
+
+def build_leaks_pdf_blocks(records, summary, report_ar_text, when=None):
+    """كتل PDF وضع تسريباتي: غلاف + ملخص + حكم، والجسم من report_ar نفسه."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    total = summary.get('total', len(records))
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير تسريباتي'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الهدف: قائمة معرّفاتك (%d معرّف)' % total},
+        {'kind': 'cover', 'text': 'وضع الفحص: leaks'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص النتائج'},
+        {'kind': 'box_line', 'text': 'إجمالي المعرّفات: %d | إيميلات ظاهرة '
+                                     'في تسريبات %d | إيميلات نضيفة %d | '
+                                     'إجمالي الاختراقات %d'
+                                     % (total, summary.get('found', 0),
+                                        summary.get('clean', 0),
+                                        summary.get('breaches_total', 0))},
+    ]
+    if summary.get('found'):
+        verdict = ('الحكم: فيه %d إيميل ظاهر في اختراقات معروفة — غيّر '
+                   'كلمات المرور وفعّل التحقق بخطوتين زي ما هو مشروح تحت.'
+                   % summary['found'])
+    elif records:
+        verdict = ('الحكم: ولا معرّف من اللي فحصتهم ظاهر في أي اختراق '
+                   'معروف عند المصدر لحد النهاردة.')
+    else:
+        verdict = ('الحكم: مفيش بيانات تسريبات وصلت في التشغيلة دي '
+                   '(ملف الفحص مش موجود).')
+    blocks.append({'kind': 'box_bold', 'text': verdict})
+    blocks.append({'kind': 'space', 'h': 3})
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_leaks(domain, rep, manifest):
+    """الوضع العادي لوضع leaks: بيكتب نفس ملفات المخرجات المعتادة."""
+    records, summary = load_leaks()
+    findings = build_leaks_findings(records, summary) if records else [
+        '🕳️ نتائج تسريباتي — بيانات الفحص (leaks.json) مش متاحة في التشغيلة دي.']
+    total = summary.get('total', len(records))
+
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: leaks | الهدف: قائمة معرّفاتك (%d معرّف)' % total,
+         'إجمالي المعرّفات: %d | 📧 إيميلات %d | 📱 أرقام %d'
+         % (total, summary.get('emails', 0), summary.get('phones', 0)),
+         'نتيجة الإيميلات: 🚨 ظاهرة في تسريبات %d | ✅ نضيفة %d | ⚠️ فشل فحصها %d'
+         % (summary.get('found', 0), summary.get('clean', 0),
+            summary.get('errors', 0)),
+         'إجمالي الاختراقات اللي ظهرت فيها بياناتك: %d اختراق'
+         % summary.get('breaches_total', 0)]
+    if summary.get('found'):
+        s.append('خد بالك: فيه إيميلات ظاهرة في اختراقات حقيقية — راجع '
+                 '«تتصرف إزاي؟» في التقرير، وأهم خطوة فورية: تغيير كلمات '
+                 'المرور وتفعيل التحقق بخطوتين.')
+    if summary.get('track'):
+        s.append('📌 التتبّع مفعّل: إيميلات التشغيلة دي اتسجلت للمتابعة '
+                 'الأسبوعية — أي اختراق جديد يظهر فيه أي إيميل منها '
+                 'هيوصلك تنبيه على طول.')
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+    s.append(HIBP_STATE_LINE + '.')
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — النتائج الكاملة %d نتيجة' % (pages, total))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'leaks',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'counts': {'total': total, 'emails': summary.get('emails', 0),
+                   'phones': summary.get('phones', 0),
+                   'found': summary.get('found', 0),
+                   'breaches': summary.get('breaches_total', 0)},
+        'identifiers': records, 'summary': summary,
+    }, ensure_ascii=False, indent=1))
+    leaks_ar_text = build_leaks_report_ar(records, summary, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(leaks_ar_text)
+    pages_txt = build_leaks_explained(records, summary)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    # v11: نسخة PDF منسّقة لتقرير التسريبات كمان — نفس مسار الأوضاع التانية.
+    _write_pdf(build_leaks_pdf_blocks(records, summary, leaks_ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-leaks-%s-B%d\n'
+                    % (ts12, summary.get('breaches_total', 0)))
+    if not os.path.exists('report.html'):
+        import html as _h
+        open('report.html', 'w', encoding='utf-8').write(
+            '<html><body><pre>%s</pre></body></html>' % _h.escape(rep))
+    return 0
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -3305,6 +3622,10 @@ def main():
         # v10: وضع «فحص أرقامي» ليه منشئ مخرجات خاص (بياناته من numbers.json
         # وأقسام phoneinfoga — مش نتائج ثغرات).
         return main_numbers(domain, rep, manifest)
+    if tool == 'leaks':
+        # v12: وضع «تسريباتي» ليه منشئ مخرجات خاص (بياناته من leaks.json —
+        # أسماء اختراقات وأنواع بيانات بس، مفيش قيم مسرّبة أبدًا).
+        return main_leaks(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
     if tool == 'code':
