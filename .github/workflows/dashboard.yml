@@ -1,0 +1,59 @@
+name: dashboard
+# «لوحتي» (v51): بيجمّع كل ملفات الحالة من برانش intel-data
+# (ASM + كل المتابعات) وبيبني dashboard.json + رسالة ملخص
+# بالمصري بتتبعت للمالك. أسبوعي (السبت 08:41 UTC) + عند
+# الطلب من /dashboard في البوت (workflow_dispatch — نفس
+# نمط digest.yml: مفيش مدخلات مستخدم، والإرسال نفسه
+# بالـ PAT هو البوابة). اللوحة انعكاس لآخر حالة معروفة —
+# مش فحص جديد.
+on:
+  schedule:
+    - cron: "41 8 * * 6"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch all state files from the intel-data branch
+        run: |
+          mkdir -p state
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            for f in asm-state.json leak-watch.json footprint-watch.json expiry-watch.json lookalike-watch.json stack-watch.json nightwatch.json name-watch.json impersonate-watch.json paste-watch.json doc-watch.json ransomwatch.json; do
+              git show "origin/intel-data:$f" > "state/$f" 2>/dev/null || echo "no $f on intel-data yet"
+            done
+          else
+            echo "no intel-data branch yet — dashboard will be all-inactive"
+          fi
+          ls -la state/
+      - name: Build the dashboard
+        run: |
+          mkdir -p out
+          python3 scanner/dashboard_build.py build state out
+          cat out/dashboard.txt
+      - name: Send the dashboard to Telegram
+        run: |
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — اللوحة مش هتتبعت"; exit 0; fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text@out/dashboard.txt"
+      - name: Save dashboard.json back to intel-data
+        run: |
+          git config user.name "dashboard"
+          git config user.email "dashboard@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          cp out/dashboard.json wt/dashboard.json
+          cd wt
+          git add dashboard.json
+          git commit -m "dashboard: weekly build $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
