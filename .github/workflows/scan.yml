@@ -522,6 +522,10 @@ jobs:
 
   numbers:
     if: ${{ inputs.tool == 'numbers' }}
+    # contents: write مطلوبة هنا بس: خطوة تتبّع البصمة الاختيارية بتدفع
+    # ملف المتابعة footprint-watch.json لبرانش intel-data (نفس نمط leaks).
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -546,7 +550,8 @@ jobs:
       - name: Validate numbers list and verify signed owner request
         run: |
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
-          [[ "$DOMAIN" =~ ^\+[0-9]{7,15}(,\+[0-9]{7,15}){0,19}$ ]] || { say "رفضت فحص الأرقام: القائمة لازم تكون أرقام دولية (+...) مفصولة بفواصل، من 1 لـ 20 رقم"; exit 1; }
+          NUMS="${DOMAIN#track:}"
+          [[ "$NUMS" =~ ^\+[0-9]{7,15}(,\+[0-9]{7,15}){0,19}$ ]] || { say "رفضت فحص الأرقام: القائمة لازم تكون أرقام دولية (+...) مفصولة بفواصل، من 1 لـ 20 رقم"; exit 1; }
           [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
           [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت فحص الأرقام: توقيع غير صالح"; exit 1; }
           age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت فحص الأرقام: التوقيع منتهي"; exit 1; fi
@@ -564,9 +569,10 @@ jobs:
           STAGE_T0=$(date +%s)
           stage_mark() { local now=$(date +%s); jq -nc --arg t "stage-$1" --argjson d "$((now - STAGE_T0))" '{tool:$t,version:"",status:"STAGE",reason:"",seconds:$d}' >> "$MANIFEST"; STAGE_T0=$now; }
           run_tool() { local name=$1 tmo=$2 cmd=$3 st rc=0; st=$(date +%s); timeout "$tmo" bash -c "$cmd" || rc=$?; if [ $rc -ne 0 ]; then rc=0; timeout "$tmo" bash -c "$cmd" || rc=$?; fi; local dur=$(( $(date +%s) - st )); if [ $rc -eq 0 ]; then mtool "$name" SUCCESS "" "$dur"; else mtool "$name" FAILED "exit $rc بعد إعادة محاولة" "$dur"; fi; }
-          NCOUNT=$(printf '%s' "$DOMAIN" | awk -F, '{print NF}')
+          export NUMS="${DOMAIN#track:}"
+          NCOUNT=$(printf '%s' "$NUMS" | awk -F, '{print NF}')
           say "📱 بدأ فحص أرقامك — ${NCOUNT} رقم: تحقق أوفلاين (صلاحية وشركة ونوع خط) + بصمة عامة PhoneInfoga للأرقام الصالحة"
-          run_tool numberscheck 600 'pip install -q phonenumbers >/dev/null 2>&1; python3 ../scanner/numbers_check.py "$DOMAIN" numbers.json numbers-valid.txt || true; echo "phonenumbers (offline validation — خطة ترقيم بس، من غير HLR)" > ver-numberscheck.txt'
+          run_tool numberscheck 600 'pip install -q phonenumbers >/dev/null 2>&1; python3 ../scanner/numbers_check.py "$NUMS" numbers.json numbers-valid.txt || true; echo "phonenumbers (offline validation — خطة ترقيم بس، من غير HLR)" > ver-numberscheck.txt'
           if [ -s numbers-valid.txt ]; then
             export VALID=$(cat numbers-valid.txt)
             run_tool phoneinfoga 1800 'mkdir -p pi; command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || { export PATH="$PATH:$HOME/go/bin"; go install github.com/sundowndev/phoneinfoga/v2@latest >/dev/null 2>&1; }; }; export PATH="$PATH:$HOME/go/bin"; printf "%s" "$VALID" | tr "," "\n" | xargs -P 4 -I{} bash -c "timeout 180 phoneinfoga scan -n {} > pi/{}.txt 2>&1 || true"; for f in pi/*.txt; do sed -i "s/\x1b\[[0-9;]*m//g" "$f"; done; : > report.txt; for f in pi/*.txt; do n=$(basename "$f" .txt); { echo "=== phoneinfoga ==="; echo "NUMBER $n"; cat "$f"; echo; } >> report.txt; done; echo "phoneinfoga 2.x (scan لكل رقم صالح، توازي ×4 — من غير أي APIs خارجية مدفوعة)" > ver-phoneinfoga.txt'
@@ -578,6 +584,24 @@ jobs:
           skip_tool savedas "مش متاح رسميًا: قواعد GetContact/Truecaller الجماعية ملهاش API رسمي مجاني"
           stage_mark 1-numbers
           touch report.txt numbers.json
+      - name: Register footprint tracking baseline (only when tracking was requested)
+        if: always()
+        run: |
+          if [[ "$DOMAIN" != track:* ]]; then echo "footprint tracking not requested — skipping registration"; exit 0; fi
+          [ -s out/numbers.json ] || { echo "no numbers.json — nothing to register"; exit 0; }
+          git config user.name "footprint-track"
+          git config user.email "footprint-track@localhost"
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git worktree add wt origin/intel-data
+          else
+            git worktree add --orphan -b intel-data wt
+          fi
+          python3 scanner/footprint_track.py register out/numbers.json out/report.txt wt/footprint-watch.json
+          cd wt
+          git add footprint-watch.json
+          git commit -m "footprint-watch: register/update baseline $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
       - name: Build numbers report
         if: always()
         id: summary
