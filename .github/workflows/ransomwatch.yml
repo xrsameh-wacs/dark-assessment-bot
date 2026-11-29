@@ -1,0 +1,65 @@
+name: ransomwatch
+# رادار عصابات الفدية الأسبوعي (v49): بيعيد سؤال فهرس
+# ransomware.live العلني عن مصطلحات المالك المسجلة من البوت
+# (ransomwatch.json على برانش intel-data — خط الأساس بيتسجل
+# من وظيفة ransom في scan.yml)، وبيبعت تنبيه تيليجرام عند
+# ظهور جديد بس — مفيش جديد = صمت. البوت بيقرا الفهرس
+# العلني بس: مفيش فتح مواقع تسريب ولا تنزيل بيانات مسرّبة
+# ولا أي تواصل مع أي عصابة.
+# ملحوظة موثقة: جداول GitHub المجدولة best-effort وممكن
+# تتأخر، وشغلانات الجدولة بتتوقف بعد 60 يوم من غير نشاط
+# في الريبو — كوميتات برانش intel-data نفسه بتعد نشاط.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ransomwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      OWNER_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the watch list from the intel-data branch
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch origin intel-data
+            git show origin/intel-data:ransomwatch.json > ransomwatch.json 2>/dev/null || echo "no ransomwatch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet — nothing is being tracked"
+          fi
+          if [ ! -s ransomwatch.json ]; then
+            echo "nothing watched — exiting quietly"
+            echo "WATCHED=0" >> "$GITHUB_ENV"
+          else
+            echo "WATCHED=1" >> "$GITHUB_ENV"
+            cat ransomwatch.json
+          fi
+      - name: Re-check watched terms and diff against the baseline
+        if: env.WATCHED == '1'
+        run: |
+          mkdir -p out
+          python3 scanner/ransom_track.py check ransomwatch.json out
+          echo "alerts:"; cat out/alerts.txt
+      - name: Send alert to Telegram (only when a NEW appearance showed up)
+        if: env.WATCHED == '1'
+        run: |
+          if [ ! -s out/alerts.txt ]; then echo "no new appearances — staying silent"; exit 0; fi
+          if [ -z "$OWNER_CHAT" ] || [ -z "$TG" ]; then echo "OWNER_CHAT_ID/TELEGRAM_TOKEN secret مش متظبط — التنبيه مش هيتبعت (ظبّط سر OWNER_CHAT_ID في الريبو)"; exit 0; fi
+          MSG=$(printf '💀 تنبيه رادار الفدية — %s\n\n%s' "$(date -u +%Y-%m-%d)" "$(head -c 3500 out/alerts.txt)")
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${OWNER_CHAT}" --data-urlencode "text=${MSG}"
+      - name: Save the updated baseline back to intel-data
+        if: env.WATCHED == '1'
+        run: |
+          git config user.name "ransom-track"
+          git config user.email "ransom-track@localhost"
+          git worktree add wt origin/intel-data
+          cp out/ransomwatch.json wt/ransomwatch.json
+          cd wt
+          git add ransomwatch.json
+          git commit -m "ransomwatch: weekly re-check $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
+          git push origin HEAD:intel-data
