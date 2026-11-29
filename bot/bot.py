@@ -285,7 +285,7 @@ SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + 
 KB_LABELS = {label: sid for sid, label in SECTIONS}
 KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
 KB = {'keyboard': [[{'text': t} for t in r] for r in KBROWS], 'resize_keyboard': True,
-      'is_persistent': True, 'one_time_keyboard': False,
+      'is_persistent': False, 'one_time_keyboard': False,
       'input_field_placeholder': 'اختار قسم أو اكتب الهدف'}
 # v6: رسالة إعادة تثبيت لوحة المفاتيح اللي تحت — البوت التاني بيخلي أزرار الأقسام
 # تحت الكيبورد على طول، فأي تدفق بيبدّل الـ reply_markup (تشغيل فحص/نتيجة/رجوع
