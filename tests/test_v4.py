@@ -376,7 +376,9 @@ def main():
     wf = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'), encoding='utf-8').read()
     import yaml
     wfj = yaml.safe_load(wf)
-    check('workflow: 4 وظايف (scan/code/identity/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'watch'})
+    # v10 adaptation (documented in TESTS-V10.md): a dedicated 'numbers' job
+    # was added to the workflow by design — the set is now 5 jobs.
+    check('workflow: 5 وظايف (scan/code/identity/numbers/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'watch'})
     check('workflow: kingfisher بـ --no-validate (مفيش تحقق خارجي)', '--no-validate' in wf)
     check('workflow: مفاتيح كاش v4', 'scan-tools-v4' in wf and 'code-tools-v4' in wf)
     for banned in ('sqlmap', 'hydra', 'metasploit', 'hashcat'):

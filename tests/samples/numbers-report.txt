@@ -1,0 +1,18 @@
+=== phoneinfoga ===
+NUMBER +201012345678
+Country: EG
+Carrier: Vodafone
+Line type: Mobile
+International format: +201012345678
+Local format: 01012345678
+Valid: True
+Google search: https://www.google.com/search?q=%2B201012345678
+
+=== phoneinfoga ===
+NUMBER +201112345678
+Country: EG
+Carrier: Etisalat
+Line type: Mobile
+International format: +201112345678
+Local format: 01112345678
+Valid: True

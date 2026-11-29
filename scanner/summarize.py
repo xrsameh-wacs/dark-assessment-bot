@@ -2824,6 +2824,265 @@ def build_explained_text(tool, domain, structured, when=None):
         build_explained_pages(tool, domain, structured, when))
 
 
+# ------------------------------------------------- وضع «فحص أرقامي» (v10) --
+# فحص جماعي لأرقام المالك نفسه (طلب المالك 2026-11-29): صلاحية وشركة ونوع
+# خط من مكتبة phonenumbers أوفلاين (scanner/numbers_check.py بيكتب
+# numbers.json)، وبصمة عامة من PhoneInfoga لكل رقم (أقسام === phoneinfoga ===
+# في report.txt، كل قسم بادئ بسطر NUMBER +الدولي). الحالات اللي ملهاش مصدر
+# رسمي مجاني بتتسجل بصراحة «مش متاح» — مفيش اختلاق:
+#   - واتساب: Meta مفيش عندها API رسمي مجاني لفحص رقم اختياري؛ الـ contacts
+#     endpoint بتاع On-Premises اتشال من 2022 (كان بيرجع valid لأي رقم) والـ
+#     On-Premises نفسه انتهى نهائيًا 2025-10-23. الطرق غير الرسمية (جلسات
+#     واتساب ويب/Baileys) ممنوعة هنا.
+#   - «الناس مسجلاك إيه»: قواعد GetContact/Truecaller جماعية المصدر
+#     (من دفاتر عناوين مستخدمين تانيين) وملهاش API رسمي مجاني — الوصول
+#     لتطبيقاتهم/باقاتهم المدفوعة بس، وأي سكرابر غير رسمي ممنوع هنا.
+WHATSAPP_STATE_LINE = ('💬 واتساب: مش متاح فحصها رسميًا — مفيش API رسمي '
+                       'مجاني عند Meta لفحص «الرقم مسجل على واتساب ولا لأ»')
+SAVEDAS_STATE_LINE = ('🏷️ الناس مسجلاك إيه (GetContact/Truecaller): مش متاح '
+                      '— القواعد دي جماعية المصدر وملهاش API رسمي مجاني')
+
+
+def load_numbers():
+    """بيقرأ numbers.json اللي كتبه numbers_check.py في مجلد الشغل."""
+    try:
+        j = json.load(open('numbers.json', encoding='utf-8'))
+        return j.get('numbers', []), j.get('summary', {})
+    except Exception:
+        return [], {}
+
+
+def parse_phoneinfoga_sections(rep):
+    """بيرجع {e164: {'fields': [...], 'dorks': [...]}} من أقسام phoneinfoga.
+
+    الحقول بنفس صيغة convert_phoneinfoga (Country/Carrier/Line type/...)،
+    وروابط بحث جوجل اللي PhoneInfoga بيقترحها بتتاخد كـ «روابط بحث عامة
+    مقترحة للتحقق اليدوي» — دي روابط بحث مش نتائج، وبتتسمى كده في التقرير.
+    """
+    out = {}
+    for nm, body in sec_split(rep, 'numbers'):
+        if nm != 'phoneinfoga':
+            continue
+        cur = None
+        for line in body.splitlines():
+            s = line.strip()
+            m = re.match(r'^NUMBER\s+(\+\d+)\s*$', s)
+            if m:
+                cur = m.group(1)
+                out.setdefault(cur, {'fields': [], 'dorks': []})
+                continue
+            if cur is None:
+                continue
+            m = re.match(r'^(Country|Carrier|Line type|International format|Local format|Valid)'
+                         r'\s*:\s*(.+)$', s, re.I)
+            if m:
+                out[cur]['fields'].append('%s: %s' % (m.group(1), m.group(2).strip()[:80]))
+            elif 'http' in s and 'search' in s:
+                out[cur]['dorks'].append(s[:160])
+    return out
+
+
+def _num_group_label(r):
+    """مجموعة الرقم الصالح في findings: الشركة، أو الأرضي، أو «مش مسجلة»."""
+    if r.get('carrier'):
+        return '📶 ' + (r.get('carrier_ar') or r['carrier'])
+    if r.get('type_ar') == 'خط أرضي':
+        return '☎️ خطوط أرضية'
+    return '📶 شركة مش مسجلة في بيانات المكتبة'
+
+
+def build_numbers_findings(records):
+    """أسطر findings.txt لوضع الأرقام: ترويسة + مجموعات شركات + المش صالحة."""
+    valid = [r for r in records if r.get('valid')]
+    invalid = [r for r in records if not r.get('valid')]
+    L = ['📱 نتائج فحص أرقامك — %d رقم (✅ صالحة %d | ❌ مش صالحة %d)'
+         % (len(records), len(valid), len(invalid))]
+    groups = {}
+    order = []
+    for r in valid:
+        g = _num_group_label(r)
+        if g not in groups:
+            groups[g] = []
+            order.append(g)
+        groups[g].append(r)
+    order.sort(key=lambda g: -len(groups[g]))
+    for g in order:
+        L.append('%s — %d:' % (g, len(groups[g])))
+        for r in groups[g]:
+            extra = (' — ' + r['geo']) if r.get('geo') and r.get('type_ar') == 'خط أرضي' else ''
+            L.append('- %s — %s%s ✅ صالح' % (r.get('e164') or r.get('input'),
+                                              r.get('type_ar', ''), extra))
+    if invalid:
+        L.append('❌ أرقام مش صالحة — %d:' % len(invalid))
+        for r in invalid:
+            L.append('- %s — مش صالح: %s' % (r.get('input'), r.get('reason') or 'سبب مش معروف'))
+    L.append(WHATSAPP_STATE_LINE)
+    L.append(SAVEDAS_STATE_LINE)
+    return L
+
+
+def _num_detail_block(r, fp):
+    """كتلة تفاصيل رقم واحد (بتتشارك بين report_ar و explained)."""
+    num = r.get('e164') or r.get('input')
+    L = ['• ' + num]
+    if r.get('valid'):
+        L.append('  الحالة: ✅ صالح حسب خطة الترقيم | النوع: %s' % r.get('type_ar', ''))
+        L.append('  الشركة: %s | البلد: %s%s' % (
+            r.get('carrier_ar') or '—', r.get('region') or '—',
+            (' | المنطقة المسجلة للبادئة: ' + r['geo']) if r.get('geo') else ''))
+        L.append('  الصيغة الدولية: %s' % num)
+    else:
+        L.append('  الحالة: ❌ مش صالح — %s' % (r.get('reason') or 'سبب مش معروف'))
+    fields = (fp or {}).get('fields') or []
+    if fields:
+        L.append('  الاسم/البصمة العامة (PhoneInfoga — بيانات علنية): ' + ' | '.join(fields))
+    else:
+        L.append('  الاسم/البصمة العامة (PhoneInfoga): مفيش بيانات عامة إضافية '
+                 'ظهرت للرقم ده من المصادر المجانية')
+    dorks = (fp or {}).get('dorks') or []
+    if dorks:
+        L.append('  روابط بحث عامة مقترحة للتحقق اليدوي (روابط بحث — مش نتائج):')
+        L += ['    ' + d for d in dorks[:3]]
+    L.append('  ' + WHATSAPP_STATE_LINE)
+    L.append('  ' + SAVEDAS_STATE_LINE)
+    return L
+
+
+def build_numbers_report_ar(records, footprints, manifest):
+    """التقرير العربي الكامل لوضع الأرقام — تفاصيل كل رقم + حدود الفحص."""
+    valid = [r for r in records if r.get('valid')]
+    invalid = [r for r in records if not r.get('valid')]
+    r = ['تقرير فحص numbers على قائمة أرقامك (%d رقم) — بالعربي وبالمصري' % len(records)]
+    r.append('إجمالي الأرقام: %d | ✅ صالحة %d | ❌ مش صالحة %d'
+             % (len(records), len(valid), len(invalid)))
+    if invalid:
+        r.append('الخلاصة بسرعة: أغلب الأرقام سليمة، وفيه %d رقم مش صالح محتاج يتصحح أو يتشال من القائمة — تفاصيلهم تحت.' % len(invalid))
+    elif records:
+        r.append('الخلاصة بسرعة: كل الأرقام اللي بعتها سليمة حسب خطة الترقيم ومتوزعة على الشركات زي ما هو مكتوب تحت.')
+    else:
+        r.append('الخلاصة بسرعة: مفيش بيانات أرقام وصلت في التشغيلة دي (ملف الفحص الأوفلاين مش موجود).')
+    r.append('')
+    r.append('=== تفاصيل كل رقم ===')
+    for rec in records:
+        r.append('')
+        r += _num_detail_block(rec, footprints.get(rec.get('e164') or rec.get('input')))
+    r.append('')
+    r.append('=== حدود الفحص وملحوظات ===')
+    r.append('• «صالح» معناها الرقم متوافق مع خطة الترقيم الرسمية (طول وبادئة) حسب بيانات مكتبة '
+             'phonenumbers الأوفلاين — مش إثبات إن الخط شغال فعليًا دلوقتي أو لسه مخصص لنفس الشخص؛ '
+             'تأكيد النشاط الفعلي على الشبكة (HLR lookup) خدمة مدفوعة ومش مستخدمة هنا.')
+    r.append('• الشركة المعروضة هي الشركة المسجلة لبادئة الرقم في بيانات المكتبة — بعد نقل '
+             'الرقم لشركة تانية (portability) ممكن تكون مختلفة عن الشركة الحالية فعليًا.')
+    r.append('• ' + WHATSAPP_STATE_LINE + '. الطرق غير الرسمية (ربط جلسة واتساب ويب أو مكتبات '
+             'كشط زي Baileys/whatsapp-web.js) مش مستخدمة: بتعرض حساب الواتساب نفسه للحظر وبتخالف شروط Meta.')
+    r.append('• ' + SAVEDAS_STATE_LINE + '. البيانات دي متجمعة من دفاتر عناوين مستخدمين تانيين '
+             'وبتتفتح من تطبيقاتهم أو باقاتهم المدفوعة بس — مفيش أي سكرابر غير رسمي مستخدم هنا، '
+             'ومفيش اسم مختلق هيتعرض كأنه «الناس مسجلاك بيه».')
+    r.append('• الاسم/البصمة العامة المعروضة لكل رقم جاية من PhoneInfoga (بيانات علنية) وروابط '
+             'بحث مقترحة للتحقق اليدوي — دي مش أسماء من دفاتر عناوين حد.')
+    bad = [e for e in (manifest or []) if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    if bad:
+        r.append('')
+        r.append('=== حالة الأدوات ===')
+        for e in bad:
+            r.append('• %s — %s%s' % (e.get('tool'), e.get('status'),
+                                      (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    r.append('')
+    r.append('ملحوظة: الشرح ده تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها، وأي بند مكتوب إنه اشتباه يبقى محتاج تحقق يدوي قبل ما يتحسب ثغرة مؤكدة.')
+    return '\n'.join(r)
+
+
+def build_numbers_explained(records, footprints, summary):
+    """صفحات «التفاصيل في الرسالة» لوضع الأرقام — كتلة كل رقم وحدة مستقلة."""
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    total = summary.get('total', len(records))
+    header = '\n'.join([
+        '📱 تفاصيل فحص أرقامك — رقم رقم',
+        '🎯 الهدف: قائمة أرقامك (%d رقم)' % total,
+        '🛠️ الوضع: numbers',
+        '🕐 التاريخ: %s' % when,
+        '📊 الإجمالي: %d (✅ صالحة %d | ❌ مش صالحة %d)'
+        % (total, summary.get('valid', 0), summary.get('invalid', 0)),
+        'كل رقم تحت: حالته وشركته ونوع خطه وبصمته العامة — وحالتا واتساب و«مسجلاك إيه» '
+        'مكتوبين بصراحة إنهم مش متاحين رسميًا مجانًا.',
+    ])
+    units = [header]
+    for rec in records:
+        units.append('\n'.join(
+            _num_detail_block(rec, footprints.get(rec.get('e164') or rec.get('input')))))
+    if not records:
+        units.append('مفيش بيانات أرقام في التشغيلة دي — راجع ملف التقرير.')
+    return _paginate_units(units)
+
+
+def main_numbers(domain, rep, manifest):
+    """الوضع العادي لوضع numbers: بيكتب نفس ملفات المخرجات المعتادة."""
+    records, summary = load_numbers()
+    footprints = parse_phoneinfoga_sections(rep)
+    findings = build_numbers_findings(records) if records else [
+        '📱 نتائج فحص أرقامك — بيانات الفحص الأوفلاين (numbers.json) مش متاحة في التشغيلة دي.']
+    total = summary.get('total', len(records))
+    valid_n = summary.get('valid', len([r for r in records if r.get('valid')]))
+    invalid_n = summary.get('invalid', total - valid_n)
+
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: numbers | الهدف: قائمة أرقامك (%d رقم)' % total,
+         'إجمالي الأرقام: %d | ✅ صالحة %d | ❌ مش صالحة %d' % (total, valid_n, invalid_n)]
+    carriers = summary.get('carriers') or {}
+    if carriers:
+        s.append('التوزيع حسب الشركة (للأرقام الصالحة): ' + ' | '.join(
+            '%s %d' % (k, v) for k, v in sorted(carriers.items(), key=lambda kv: -kv[1])))
+    types = summary.get('types') or {}
+    if types:
+        s.append('أنواع الخطوط: ' + ' | '.join(
+            '%s %d' % (k, v) for k, v in sorted(types.items(), key=lambda kv: -kv[1])))
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+    s.append(WHATSAPP_STATE_LINE + ' — التفاصيل وحدود الفحص في التقرير العربي.')
+    s.append(SAVEDAS_STATE_LINE + '.')
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — النتائج الكاملة %d نتيجة' % (pages, total))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'numbers',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'counts': {'total': total, 'valid': valid_n, 'invalid': invalid_n},
+        'numbers': records, 'summary': summary,
+    }, ensure_ascii=False, indent=1))
+    open('report_ar.txt', 'w', encoding='utf-8').write(
+        build_numbers_report_ar(records, footprints, manifest))
+    pages_txt = build_numbers_explained(records, footprints, summary)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-numbers-%s-V%dI%d\n' % (ts12, valid_n, invalid_n))
+    if not os.path.exists('report.html'):
+        import html as _h
+        open('report.html', 'w', encoding='utf-8').write(
+            '<html><body><pre>%s</pre></body></html>' % _h.escape(rep))
+    return 0
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -2844,6 +3103,10 @@ def main():
             rep = ''
     rep = strip_ansi(rep)
     manifest = load_manifest()
+    if tool == 'numbers':
+        # v10: وضع «فحص أرقامي» ليه منشئ مخرجات خاص (بياناته من numbers.json
+        # وأقسام phoneinfoga — مش نتائج ثغرات).
+        return main_numbers(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
     if tool == 'code':

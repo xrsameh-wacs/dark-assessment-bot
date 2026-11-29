@@ -89,7 +89,8 @@ TOOLS = [
 TOOL_NAMES = {k: v for k, v in TOOLS}
 TOOL_NAMES['code'] = '🧬 فحص كود (Semgrep + Gitleaks + Trivy + OSV + Retire.js + Bandit + pip-audit + TruffleHog + Hadolint + Checkov + ShellCheck + أدوات v4)'
 TOOL_NAMES['identity'] = '🪪 فحص هوية OSINT (حسابات علنية لاسم مستخدم أو بيانات رقم هاتف)'
-TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
+TOOL_NAMES['numbers'] = '📱 فحص أرقامي (قائمة أرقام: صلاحية وشركة وبصمة عامة)'
+TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
 DEFAULT_TIMEOUT = 1800
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -151,6 +152,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/code <owner/repo> — فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات + IaC/K8s/IAM — توسيعة v4)\n'
         '/identity <اسم مستخدم> — بحث حسابات علنية لنفس اسم المستخدم (Sherlock + Maigret + Social-Analyzer)\n'
         '/identity <+رقم هاتف دولي> — بيانات علنية عن الرقم (بلد/شركة/نوع خط — PhoneInfoga)\n'
+        '/numbers — فحص قائمة أرقامك دفعة واحدة (لحد 20 رقم): صلاحية وشركة ونوع خط وبصمة عامة لكل رقم\n'
         '/watch <دومين> — لقطة للصفحة الرئيسية ومقارنة بالتغييرات من آخر لقطة (urlwatch)\n'
         '/approve <دومين> — اعتماد دومين بإقرار ملكية\n'
         '/status — حالة الفحص الحالي وآخر فحص\n'
@@ -161,7 +163,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/report — إعادة إرسال آخر تقرير عربي كامل\n'
         '/menu — القائمة الرئيسية (12 قسم بأزرار)\n'
         '/buttons — إظهار أزرار الأقسام اللي تحت الشات\n\n'
-        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, watch\n'
+        'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, watch\n'
         'ملحوظة: الفحص كشف وتقييم وشرح بس — مفيش تنفيذ استغلال ولا سحب بيانات من أي موقع، '
         'والأهداف الداخلية/الخاصة محظورة تلقائياً (حماية SSRF).')
 
@@ -188,7 +190,7 @@ SEC_TEXT = {
  'web': '🌐 فحص الويب والتطبيقات\nأوضاع كشف نشطة خفيفة وغير إتلافية على تطبيق الويب نفسه: ثغرات معروفة وإعدادات خطرة ومسارات مكشوفة ومحتوى مخفي.\n\nكل الأوضاع كشف وتقييم بس — مفيش أي تنفيذ استغلال.',
  'net': '🔌 الشبكات والبورتات والتشفير\nكشف البورتات والخدمات، وفحص تشفير TLS/SSL من كذا زاوية، وأمان بريد الدومين.\n\nاختار الوضع اللي محتاجه:',
  'code': '🧬 فحص الكود\nفحص ريبو عام بتاعك: تحليل ثابت وكشف أسرار وفحص اعتماديات وبنية (IaC وK8s وIAM) — قيم الأسرار مش بتظهر في أي تقرير، أسماء القواعد والعدّ بس.\n\n• /code owner/repo للتشغيل المباشر من غير القائمة.',
- 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.',
+ 'identity': '🪪 بحث الهوية OSINT\nبحث في البيانات العلنية بس: حسابات عامة بنفس اسم المستخدم، أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط).\n\n• لأسماء/أرقام تخصك أو معاك تصريح صريح بفحصها بس — وبيحتاج إقرار قبل التشغيل.\n• وضع «فحص أرقامي» جوه القسم ده: قائمة أرقامك (لحد 20 رقم) بتتفحص دفعة واحدة — صلاحية وشركة وبصمة عامة لكل رقم.',
  'watch': '👁️ المراقبة والتغييرات\nلقطات للصفحة الرئيسية ومقارنة بالتغييرات: أي تعديل في المحتوى بيبان في اللقطة اللي بعدها.\n\n• /watch دومين للقطة فورية ومقارنتها بآخر لقطة.',
  'platform': '🖥 طبقة المنصات\nالمنصات التقيلة بتشتغل نوبتياً (Episodic) على GitHub Actions — بتقوم جوه تشغيلة عند الطلب أو على جدول، تخلص شغلها وتبعت النتيجة هنا، من غير سيرفر دائم.\n\nاختار منصة عشان تشوف بطاقتها وحالتها:',
  'all': '🧰 كل الأوضاع\nكل أوضاع الفحص والكشف في قائمة واحدة — اختار أي وضع عشان تشوف بطاقته وتشغّله.',
@@ -227,9 +229,10 @@ MODE_CARD = {
  'cloud': ('فحص أصول سحابية مشتقة من الدومين', 'بيدوّر على حاويات S3 وأصول سحابية بأسماء مشتقة من الدومين وبيفحص أذوناتها بس — من غير تنزيل أي ملف', 'دومين معتمد', 'الأصول السحابية المكتشفة وحالة أذوناتها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'code': ('فحص كود ريبو عام بتاعك (تحليل ثابت + أسرار + اعتماديات + بنية)', 'بيشغّل عشرات أدوات فحص الكود في تشغيلة واحدة: تحليل ثابت وكشف أسرار وفحص اعتماديات وSBOM وIaC وK8s وIAM', 'ريبو عام بصيغة owner/repo', 'نتائج كل الأدوات مجمعة بشرح مصري — قيم الأسرار مش بتظهر أبداً، أسماء القواعد والعدّ بس', _WHERE, 'مش محتاج', 'ريبهاتك العامة بس — اعتماد بإقرار الملكية قبل التشغيل', 'ابعت الريبو بصيغة owner/repo (مثال: myuser/myrepo)'),
  'identity': ('بحث هوية OSINT في البيانات العلنية', 'بيدوّر على حسابات عامة بنفس اسم المستخدم (Sherlock وMaigret وSocial-Analyzer) أو بيانات علنية عن رقم هاتف (البلد والشركة ونوع الخط)', 'اسم مستخدم أو رقم هاتف دولي (+...)', 'الحسابات العلنية اللي بنفس الاسم + روابطها، أو بيانات الرقم العلنية', _WHERE, 'مش محتاج', 'اسمك/رقمك انت أو بتصريح صريح من صاحبه — اعتماد بالإقرار قبل التشغيل', 'ابعت اسم المستخدم أو الرقم الدولي (مثال: +2010xxxxxxxx)'),
+ 'numbers': ('فحص قائمة أرقامك المصرية دفعة واحدة — صلاحية وشركة وبصمة عامة', 'بيتحقق من كل رقم أوفلاين بمكتبة phonenumbers (صالح/مش صالح وليه، البلد، الشركة المسجلة للبادئة، نوع الخط) وبيشغّل PhoneInfoga للبصمة العامة لكل رقم، وبيجمع النتائج مرتبة حسب الشركة. ملحوظة صادقة: فحص «الرقم على واتساب» و«الناس مسجلاك إيه» مش متاحين — مفيش مصدر رسمي مجاني لأي منهم (التفاصيل في التقرير)', 'قائمة أرقامك — لحد 20 رقم، رقم في كل سطر أو بينهم فواصل، بأي صيغة (010... أو +20... أو 0020...)', 'ملخص (الإجمالي/صالح/مش صالح/التوزيع حسب الشركة) + سطر لكل رقم بصفحات + تفاصيل كل رقم في الرسائل وفي الملف', _WHERE, 'مش محتاج', 'أرقامك انت بس — اعتماد بإقرار مرة واحدة قبل أول تشغيل', 'ابعت أرقامك: رقم في كل سطر أو بينهم فواصل (لحد 20 رقم)'),
  'watch': ('مراقبة تغييرات الصفحة الرئيسية', 'بياخد لقطة لمحتوى الصفحة الرئيسية وبيقارنها بآخر لقطة وبيبلغك بأي تغيير', 'دومين معتمد', 'تقرير التغييرات بين اللقطتين (أو تأكيد إن مفيش تغيير)', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
 }
-MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'watch': 'watch'}
+MODE_SECTION = {'full': 'full', 'code': 'code', 'identity': 'identity', 'numbers': 'identity', 'watch': 'watch'}
 for _k in ('recon', 'reconx', 'dnsrecon', 'harvester', 'httpx', 'dnstwist'):
     MODE_SECTION[_k] = 'recon'
 for _k in ('nuclei', 'zap', 'nikto', 'wapiti', 'wpscan', 'cmseek', 'ffuf', 'content', 'corsy', 'jsdeep', 'cloud'):
@@ -264,6 +267,7 @@ SEC_ACT = {
  'code': [('🧬 بطاقة فحص الكود', ('tool', 'code')),
           ('💡 الأدوات اللي جوه الوضع', ('hint', '🧬 وضع فحص الكود بيشغّل في تشغيلة واحدة: Semgrep وCodeQL وOpengrep وBandit وGosec وFlawfinder (تحليل ثابت)، وGitleaks وTruffleHog وKingfisher وTitus وBetterleaks وWhispers (أسرار — من غير عرض القيم)، وTrivy وOSV-Scanner وGrype وSyft وgovulncheck وcargo-audit وScorecard (اعتماديات وSBOM)، وCheckov وHadolint وShellCheck وTerrascan وKubescape وConftest وPolaris وkubeaudit وcfn-guard (بنية وIaC)، وParliament وCloudsplaining (IAM)، وZizmor (GitHub Actions)، وRetire.js وpip-audit.'))],
  'identity': [('🪪 بطاقة فحص الهوية', ('tool', 'identity')),
+              ('📱 فحص أرقامي (قائمة)', ('tool', 'numbers')),
               ('💡 البيانات العلنية بس', ('hint', '🪪 فحص الهوية بيدوّر في بيانات علنية منشورة بس: وجود حسابات بنفس الاسم على مواقع معروفة، أو البلد والشركة ونوع الخط لرقم هاتف. مفيش اختراق حسابات ولا تجاوز خصوصية ولا جمع بيانات خاصة.'))],
  'watch': [('👁️ بطاقة المراقبة', ('tool', 'watch')), ('📊 حالة آخر فحص', ('cmd', '/status'))],
  'platform': [('🟢 Greenbone / OpenVAS', ('info', 'greenbone')), ('📱 MobSF — تحليل تطبيقات', ('info', 'mobsf')),
@@ -280,7 +284,7 @@ SEC_ACT = {
           ('🧰 كل الأوضاع', ('sec', 'all')),
           ('💡 إزاي الفحص بيشتغل؟', ('hint', '💡 التدفق: اختار قسم ← اختار وضع ← شوف بطاقته (بتعمل إيه وبتحتاج إيه) ← دوس «تشغيل» ← ابعت الهدف ← أكّد التشغيل. الفحص بيتنفذ على GitHub Actions، والنتيجة بتوصل هنا رسايل بصفحات مع أزرار موحدة (إعادة فحص / التقرير الكامل / رجوع للقسم / الرئيسية).'))],
 }
-SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity']]
+SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + ['code', 'identity', 'numbers']]
 # لوحة مفاتيح سفلية بنفس أسلوب البوت التاني: أزرار أقسام بتفضل تحت الشات
 KB_LABELS = {label: sid for sid, label in SECTIONS}
 KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
@@ -757,10 +761,120 @@ def start_identity_scan(chat_id, user_id, target):
         send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
+# ------------------------------------------------- وضع «فحص أرقامي» (v10) --
+MAX_NUMBERS = 20  # حد القائمة في التشغيلة الواحدة — مكتوب في بطاقة الوضع
+NUMBERS_APPROVAL_KEY = 'numbers'  # إقرار الملكية لوضع الأرقام بيتحفظ تحت المفتاح ده
+
+
+def _normalize_eg_token(tok):
+    """تطبيع رمز واحد لصيغة دولية (+...) أو None لو مش رقم مفهوم.
+
+    بيقبل الصيغ المصرية الشائعة: 010xxxxxxxx (محلي)، +20...، 0020...،
+    20... من غير صفر، أو 1xxxxxxxxx من غير صفر البداية. أي رقم دولي
+    بصيغة +... بيعدي زي ما هو (التحقق الحقيقي بمكتبة phonenumbers
+    بيحصل في الـ workflow أوفلاين — البوت stdlib بس)."""
+    t = re.sub(r'[\s\-()]+', '', tok or '')
+    if not t:
+        return None
+    if t.startswith('0020'):
+        t = '+' + t[2:]
+    elif t.startswith('+'):
+        pass
+    elif t.startswith('20') and len(t) == 12:
+        t = '+' + t
+    elif t.startswith('0') and len(t) == 11:
+        t = '+20' + t[1:]
+    elif len(t) == 10 and t.startswith('1'):
+        t = '+20' + t
+    else:
+        return None
+    return t if PHONE_RE.match(t) else None
+
+
+def clean_numbers_target(raw):
+    """تحليل قائمة أرقام المالك من رسالة واحدة (سطور أو فواصل) — v10.
+
+    بيرجع قاموس {'csv', 'nums', 'bad', 'too_many'} أو None لو مفيش ولا
+    رقم سليم. التكرار بيتلغي (أول ظهور بيكسب)، والرموز اللي مش أرقام
+    بتتجمع في 'bad' عشان تتقال للمستخدم بدل ما تختفي بصمت."""
+    text = (raw or '').strip()
+    if not text:
+        return None
+    parts = re.split(r'[\n,،;]+', text)
+    if len(parts) == 1:
+        parts = text.split()
+    nums, bad, seen = [], [], set()
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        n = _normalize_eg_token(p)
+        if n is None:
+            bad.append(p)
+        elif n not in seen:
+            seen.add(n)
+            nums.append(n)
+    if not nums:
+        return None
+    return {'csv': ','.join(nums), 'nums': nums, 'bad': bad,
+            'too_many': len(nums) > MAX_NUMBERS}
+
+
+def numbers_result_kb():
+    """أزرار نتيجة فحص الأرقام. إعادة الفحص بكولباك rsn (من آخر شغلانة
+    أرقام) مش rs:numbers:<القائمة> — القائمة أطول من حد الكولباك 64 بايت."""
+    return kb([
+        [btn('🔄 إعادة فحص', 'rsn'), btn('📄 التقرير الكامل', 'm:report')],
+        [btn('⬅️ رجوع للقسم', 's:identity'), btn('🏠 القائمة الرئيسية', 's:home')],
+    ])
+
+
+def target_label(kind, target):
+    """عرض مختصر للهدف في القوائم والتقارير — قائمة الأرقام بتتعرض بعددها."""
+    if kind == 'numbers':
+        return 'قائمة أرقام (%d رقم)' % ((target or '').count(',') + 1 if target else 0)
+    return target
+
+
+def start_numbers_scan(chat_id, user_id, csv_list):
+    """فحص قائمة أرقام المالك — إقرار ملكية مرة واحدة للوضع كله وبعدين تشغيل.
+
+    الإقرار مش لكل قائمة (الكولباك أصلًا ميستحملش القائمة): المالك بيقر
+    مرة واحدة إن أي أرقام هيبعتها بتاعته أو معاه تصريح بفحصها، والإقرار
+    بيتحفظ تحت مفتاح 'numbers'."""
+    if not is_approved(NUMBERS_APPROVAL_KEY):
+        kb_att = kb([[btn('✅ أيوه، دي أرقامي أو عندي تصريح بفحصها', 'attest:numbers')],
+                     [btn('❌ إلغاء', 'cx')]])
+        send(chat_id, ('فحص الأرقام بيتم على أرقامك انت بس.\n'
+                       'لو الأرقام اللي هتبعتها بتاعتك (أو معاك تصريح صريح من أصحابها)، '
+                       'دوس تأكيد — الإقرار ده بيتحفظ وبيتطبق على أي قائمة أرقام بعد كده.'), kb_att)
+        sessions[user_id] = {'tool': 'numbers', 'domain': csv_list, 'await': 'attest'}
+        return
+    jid, err = dispatch('numbers', csv_list, chat_id, user_id)
+    if err:
+        send(chat_id, '⚠️ ' + err)
+    else:
+        send(chat_id, ('🚀 اتشغل فحص أرقامك رقم %d — %d رقم\n'
+                       'فحص أوفلاين (صلاحية وشركة ونوع خط) + بصمة عامة من PhoneInfoga لكل رقم. '
+                       'النتيجة هتوصلك هنا أول ما تخلص.' % (jid, csv_list.count(',') + 1)),
+             numbers_result_kb())
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
+
+
 def start_scan(chat_id, user_id, tool, domain):
     """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
     if tool not in TOOL_NAMES:
         send(chat_id, 'أداة مش معروفة. الأدوات: ' + ', '.join(TOOL_NAMES))
+        return
+    if tool == 'numbers':
+        parsed = clean_numbers_target(domain)
+        if parsed and not parsed['too_many']:
+            start_numbers_scan(chat_id, user_id, parsed['csv'])
+        elif parsed and parsed['too_many']:
+            send(chat_id, 'القائمة فيها %d رقم — الحد الأقصى %d رقم في التشغيلة الواحدة.'
+                 % (len(parsed['nums']), MAX_NUMBERS))
+        else:
+            send(chat_id, 'قائمة الأرقام مش سليمة — ابعت أرقام مصرية (010... أو +20... أو 0020...)، رقم في كل سطر أو بينهم فواصل.')
         return
     if tool == 'code':
         slug = clean_repo(domain)
@@ -836,7 +950,15 @@ def handle_command(chat_id, user_id, text):
     elif cmd == '/buttons':
         send(chat_id, '⌨️ الأزرار رجعت تحت. اضغط على أي قسم.', KB)
     elif cmd == '/scan':
-        if len(args) >= 2 and args[0] in TOOL_NAMES:
+        if len(args) >= 2 and args[0] == 'numbers':
+            parsed = clean_numbers_target(' '.join(args[1:]))
+            if parsed and not parsed['too_many']:
+                start_numbers_scan(chat_id, user_id, parsed['csv'])
+            elif parsed:
+                send(chat_id, 'القائمة فيها %d رقم — الحد الأقصى %d رقم في التشغيلة الواحدة.' % (len(parsed['nums']), MAX_NUMBERS))
+            else:
+                send(chat_id, 'قائمة الأرقام مش سليمة — ابعتها بعد numbers أرقام مصرية مفصولة بفواصل.')
+        elif len(args) >= 2 and args[0] in TOOL_NAMES:
             d = clean_domain(args[1])
             if not d:
                 send(chat_id, 'الدومين ده مش سليم — اكتبه بصيغة example.com من غير http ومن غير مسارات.')
@@ -878,7 +1000,7 @@ def handle_command(chat_id, user_id, text):
         else:
             out = ['📋 آخر فحوصاتك:']
             for j in rows:
-                out.append('#%d — %s على %s — %s' % (j[0], j[3], j[4], STATUS_AR.get(j[5], j[5])))
+                out.append('#%d — %s على %s — %s' % (j[0], j[3], target_label(j[3], j[4]), STATUS_AR.get(j[5], j[5])))
             send(chat_id, '\n'.join(out))
     elif cmd == '/status':
         rows = [sweep_job(j) for j in list_jobs(user_id, 10)]
@@ -890,7 +1012,7 @@ def handle_command(chat_id, user_id, text):
             if running:
                 j = running[0]
                 out.append('⏳ الفحص الحالي: #%d — %s على %s (بدأ %s)' % (
-                    j[0], j[3], j[4], time.strftime('%H:%M', time.localtime(j[6]))))
+                    j[0], j[3], target_label(j[3], j[4]), time.strftime('%H:%M', time.localtime(j[6]))))
                 rid = resolve_run(j)
                 if rid:
                     st, concl = run_status(rid)
@@ -898,7 +1020,7 @@ def handle_command(chat_id, user_id, text):
                         out.append('حالة GitHub Actions: %s%s' % (st, ('/' + concl) if concl else ''))
             last = rows[0]
             out.append('آخر فحص: #%d — %s على %s — %s' % (
-                last[0], last[3], last[4], STATUS_AR.get(last[5], last[5])))
+                last[0], last[3], target_label(last[3], last[4]), STATUS_AR.get(last[5], last[5])))
             out.append('إجمالي فحوصاتك المسجلة في الصفحة دي: %d' % len(rows))
             send(chat_id, '\n'.join(out))
     elif cmd == '/history':
@@ -910,11 +1032,17 @@ def handle_command(chat_id, user_id, text):
             for j in rows:
                 out.append('#%d — %s — %s على %s — %s' % (
                     j[0], time.strftime('%Y-%m-%d %H:%M', time.localtime(j[6])),
-                    j[3], j[4], STATUS_AR.get(j[5], j[5])))
+                    j[3], target_label(j[3], j[4]), STATUS_AR.get(j[5], j[5])))
             send(chat_id, '\n'.join(out))
     elif cmd == '/rescan':
         if len(args) >= 2 and args[0] in TOOL_NAMES:
-            if args[0] == 'code':
+            if args[0] == 'numbers':
+                parsed = clean_numbers_target(' '.join(args[1:]))
+                if parsed and not parsed['too_many']:
+                    start_numbers_scan(chat_id, user_id, parsed['csv'])
+                else:
+                    send(chat_id, 'قائمة الأرقام مش سليمة — ابعتها أرقام مصرية مفصولة بفواصل/سطور.')
+            elif args[0] == 'code':
                 slug = clean_repo(args[1])
                 if slug:
                     start_code_scan(chat_id, user_id, slug)
@@ -940,6 +1068,8 @@ def handle_command(chat_id, user_id, text):
                 start_code_scan(chat_id, user_id, j[4])
             elif j[3] == 'identity':
                 start_identity_scan(chat_id, user_id, j[4])
+            elif j[3] == 'numbers':
+                start_numbers_scan(chat_id, user_id, j[4])
             else:
                 start_scan(chat_id, user_id, j[3], j[4])
     elif cmd == '/code':
@@ -960,6 +1090,17 @@ def handle_command(chat_id, user_id, text):
                 start_identity_scan(chat_id, user_id, tgt)
         else:
             send(chat_id, 'استخدمها كده: /identity <اسم مستخدم> أو /identity <+رقم هاتف دولي> — بحث في البيانات العلنية بس (حسابات بنفس الاسم / بلد وشركة الرقم).')
+    elif cmd == '/numbers':
+        raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
+        parsed = clean_numbers_target(raw) if raw else None
+        if not parsed:
+            send(chat_id, 'استخدمها كده: /numbers وبعدها أرقامك — رقم في كل سطر أو بينهم فواصل (لحد %d رقم)، بأي صيغة مصرية (010... أو +20... أو 0020...). الفحص: صلاحية وشركة ونوع خط + بصمة عامة لكل رقم.' % MAX_NUMBERS)
+        elif parsed['too_many']:
+            send(chat_id, 'القائمة فيها %d رقم — الحد الأقصى %d رقم في التشغيلة الواحدة.' % (len(parsed['nums']), MAX_NUMBERS))
+        else:
+            if parsed['bad']:
+                send(chat_id, '⚠️ اتجاهلت %d مدخل مش رقم: %s' % (len(parsed['bad']), '، '.join(parsed['bad'][:5])))
+            start_numbers_scan(chat_id, user_id, parsed['csv'])
     elif cmd == '/watch':
         if len(args) >= 1:
             d = clean_domain(args[0])
@@ -1001,8 +1142,9 @@ def handle_command(chat_id, user_id, text):
             return
         files = run_files(rid)
         if files.get('report_ar'):
-            tg_document(chat_id, 'report-ar-%s.txt' % j[4], files['report_ar'],
-                        '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], j[4]))
+            tg_document(chat_id, 'report-ar-%s.txt' % ('numbers' if j[3] == 'numbers' else j[4]),
+                        files['report_ar'],
+                        '📊 التقرير العربي الكامل لفحص %s على %s' % (j[3], target_label(j[3], j[4])))
         elif files.get('error'):
             # v9: سبب تقني واضح بدل رسالة عامة
             send(chat_id, '⚠️ ملف التقرير مش متاح دلوقتي.\nالسبب: %s' % files['error'])
@@ -1086,6 +1228,8 @@ def handle_callback(cb):
                 start_code_scan(chat_id, user_id, target)
             elif mode == 'identity':
                 start_identity_scan(chat_id, user_id, target)
+            elif mode == 'numbers':
+                start_numbers_scan(chat_id, user_id, target)
             else:
                 start_scan(chat_id, user_id, mode, target)
         else:
@@ -1147,10 +1291,22 @@ def handle_callback(cb):
         sessions.pop(user_id, None)
         if tool == 'code':
             start_code_scan(chat_id, user_id, domain)
+        elif tool == 'numbers':
+            # الإقرار هنا لوضع الأرقام كله (المفتاح 'numbers')، والقائمة نفسها في الجلسة
+            start_numbers_scan(chat_id, user_id, sess.get('domain') or '')
         elif tool:
             start_scan(chat_id, user_id, tool, domain)
         else:
             send(chat_id, '✅ اتعتمد الدومين %s. تقدر تبدأ فحص بـ /scan' % domain, main_menu_kb())
+        return
+    if data == 'rsn':
+        # إعادة فحص آخر قائمة أرقام — القائمة متخزنة في سجل الشغلانة نفسها
+        rows = [x for x in list_jobs(user_id, 15) if x[3] == 'numbers']
+        if rows:
+            answer_cb(cb['id'], 'بيعيد الفحص…')
+            start_numbers_scan(chat_id, user_id, rows[0][4])
+        else:
+            answer_cb(cb['id'], 'مفيش فحص أرقام فات يتعاد.')
         return
     if data.startswith('rs:'):
         parts = data.split(':', 2)
@@ -1198,7 +1354,9 @@ def show_page(cb, chat_id, msg_id, run_id, page):
         j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
         conn.close()
     if j:
-        extra = [btn('🔄 إعادة فحص', 'rs:%s:%s' % (j[0], j[1])),
+        # شغلانة الأرقام: هدفها قائمة طويلة — إعادة الفحص بـ rsn مش rs: (حد 64 بايت)
+        rs_cb = 'rsn' if j[0] == 'numbers' else 'rs:%s:%s' % (j[0], j[1])
+        extra = [btn('🔄 إعادة فحص', rs_cb),
                  btn('📄 التقرير الكامل', 'm:report'),
                  btn('🏠 القائمة الرئيسية', 's:home')]
     rows = [row]
@@ -1251,7 +1409,8 @@ def show_explained_page(cb, chat_id, msg_id, run_id, page):
         j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
         conn.close()
     if j:
-        extra.insert(0, btn('🔄 إعادة فحص', 'rs:%s:%s' % (j[0], j[1])))
+        rs_cb = 'rsn' if j[0] == 'numbers' else 'rs:%s:%s' % (j[0], j[1])
+        extra.insert(0, btn('🔄 إعادة فحص', rs_cb))
     answer_cb(cb['id'])
     if msg_id:
         edit(chat_id, msg_id, body, kb([row, extra]))
@@ -1271,12 +1430,27 @@ def handle_message(chat_id, user_id, text):
     # تدفق القائمة الموجه: الوضع مستني إدخال الهدف
     if sess and sess.get('await') == 'input' and sess.get('mode'):
         mode = sess['mode']
+        note = ''
         if mode == 'code':
             target = clean_repo(t)
             err = 'صيغة الريبو مش سليمة — اكتبها owner/repo. أو دوس إلغاء.'
         elif mode == 'identity':
             target = clean_identity_target(t)
             err = 'الهدف مش سليم — اسم مستخدم أو رقم دولي بصيغة +20xxxxxxxxxx. أو دوس إلغاء.'
+        elif mode == 'numbers':
+            parsed = clean_numbers_target(t)
+            if not parsed:
+                target = None
+                err = 'القائمة مش سليمة — ابعت أرقام مصرية (010... أو +20... أو 0020...)، رقم في كل سطر أو بينهم فواصل. أو دوس إلغاء.'
+            elif parsed['too_many']:
+                target = None
+                err = 'القائمة فيها %d رقم — الحد الأقصى %d رقم في التشغيلة الواحدة. قلّل العدد وحاول تاني، أو دوس إلغاء.' % (len(parsed['nums']), MAX_NUMBERS)
+            else:
+                target = parsed['csv']
+                err = ''
+                if parsed['bad']:
+                    note = '\n⚠️ اتجاهلت %d مدخل مش رقم: %s' % (
+                        len(parsed['bad']), '، '.join(parsed['bad'][:5]))
         else:
             target = clean_domain(t)
             err = 'الدومين ده مش سليم — اكتبه بصيغة example.com من غير http ومن غير مسارات. أو دوس إلغاء.'
@@ -1286,9 +1460,15 @@ def handle_message(chat_id, user_id, text):
         sess['target'] = target
         sess['await'] = 'confirm'
         sessions[user_id] = sess
-        send(chat_id, ('✅ تأكيد التشغيل؟\n🔧 الوضع: %s\n🎯 الهدف: %s\n\n'
+        if mode == 'numbers':
+            _nums = target.split(',')
+            target_disp = 'قائمة أرقام (%d رقم): %s%s' % (
+                len(_nums), '، '.join(_nums[:3]), '…' if len(_nums) > 3 else '')
+        else:
+            target_disp = target
+        send(chat_id, ('✅ تأكيد التشغيل؟\n🔧 الوضع: %s\n🎯 الهدف: %s%s\n\n'
                        'الفحص كشف وتقييم بس، وبيشتغل على GitHub Actions والنتيجة هتوصلك هنا.'
-                       % (TOOL_NAMES.get(mode, mode), target)), confirm_kb(mode))
+                       % (TOOL_NAMES.get(mode, mode), target_disp, note)), confirm_kb(mode))
         return
     # تدفق القائمة الموجه: التشغيل مستني التأكيد بالأزرار
     if sess and sess.get('await') == 'confirm':
