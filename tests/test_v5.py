@@ -234,8 +234,11 @@ with tempfile.TemporaryDirectory() as td:
           and 's:web' in rcbs and 's:home' in rcbs, rcbs)
     reset()
     B.handle_command(CHAT, OWNER, '/start')
-    check('/start بيعرض الترحيب + قائمة الـ 12 قسم',
-          bool(sent) and sent[-1][1] == B.WELCOME and sent[-1][2] == B.menu_kb())
+    # v6: /start بقى بيبعت الترحيب + القائمة inline وبعده رسالة بتركّب لوحة
+    # الأقسام اللي تحت الكيبورد (KB) — زي البوت التاني. التأكيد اتظبط على كده.
+    check('/start بيعرض الترحيب + قائمة الـ 12 قسم وبيركّب لوحة الأقسام اللي تحت',
+          any(s[1] == B.WELCOME and s[2] == B.menu_kb() for s in sent)
+          and bool(sent) and sent[-1][2] == B.KB)
     reset()
     B.handle_command(CHAT, OWNER, '/buttons')
     check('/buttons بيرجع لوحة المفاتيح اللي تحت', bool(sent) and sent[-1][2] == B.KB)

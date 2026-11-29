@@ -14,7 +14,8 @@ summarize.py — محرك الملخص والشرح والتقارير لمنص�
        - findings.txt   : النتائج سطر سطر (للتصفح من البوت، 10 في الصفحة)
        - findings.json  : نتائج موحدة JSON بعد إزالة التكرار + CVSS + حالة تحقق
        - summary.txt    : رسالة تيليجرام الأولى
-       - report_ar.txt  : التقرير العربي الكامل (18 قسم)
+       - report_ar.txt  : التقرير العربي الكامل (صيغة v6: قالب البوت القديم —
+         «اللي لقيناه وشرحه» + امتدادات بنفس الأسلوب لبيانات النتائج الموحدة)
      وبيكتب FIND_PAGES و ART_NAME في GITHUB_ENV لو موجود.
 
 ملحوظة تصميم (بديل sqlmap): مفيش sqlmap في المنصة خالص. كشف حقن SQL بيتم
@@ -2454,10 +2455,13 @@ def enrich_manifest(manifest, structured):
 
 # ------------------------------------------------------------------ التقرير --
 def explainer_block(entry, indent=''):
+    """كتلة الشرح الرباعية بصيغة البوت القديم بالحرف (v6):
+    يعني إيه؟ / الهكر ممكن يستغلها إزاي؟ / يوصل لإيه منها؟ / تتصلح إزاي؟
+    (نصوص الشرح نفسها مبدأية/تعليمية زي ما هي في explainers.json.)"""
     return [
         indent + 'يعني إيه؟ ' + entry['what'],
-        indent + 'ممكن تتستغل إزاي (من حيث المبدأ)؟ ' + entry['exploit'],
-        indent + 'الهاكر يوصل لإيه منها؟ ' + entry['impact'],
+        indent + 'الهكر ممكن يستغلها إزاي؟ ' + entry['exploit'],
+        indent + 'يوصل لإيه منها؟ ' + entry['impact'],
         indent + 'تتصلح إزاي؟ ' + entry['fix'],
     ]
 
@@ -2470,37 +2474,105 @@ def _section(rep, tool, name):
 
 
 def build_report_ar(tool, domain, rep, findings, counts, structured=None, manifest=None):
-    """التقرير العربي الكامل — 18 قسم ثابت، وكل قسم موجود حتى لو فاضي."""
+    """التقرير العربي الكامل — صيغة v6: قالب البوت القديم (osint-scanner) بالحرف.
+
+    الهيكل الأساسي زي ما البوت القديم بيبعته في كل فحص:
+      تقرير فحص {tool} على {domain} — بالعربي وبالمصري
+      النتائج حسب الخطورة: حرجة.. | عالية.. | متوسطة.. | منخفضة..
+      === اللي لقيناه وشرحه ===  (كتلة لكل نوع شرح: • العنوان (الخطورة) +
+      يعني إيه؟ / الهكر ممكن يستغلها إزاي؟ / يوصل لإيه منها؟ / تتصلح إزاي؟)
+      ملحوظة: الشرح ده تعليمي ودفاعي... (خاتمة البوت القديم بالنص)
+
+    البيانات الموحدة اللي قالب البوت القديم ملوش مكان جاهز ليها بتتحط في
+    امتدادات بنفس أسلوب العناوين (=== ... ===) ومن غير ما أي بيانات محسوبة
+    في v5 تضيع:
+      - سطر «إجمالي النتائج الموحدة» + «الخلاصة بسرعة» بعد الترويسة
+        (بيانات قسم الملخص التنفيذي القديم §1).
+      - تحت كل كتلة شرح: سطر «إعادة الاختبار» (بيانات §15) وأسطر حالات
+        النتيجة نفسها (الهدف/الحالة/CVSS/الأدوات/الدليل المقنّع — بيانات
+        أقسام §8/§9/§10/§11/§16 في صيغة الـ 18 قسم).
+      - قسم «=== نتائج مسجلة من غير شرح جاهز ===» للنتائج الموحدة اللي
+        ملهاش شرح (البوت القديم كان بيعديها في report_ar أصلاً).
+      - قسم «=== الاستطلاع والبنية التحتية ===» (بيانات §§2-6: DNS/RDAP/ASN
+        والنطاقات الفرعية والمنافذ والتقنيات وTLS).
+      - قسم «=== حالة الأدوات ===» (بيانات §17/§18: الناجحة والفاشلة
+        والمتخطاة بأسبابها + سطور حدود التغطية).
+    """
     if structured is None:
         structured = build_structured(tool, domain, rep)
     manifest = manifest or []
     crit, high, med, low = counts
-    sections = dict(sec_split(rep, tool)) if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud') else {tool: rep}
+    sections = dict(sec_split(rep, tool)) if tool in ('full', 'code', 'content', 'dalfox', 'jsdeep', 'cloud', 'reconx', 'identity', 'watch') else {tool: rep}
     by_id = {e['id']: e for e in EXPLAINERS}
     code_mode = (tool == 'code')
     r = []
-    r.append('تقرير تقييم أمان — %s' % domain)
-    r.append('نوع الفحص: %s | النتائج حسب الخطورة: حرجة %d | عالية %d | متوسطة %d | منخفضة %d'
-             % (tool, crit, high, med, low))
-    r.append('')
 
-    # 1) الملخص التنفيذي
-    r.append('=== 1) الملخص التنفيذي ===')
+    # ---- الترويسة: قالب البوت القديم بالحرف ----
+    r.append('تقرير فحص %s على %s — بالعربي وبالمصري' % (tool, domain))
+    r.append('النتائج حسب الخطورة: حرجة %d | عالية %d | متوسطة %d | منخفضة %d'
+             % (crit, high, med, low))
     conf = len([f for f in structured if f['status'] == 'Confirmed'])
     pot = len([f for f in structured if f['status'] == 'Potential'])
     r.append('إجمالي النتائج الموحدة بعد إزالة التكرار: %d (مؤكدة %d | محتملة %d).'
              % (len(structured), conf, pot))
     if crit or high:
-        r.append('فيه نتائج عالية الخطورة تستاهل الأولوية في الإصلاح — راجع قسم الثغرات.')
+        r.append('الخلاصة بسرعة: فيه نتائج خطيرة تستاهل تراجعها الأول — شرحها بالتفصيل تحت.')
     elif structured:
-        r.append('مفيش نتائج حرجة؛ النتائج الموجودة متوسطة فأقل ومعظمها إعدادات دفاعية.')
+        r.append('الخلاصة بسرعة: مفيش أي ثغرة مؤكدة قابلة للاستغلال المباشر. اللي تحت ده مشاكل '
+                 'إعدادات وحماية ناقصة ونتائج مسجلة، كل واحدة مشروحة: يعني إيه، وتتستغل إزاي، '
+                 'وتوصل لإيه، وتتصلح إزاي.')
     else:
-        r.append('الفحص ما سجلش أي نتائج بمستوى خطورة.')
-    r.append('الشرح اللي في التقرير تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها.')
+        r.append('الخلاصة بسرعة: الفحص ما سجلش أي نتائج بمستوى خطورة.')
     r.append('')
 
-    # 2) معلومات الدومين والبنية التحتية
-    r.append('=== 2) معلومات الدومين والبنية التحتية ===')
+    # ---- اللي لقيناه وشرحه: كتلة شرح لكل نوع (زي البوت القديم) ----
+    r.append('=== اللي لقيناه وشرحه ===')
+    groups = {}
+    group_order = []
+    unexplained = []
+    for f in structured:
+        eid = f.get('explainer_id')
+        if eid and eid in by_id:
+            if eid not in groups:
+                groups[eid] = {'entry': by_id[eid], 'items': []}
+                group_order.append(eid)
+            groups[eid]['items'].append(f)
+        else:
+            unexplained.append(f)
+    if groups:
+        def group_key(eid):
+            return (-max(i['cvss'] for i in groups[eid]['items']), group_order.index(eid))
+        for eid in sorted(groups.keys(), key=group_key):
+            g = groups[eid]
+            e = g['entry']
+            r.append('')
+            r.append('• %s (%s)' % (e['title'], cvss_band(max(i['cvss'] for i in g['items']))))
+            r.extend(explainer_block(e))
+            if e.get('retest'):
+                r.append('إعادة الاختبار: ' + e['retest'].replace('{domain}', domain))
+            for i in g['items']:
+                r.append('  - على %s — %s | CVSS تقديري %.1f | من: %s | الدليل: %s' % (
+                    i['target'],
+                    'مؤكدة ✅' if i['status'] == 'Confirmed' else 'محتملة ⚠️ (محتاجة تحقق يدوي)',
+                    i['cvss'], '/'.join(i['tools']), mask_evidence(i['evidence'])[:160]))
+    else:
+        r.append('')
+        r.append('مفيش أنماط ثغرات معروفة ظهرت في الفحص ده عشان نشرحها — راجع التقرير الفني الكامل لأي تفاصيل تانية.')
+
+    # ---- امتداد: نتائج موحدة من غير شرح جاهز (البوت القديم كان بيعديها) ----
+    if unexplained:
+        r.append('')
+        r.append('=== نتائج مسجلة من غير شرح جاهز ===')
+        for f in sorted(unexplained, key=lambda x: -x['cvss']):
+            r.append('• %s (%s) — الهدف: %s — من: %s — %s | CVSS تقديري %.1f' % (
+                f['title'], f['severity'], f['target'], '/'.join(f['tools']),
+                'مؤكدة ✅' if f['status'] == 'Confirmed' else 'محتملة ⚠️ (محتاجة تحقق يدوي)',
+                f['cvss']))
+            r.append('  الدليل: ' + mask_evidence(f['evidence'])[:160])
+
+    # ---- امتداد: الاستطلاع والبنية التحتية (بيانات §§2-6 من صيغة v5) ----
+    r.append('')
+    r.append('=== الاستطلاع والبنية التحتية ===')
     if code_mode:
         r.append('لا ينطبق — ده فحص كود مصدري لريبو، مش فحص دومين حي.')
     else:
@@ -2511,194 +2583,52 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         for l in rep.splitlines():
             if re.search(r'rdap|whois|registrar', l, re.I):
                 r.append('تسجيل: ' + l.strip()[:140])
-        # إثراء v3: سطور RDAP و ASN/geo بيكتبها الـ workflow في قسم recon
         enr = [l.strip() for l in recon_body.splitlines()
                if l.strip().startswith('RDAP ') or l.strip().startswith('ASN ')]
         r += enr[:8]
         cdn = [l.strip() for l in recon_body.splitlines() if 'cloudflare' in l.lower() or 'cdn' in l.lower()]
         r += ['CDN/WAF: ' + x[:140] for x in cdn[:4]]
-    r.append('')
-
-    # 3) النطاقات الفرعية
-    r.append('=== 3) النطاقات الفرعية المكتشفة ===')
-    if code_mode:
-        r.append('لا ينطبق — فحص كود.')
-    else:
         subs = []
         for nm, _h, items in collect(tool, domain, rep):
             if nm == 'recon':
                 subs = [i for i in items if re.fullmatch(
                     r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+' + re.escape(domain), i, re.I)]
-        # v3: مضيفات theHarvester بتندمج في نفس القائمة (من غير تكرار)
         for l in sections.get('harvester', '').splitlines():
             m = re.match(r'^HARVEST host (\S+)$', l.strip())
             if m and m.group(1).lower().endswith(domain.lower()) \
                     and m.group(1).lower() != domain.lower() and m.group(1) not in subs:
                 subs.append(m.group(1))
+        r.append('النطاقات الفرعية (%d):' % len(subs))
         r += subs or ['مفيش نطاقات فرعية مسجلة.']
-    r.append('')
-
-    # 4) المنافذ والخدمات
-    r.append('=== 4) المنافذ والخدمات ===')
-    if code_mode:
-        r.append('لا ينطبق — فحص كود.')
-    else:
         ports = []
         ports += grab_nmap(sections.get('nmap', ''))
         ports += grab_rustscan(sections.get('rustscan', ''))
         ports += [l.strip() for l in sections.get('recon', '').splitlines()
                   if re.fullmatch(r'\S+:\d{1,5}', l.strip())]
+        r.append('المنافذ والخدمات:')
         r += ports or ['مفيش بورتات مفتوحة مسجلة.']
-    r.append('')
-
-    # 5) التقنيات المستخدمة
-    r.append('=== 5) التقنيات المستخدمة ===')
-    tech = []
-    tech += grab_httpx(sections.get('httpx', ''))
-    for nm, _h, items in collect(tool, domain, rep):
-        if nm == 'recon':
-            tech += [i for i in items if i.startswith('تقنيات من WhatWeb')]
-        if nm == 'cmseek':
-            tech += ['نظام إدارة محتوى (CMSeeK): ' + i for i in items if i.startswith('CMSEEK ')]
-    r += tech or ['لم يُفحص — مفيش بصمة تقنيات مسجلة.']
-    r.append('')
-
-    # 6) حالة SSL/TLS
-    r.append('=== 6) حالة SSL/TLS ===')
-    if code_mode:
-        r.append('لا ينطبق — فحص كود.')
-    else:
+        tech = []
+        tech += grab_httpx(sections.get('httpx', ''))
+        for nm, _h, items in collect(tool, domain, rep):
+            if nm == 'recon':
+                tech += [i for i in items if i.startswith('تقنيات من WhatWeb')]
+            if nm == 'cmseek':
+                tech += ['نظام إدارة محتوى (CMSeeK): ' + i for i in items if i.startswith('CMSEEK ')]
+        r.append('التقنيات المستخدمة:')
+        r += tech or ['لم يُفحص — مفيش بصمة تقنيات مسجلة.']
         tls = grab_testssl(sections.get('testssl', '')) + grab_sslscan(sections.get('sslscan', '')) \
             + _grab_prefixed('SSLYZE')(sections.get('sslyze', ''))
+        r.append('حالة SSL/TLS:')
         r += tls or ['لم يُفحص — مفيش نتائج TLS مسجلة في التشغيلة دي.']
+
+    # ---- امتداد: حالة الأدوات (بيانات §17/§18 من صيغة v5) ----
     r.append('')
-
-    # 7) الهيدرز والكوكيز
-    r.append('=== 7) إعدادات HTTP Headers وCookies ===')
-    hdr_ids = {'csp-missing', 'csp-weak', 'csp-unsafe-inline', 'hsts-missing',
-               'cookie-httponly', 'cookie-secure', 'cookie-samesite', 'clickjacking',
-               'cross-origin-policies', 'permissions-policy', 'x-content-type',
-               'cors-wildcard', 'sri-missing', 'csrf-missing'}
-    hdr = [f for f in structured if f.get('explainer_id') in hdr_ids]
-    if hdr:
-        for f in hdr:
-            r.append('• %s — %s' % (f['title'], f['evidence'][:120]))
-    else:
-        r.append('مفيش ملاحظات هيدرز/كوكيز مسجلة — أو لم تُفحص في التشغيلة دي.')
-    r.append('')
-
-    # 8) الثغرات المكتشفة
-    r.append('=== 8) الثغرات والنتائج المكتشفة ===')
-    if structured:
-        for f in structured:
-            r.append('• [%s] %s — الهدف: %s — من: %s' % (
-                f['severity'], f['title'], f['target'], '/'.join(f['tools'])))
-    else:
-        r.append('مفيش نتائج مسجلة.')
-    r.append('')
-
-    # 9) CVSS والخطورة
-    r.append('=== 9) CVSS ومستوى الخطورة ===')
-    if structured:
-        for f in structured:
-            r.append('• %s — CVSS تقديري %.1f (%s)' % (f['title'], f['cvss'], f['severity']))
-        r.append('ملحوظة: قيم CVSS هنا تقديرات حسب نوع النتيجة (من محرك الشرح) مش قياسات رسمية لكل حالة.')
-    else:
-        r.append('مفيش نتائج لتقييمها.')
-    r.append('')
-
-    # 10) حالة التحقق
-    r.append('=== 10) حالة التحقق من كل نتيجة ===')
-    if structured:
-        for f in structured:
-            r.append('• %s — %s' % (f['title'], 'مؤكدة ✅' if f['status'] == 'Confirmed' else 'محتملة ⚠️ (محتاجة تحقق يدوي)'))
-    else:
-        r.append('مفيش نتائج.')
-    r.append('')
-
-    # 11) الدليل الفني الآمن
-    r.append('=== 11) الدليل الفني الآمن (مخفي جزئياً) ===')
-    if structured:
-        for f in structured:
-            r.append('• %s: %s' % (f['title'], mask_evidence(f['evidence'])[:160]))
-        r.append('ملحوظة: الأدلة مخفية جزئياً وقيم الأسرار مش بتظهر أبداً في أي تقرير.')
-    else:
-        r.append('مفيش أدلة مسجلة.')
-    r.append('')
-
-    # الشروح الفريدة المستخدمة في أقسام 12-15
-    used_entries = []
-    seen_e = set()
-    for f in structured:
-        eid = f.get('explainer_id')
-        if eid and eid in by_id and eid not in seen_e:
-            seen_e.add(eid)
-            used_entries.append(by_id[eid])
-
-    # 12) التأثير المحتمل
-    r.append('=== 12) التأثير الأمني المحتمل ===')
-    if used_entries:
-        for e in used_entries:
-            r.append('• %s: %s' % (e['title'], e['impact']))
-    else:
-        r.append('مفيش تأثيرات موثقة لنتائج بشرح جاهز.')
-    r.append('')
-
-    # 13) شرح الاستغلال من حيث المبدأ (نظري/تعليمي — مش خطوات تنفيذ)
-    r.append('=== 13) شرح طريقة الاستغلال من الناحية النظرية (من حيث المبدأ) ===')
-    r.append('تنبيه: القسم ده شرح تعليمي على مستوى المبدأ عشان تفهم الخطر وتصلحه — مش دليل تنفيذ هجوم.')
-    if used_entries:
-        for e in used_entries:
-            r.append('')
-            r.append('• ' + e['title'])
-            r.append('يعني إيه؟ ' + e['what'])
-            r.append('ممكن تتستغل إزاي (من حيث المبدأ)؟ ' + e['exploit'])
-    else:
-        r.append('مفيش شروح مطابقة لنتائج الفحص ده.')
-    r.append('')
-
-    # 14) الإصلاح بالتفصيل
-    r.append('=== 14) خطوات الإصلاح بالتفصيل ===')
-    if used_entries:
-        for e in used_entries:
-            r.append('• %s: %s' % (e['title'], e['fix']))
-    else:
-        r.append('مفيش إصلاحات موثقة لنتائج بشرح جاهز.')
-    r.append('')
-
-    # 15) إعادة الاختبار
-    r.append('=== 15) طريقة إعادة الاختبار ===')
-    if used_entries:
-        for e in used_entries:
-            r.append('• %s: %s' % (e['title'], (e.get('retest') or '').replace('{domain}', domain)))
-    else:
-        r.append('أعد تشغيل نفس الفحص بعد الإصلاح وقارن النتائج.')
-    r.append('')
-
-    # 16) الأدوات المساهمة
-    r.append('=== 16) الأدوات التي ساهمت في اكتشاف كل نتيجة ===')
-    if structured:
-        for f in structured:
-            r.append('• %s — %s' % (f['title'], '/'.join(f['tools'])))
-    else:
-        r.append('مفيش نتائج.')
-    r.append('')
-
-    # 17) التغطية والحدود
-    r.append('=== 17) تغطية الفحص وحدوده ===')
+    r.append('=== حالة الأدوات ===')
     ran = [e.get('tool') for e in manifest if e.get('status') == 'SUCCESS']
     if ran:
         r.append('أدوات اشتغلت بنجاح: ' + ', '.join(ran))
     elif sections:
         r.append('أقسام نتائج موجودة في التقرير: ' + ', '.join(sorted(sections.keys())))
-    r.append('الفحص كشف وتقييم غير مدمر: مفيش تنفيذ استغلال، مفيش استخراج بيانات، '
-             'اكتشاف المحتوى بيقتصر على الحالة والحجم من غير تنزيل محتوى ملفات حساسة.')
-    r.append('روابط الزحف والأرشيف معروضة بحد أقصى في الرسائل، والقوائم الكاملة في التقرير الفني الخام.')
-    r.append('أي أداة مش مذكورة في قسم 18 تعتبر اشتغلت أو مش منطبقة على نوع الهدف.')
-    r.append('')
-
-    # 18) الأدوات الفاشلة/المتخطاة
-    r.append('=== 18) الأدوات التي فشلت أو لم تعمل ===')
     bad = [e for e in manifest if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
     if bad:
         for e in bad:
@@ -2709,7 +2639,13 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     if 'testssl' in sections and re.search(r'Unable to find image|manifest unknown|pull access denied',
                                            sections.get('testssl', ''), re.I):
         r.append('• testssl — FAILED — صورة Docker مكانتش متاحة في التشغيلة دي (اتكشف من مخرجاته).')
+    r.append('الفحص كشف وتقييم غير مدمر: مفيش تنفيذ استغلال، مفيش استخراج بيانات، '
+             'اكتشاف المحتوى بيقتصر على الحالة والحجم من غير تنزيل محتوى ملفات حساسة.')
+    r.append('روابط الزحف والأرشيف معروضة بحد أقصى في الرسائل، والقوائم الكاملة في التقرير الفني الخام.')
+
+    # ---- الخاتمة: ملحوظة البوت القديم بالنص ----
     r.append('')
+    r.append('ملحوظة: الشرح ده تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها، وأي بند مكتوب إنه اشتباه يبقى محتاج تحقق يدوي قبل ما يتحسب ثغرة مؤكدة.')
     return '\n'.join(r)
 
 
@@ -2746,23 +2682,28 @@ def main():
     crit, high, med, low = counts
     lines = len([l for l in rep.splitlines() if l.strip()])
 
+    # مغلف الرسالة بصيغة البوت القديم بالحرف وبنفس الترتيب (v6):
+    # تحية بالاسم ← الأداة|الدومين ← الأسطر ← عدّ الخطورة ← الحكم ← الملاحظات.
     s = []
-    s.append('خلص الفحص ✅')
-    s.append('الأداة: %s | الهدف: %s' % (tool, domain))
+    s.append('خلص الفحص يا سامح ✅')
+    target_label = 'الهدف' if tool in ('code', 'identity') else 'الدومين'
+    s.append('الأداة: %s | %s: %s' % (tool, target_label, domain))
     s.append('إجمالي أسطر التقرير: %d' % lines)
     s.append('النتائج حسب الخطورة: حرجة %d | عالية %d | متوسطة %d | منخفضة %d' % (crit, high, med, low))
-    if manifest:
-        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
-        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
-        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
-        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في قسم 18 من التقرير)' % (ok_n, bad_n, skip_n))
     if crit or high:
         s.append('خد بالك: فيه نتائج خطيرة تستاهل تراجعها الأول في التقرير الكامل.')
     elif med or low:
         s.append('مفيش حاجة حرجة، بس فيه ملاحظات متوسطة ومنخفضة الأهمية في التقرير.')
     else:
         s.append('تمام: مفيش نتائج مسجلة بمستوى خطورة في الفحص ده.')
-    if tool in ('ffuf', 'content', 'full'):
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+    if tool in ('ffuf', 'full'):
+        s.append('ملحوظة ffuf: أي مسارات رجعت بنفس حجم صفحة الأساس (الـ fallback) اتعاملنا معاها كضوضاء واتشالت من النتائج.')
+    elif tool == 'content':
         s.append('ملحوظة اكتشاف المحتوى: أي مسارات رجعت بنفس حجم صفحة الأساس (الـ fallback) اتعاملنا معاها كضوضاء واتشالت من النتائج.')
 
     open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + ('\n' if findings else ''))

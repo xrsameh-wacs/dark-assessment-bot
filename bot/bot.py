@@ -285,8 +285,12 @@ SEC_ACT['all'] = [(TOOL_NAMES[k], ('tool', k)) for k in [x[0] for x in TOOLS] + 
 KB_LABELS = {label: sid for sid, label in SECTIONS}
 KBROWS = [[SECTIONS[i][1], SECTIONS[i + 1][1]] for i in range(0, len(SECTIONS), 2)]
 KB = {'keyboard': [[{'text': t} for t in r] for r in KBROWS], 'resize_keyboard': True,
-      'is_persistent': False, 'one_time_keyboard': False,
+      'is_persistent': True, 'one_time_keyboard': False,
       'input_field_placeholder': 'اختار قسم أو اكتب الهدف'}
+# v6: رسالة إعادة تثبيت لوحة المفاتيح اللي تحت — البوت التاني بيخلي أزرار الأقسام
+# تحت الكيبورد على طول، فأي تدفق بيبدّل الـ reply_markup (تشغيل فحص/نتيجة/رجوع
+# للرئيسية) لازم يرجّعها برسالة متابعة، وإلا بتختفي من عند المستخدم.
+KB_HINT = '⌨️ أزرار الأقسام تحت الكيبورد 👇 — اختار أي قسم من تحت على طول، أو كمّل من القائمة اللي فوق.'
 
 
 def tool_card_text(mode):
@@ -660,6 +664,7 @@ def start_code_scan(chat_id, user_id, slug):
         send(chat_id, ('🚀 اتشغل فحص الكود رقم %d على %s\n'
                        'النتائج هتوصلك هنا أول ما تخلص. ملحوظة: قيم الأسرار مش بتظهر في أي تقرير — أسماء القواعد والعدّ بس.' % (jid, slug)),
              result_kb('code', slug))
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
 def clean_identity_target(raw):
@@ -686,6 +691,7 @@ def start_identity_scan(chat_id, user_id, target):
         send(chat_id, ('🚀 اتشغل فحص الهوية رقم %d على %s\n'
                        'بيانات علنية بس — مفيش أي اختراق حسابات أو تجاوز خصوصية.' % (jid, target)),
              result_kb('identity', target))
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
 def start_scan(chat_id, user_id, tool, domain):
@@ -726,6 +732,7 @@ def start_scan(chat_id, user_id, tool, domain):
         send(chat_id, ('🚀 اتشغل الفحص رقم %d: %s على %s\n'
                        'النتائج هتوصلك هنا أول ما تخلص، بالتقرير العربي وشرح كل نتيجة.' % (jid, TOOL_NAMES[tool], domain)),
              result_kb(tool, domain))
+        send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
 
 def sweep_job(job):
@@ -759,6 +766,8 @@ def handle_command(chat_id, user_id, text):
     if cmd in ('/start', '/menu'):
         sessions.pop(user_id, None)
         send(chat_id, WELCOME, main_menu_kb())
+        # v6: لوحة الأقسام اللي تحت الكيبورد من أول تفاعل — زي البوت التاني بالظبط
+        send(chat_id, KB_HINT, KB)
     elif cmd == '/help':
         send(chat_id, HELP, main_menu_kb())
     elif cmd == '/buttons':
@@ -951,12 +960,15 @@ def handle_callback(cb):
         answer_cb(cb['id'], 'اتلغى')
         if msg_id:
             edit(chat_id, msg_id, '❌ اتلغى — اختار اللي محتاجه من القائمة.', menu_kb())
+        send(chat_id, KB_HINT, KB)  # v6: الإلغاء رجوع للقائمة — نرجّع لوحة الأقسام اللي تحت
         return
     if data == 's:home':
         sessions.pop(user_id, None)
         answer_cb(cb['id'])
         if msg_id:
             edit(chat_id, msg_id, WELCOME, menu_kb())
+        # v6: الرجوع للرئيسية بيرجّع لوحة الأقسام اللي تحت الكيبورد كمان
+        send(chat_id, KB_HINT, KB)
         return
     if data.startswith('s:t:'):
         parts = data.split(':')
@@ -1111,6 +1123,9 @@ def show_page(cb, chat_id, msg_id, run_id, page):
     answer_cb(cb['id'])
     if msg_id:
         edit(chat_id, msg_id, body, kb(rows))
+    if page == pages:
+        # v6: آخر صفحة في النتائج = نهاية تسليم النتيجة — نرجّع لوحة الأقسام اللي تحت
+        send(chat_id, KB_HINT, KB)
 
 
 def handle_message(chat_id, user_id, text):
