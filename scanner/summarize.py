@@ -16,6 +16,10 @@ summarize.py — محرك الملخص والشرح والتقارير لمنص�
        - summary.txt    : رسالة تيليجرام الأولى
        - report_ar.txt  : التقرير العربي الكامل (صيغة v6: قالب البوت القديم —
          «اللي لقيناه وشرحه» + امتدادات بنفس الأسلوب لبيانات النتائج الموحدة)
+       - explained.txt  : (v7) الشرح بالمصري كصفحات رسائل جاهزة — البوت
+         بيصفحه بزر «📖 الشرح بالمصري» فالشرح يوصل في الرسالة نفسها مش
+         في الملف بس. بيترفع مع الـ artifact تلقائيًا (out/) من غير ما
+         الـ workflow يتغير.
      وبيكتب FIND_PAGES و ART_NAME في GITHUB_ENV لو موجود.
 
 ملحوظة تصميم (بديل sqlmap): مفيش sqlmap في المنصة خالص. كشف حقن SQL بيتم
@@ -2649,6 +2653,177 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     return '\n'.join(r)
 
 
+# ------------------------------------------------- الشرح بالمصري في الرسالة --
+# v7: تيار «الشرح بالمصري» — النتائج الموحدة مشروحة جوه رسائل تيليجرام نفسها
+# (طلب المالك 2026-11-29: الشرح يبقى في رسالة بره الملف، منظمة واحترافية)،
+# مش بس جوه ملف report_ar.txt. بيتبني كصفحات جاهزة بحد حروف رسالة تيليجرام
+# وبيتكتب في explained.txt في نفس مجلد المخرجات (out/)، فالـ workflow
+# بيرفعه مع الـ artifact تلقائيًا (path: out/) من غير أي تعديل في الـ
+# workflow، والبوت بيصفحه بزر «📖 الشرح بالمصري» (كولباك xp:).
+# التيار إضافي بالكامل: summary.txt وfindings.txt وreport_ar.txt زي ما هي.
+EXPLAINED_SEP = '<<<PAGEBREAK>>>'
+EXPLAINED_BUDGET = 3500        # حد حروف الصفحة الواحدة شامل الفوتر
+_EXPLAINED_CONTENT = 3440      # ميزانية المحتوى — بنسيب مكان لفوتر الصفحة
+SEV_ORDER = ['حرجة', 'عالية', 'متوسطة', 'منخفضة', 'معلوماتية']
+SEV_ICON = {'حرجة': '🔴', 'عالية': '🟠', 'متوسطة': '🟡',
+            'منخفضة': '🔵', 'معلوماتية': '⚪'}
+_EXPLAIN_CAP = 280             # قصّ سطور الشرح الطويلة (الإصلاح مبيتقصش أبدًا)
+
+
+def _cap_explain(text, limit=_EXPLAIN_CAP):
+    """قصّ على حد كلمة مع علامة حذف — لأسطر «يعني إيه/إزاي/يوصل لإيه» بس."""
+    t = (text or '').strip()
+    if len(t) <= limit:
+        return t
+    return t[:limit].rsplit(' ', 1)[0].rstrip('،؛:') + '…'
+
+
+def _status_ar(f):
+    return 'مؤكدة ✅' if f['status'] == 'Confirmed' else 'محتملة ⚠️'
+
+
+def _explained_block(entry, items, band):
+    """كتلة شرح واحدة كاملة — مبتتقسمش بين صفحتين أبدًا."""
+    lines = ['%s %s (%s)' % (SEV_ICON[band], entry['title'], band)]
+    uniq = []
+    seen = set()
+    for i in items:
+        k = (i['target'], i['status'], i['cvss'])
+        if k not in seen:
+            seen.add(k)
+            uniq.append(i)
+    disp = uniq[:3]
+    disp_keys = {(i['target'], i['status'], i['cvss']) for i in disp}
+    mult = {}
+    for i in items:
+        k = (i['target'], i['status'], i['cvss'])
+        mult[k] = mult.get(k, 0) + 1
+    for i in disp:
+        k = (i['target'], i['status'], i['cvss'])
+        lines.append('🎯 على %s — %s | CVSS تقديري %.1f%s'
+                     % (i['target'], _status_ar(i), i['cvss'],
+                        ' (×%d)' % mult[k] if mult[k] > 1 else ''))
+    rest = [i for i in items
+            if (i['target'], i['status'], i['cvss']) not in disp_keys]
+    if rest:
+        hc = len([i for i in rest if i['status'] == 'Confirmed'])
+        hp = len(rest) - hc
+        parts = []
+        if hc:
+            parts.append('مؤكدة ×%d ✅' % hc)
+        if hp:
+            parts.append('محتملة ×%d ⚠️' % hp)
+        lines.append('🎯 وكمان %d نتيجة تانية بنفس النوع (%s) — تفاصيلها في التقرير العربي.'
+                     % (len(rest), '، '.join(parts)))
+    lines.append('يعني إيه؟ ' + _cap_explain(entry['what']))
+    lines.append('الهكر ممكن يستغلها إزاي؟ ' + _cap_explain(entry['exploit']))
+    lines.append('يوصل لإيه منها؟ ' + _cap_explain(entry['impact']))
+    lines.append('تتصلح إزاي؟ ' + entry['fix'])  # سطر الإصلاح مبيتقصش أبدًا
+    return '\n'.join(lines)
+
+
+def _single_block(f, band):
+    """نتيجة موحدة من غير شرح جاهز — عرض مضغوط (هدف/حالة/دليل) بنفس الأسلوب."""
+    return '\n'.join([
+        '%s %s (%s)' % (SEV_ICON[band], f['title'], band),
+        '🎯 على %s — %s | CVSS تقديري %.1f | من: %s'
+        % (f['target'], _status_ar(f), f['cvss'], '/'.join(f['tools'])),
+        'الدليل: ' + mask_evidence(f['evidence'])[:140],
+    ])
+
+
+def _paginate_units(units):
+    """تعبئة جشعة للوحدات في صفحات بحد EXPLAINED_BUDGET — الوحدة مبتتقسمش."""
+    pages = []
+    cur = ''
+    for u in units:
+        cand = u if not cur else cur + '\n\n' + u
+        if len(cand) <= _EXPLAINED_CONTENT or not cur:
+            cur = cand
+        else:
+            pages.append(cur)
+            cur = u
+    if cur or not pages:
+        pages.append(cur)
+    total = len(pages)
+    return ['%s\n\n📄 صفحة %d من %d — الشرح بالمصري' % (p, i + 1, total)
+            for i, p in enumerate(pages)]
+
+
+def build_explained_pages(tool, domain, structured, when=None):
+    """صفحات «الشرح بالمصري» الجاهزة للإرسال كرسائل تيليجرام.
+
+    ترويسة احترافية (هدف/وضع/تاريخ/إجماليات حسب الخطورة) ← النتائج متجمعة
+    حسب الخطورة (حرجة ← عالية ← متوسطة ← منخفضة ← معلوماتية)، جوه كل مستوى
+    كتل الشرح الكاملة الأول (بأربع أسطر الشرح) وبعدين النتائج اللي من غير
+    شرح جاهز في صورة مضغوطة — فمفيش نتيجة موحدة بتضيع من الرسائل.
+    """
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    by_id = {e['id']: e for e in EXPLAINERS}
+    conf = len([f for f in structured if f['status'] == 'Confirmed'])
+    band_counts = {b: 0 for b in SEV_ORDER}
+    for f in structured:
+        if f['severity'] in band_counts:
+            band_counts[f['severity']] += 1
+    header = '\n'.join([
+        '📖 الشرح بالمصري — نتائج الفحص مشروحة واحدة واحدة',
+        '🎯 الهدف: %s' % domain,
+        '🛠️ الوضع: %s' % tool,
+        '🕐 التاريخ: %s' % when,
+        '📊 إجمالي النتائج الموحدة: %d (مؤكدة %d ✅ | محتملة %d ⚠️)'
+        % (len(structured), conf, len(structured) - conf),
+        'الخطورة: ' + ' | '.join('%s %s %d' % (SEV_ICON[b], b, band_counts[b])
+                                  for b in SEV_ORDER),
+        'كل نتيجة تحت مشروحة: يعني إيه، وتتستغل إزاي، وتوصل لإيه، وتتصلح إزاي.',
+    ])
+    if not structured:
+        return _paginate_units(
+            [header + '\n\nتمام: مفيش نتائج مسجلة بمستوى خطورة في الفحص ده — مفيش حاجة تتشرح.'])
+    groups = {}
+    group_order = []
+    unexplained = []
+    for f in structured:
+        eid = f.get('explainer_id')
+        if eid and eid in by_id:
+            if eid not in groups:
+                groups[eid] = []
+                group_order.append(eid)
+            groups[eid].append(f)
+        else:
+            unexplained.append(f)
+
+    def band_of(items):
+        return cvss_band(max(i['cvss'] for i in items))
+
+    units = [header]
+    for band in SEV_ORDER:
+        band_groups = [eid for eid in group_order if band_of(groups[eid]) == band]
+        band_groups.sort(key=lambda eid: -max(i['cvss'] for i in groups[eid]))
+        band_singles = sorted([f for f in unexplained if f['severity'] == band],
+                              key=lambda x: -x['cvss'])
+        if not band_groups and not band_singles:
+            continue
+        n = sum(len(groups[e]) for e in band_groups) + len(band_singles)
+        band_head = '%s نتائج %s — %d نتيجة' % (SEV_ICON[band], band, n)
+        first = True
+        for eid in band_groups:
+            block = _explained_block(by_id[eid], groups[eid], band)
+            units.append((band_head + '\n\n' + block) if first else block)
+            first = False
+        for f in band_singles:
+            block = _single_block(f, band)
+            units.append((band_head + '\n\n' + block) if first else block)
+            first = False
+    return _paginate_units(units)
+
+
+def build_explained_text(tool, domain, structured, when=None):
+    """نص explained.txt كامل: الصفحات مفصولة بسطر EXPLAINED_SEP."""
+    return ('\n' + EXPLAINED_SEP + '\n').join(
+        build_explained_pages(tool, domain, structured, when))
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -2752,6 +2927,11 @@ def main():
 
     open('report_ar.txt', 'w', encoding='utf-8').write(
         build_report_ar(tool, domain, rep, findings, counts, structured, manifest))
+
+    # v7: تيار الشرح بالمصري للرسائل نفسها — ملف إضافي في نفس مجلد المخرجات،
+    # بيترفع مع الـ artifact تلقائيًا والبوت بيصفحه بزر «📖 الشرح بالمصري».
+    open('explained.txt', 'w', encoding='utf-8').write(
+        build_explained_text(tool, domain, structured) + '\n')
 
     gh_env = os.environ.get('GITHUB_ENV')
     if gh_env:

@@ -599,12 +599,16 @@ def run_status(run_id):
 
 _artifact_cache = {}
 
+# فاصل صفحات تيار «الشرح بالمصري» (explained.txt) — نفس ثابت summarize.py.
+EXPLAINED_SEP = '<<<PAGEBREAK>>>'
+
 
 def run_files(run_id):
-    """تنزيل artifact التشغيلة وقراءة findings.txt و report_ar.txt منها."""
+    """تنزيل artifact التشغيلة وقراءة findings.txt و report_ar.txt و
+    explained.txt (صفحات الشرح بالمصري الجاهزة — v7) منها."""
     if run_id in _artifact_cache:
         return _artifact_cache[run_id]
-    out = {'findings': None, 'report_ar': None}
+    out = {'findings': None, 'report_ar': None, 'explained': None}
     data = gh('GET', '/repos/%s/actions/runs/%s/artifacts' % (GH_REPO, run_id))
     if data and data.get('artifacts'):
         art = data['artifacts'][0]
@@ -617,6 +621,8 @@ def run_files(run_id):
                         out['findings'] = zf.read(name).decode('utf-8', 'replace')
                     elif name.endswith('report_ar.txt'):
                         out['report_ar'] = zf.read(name)
+                    elif name.endswith('explained.txt'):
+                        out['explained'] = zf.read(name).decode('utf-8', 'replace')
             except Exception as e:
                 print('artifact zip failed: %s' % e, file=sys.stderr)
     _artifact_cache[run_id] = out
@@ -1035,6 +1041,13 @@ def handle_callback(cb):
         else:
             answer_cb(cb['id'], 'زر التصفح ده مش سليم.')
         return
+    if data.startswith('xp:'):
+        parts = data.split(':')
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+            show_explained_page(cb, chat_id, msg_id, int(parts[1]), int(parts[2]))
+        else:
+            answer_cb(cb['id'], 'زر الشرح ده مش سليم.')
+        return
     if data.startswith('m:'):
         where = data[2:]
         sessions.pop(user_id, None)
@@ -1119,12 +1132,54 @@ def show_page(cb, chat_id, msg_id, run_id, page):
         extra = [btn('🔄 إعادة فحص', 'rs:%s:%s' % (j[0], j[1])),
                  btn('📄 التقرير الكامل', 'm:report'),
                  btn('🏠 القائمة الرئيسية', 's:home')]
-    rows = [row] + ([extra] if extra else [])
+    rows = [row]
+    if files.get('explained'):
+        # v7: الشرح بالمصري في الرسالة نفسها — صفحات جاهزة من explained.txt
+        rows.append([btn('📖 الشرح بالمصري', 'xp:%d:1' % run_id)])
+    if extra:
+        rows.append(extra)
     answer_cb(cb['id'])
     if msg_id:
         edit(chat_id, msg_id, body, kb(rows))
     if page == pages:
         # v6: آخر صفحة في النتائج = نهاية تسليم النتيجة — نرجّع لوحة الأقسام اللي تحت
+        send(chat_id, KB_HINT, KB)
+
+
+def show_explained_page(cb, chat_id, msg_id, run_id, page):
+    """صفحة من تيار «الشرح بالمصري» (explained.txt): الصفحات جاهزة ومقسمة
+    من summarize.py بحد حروف رسالة تيليجرام — البوت بيعرض وينقّل بس."""
+    files = run_files(run_id)
+    text = files.get('explained')
+    if not text:
+        answer_cb(cb['id'], 'الشرح بالمصري مش متاح في التشغيلة دي — راجع ملف التقرير العربي المرفق.')
+        return
+    pages = [p for p in (x.strip() for x in text.split(EXPLAINED_SEP)) if p]
+    if not pages:
+        answer_cb(cb['id'], 'الشرح بالمصري مش متاح في التشغيلة دي — راجع ملف التقرير العربي المرفق.')
+        return
+    total = len(pages)
+    page = min(max(1, page), total)
+    body = pages[page - 1]
+    row = []
+    if page > 1:
+        row.append(btn('⬅️ رجوع', 'xp:%d:%d' % (run_id, page - 1)))
+    row.append(btn('%d/%d' % (page, total), 'pgn:'))
+    if page < total:
+        row.append(btn('التالي ⏭', 'xp:%d:%d' % (run_id, page + 1)))
+    extra = [btn('📋 النتائج', 'pg:%d:1' % run_id),
+             btn('🏠 القائمة الرئيسية', 's:home')]
+    with _db_lock:
+        conn = db()
+        j = conn.execute('SELECT kind,target FROM jobs WHERE run_id=? ORDER BY id DESC LIMIT 1', (run_id,)).fetchone()
+        conn.close()
+    if j:
+        extra.insert(0, btn('🔄 إعادة فحص', 'rs:%s:%s' % (j[0], j[1])))
+    answer_cb(cb['id'])
+    if msg_id:
+        edit(chat_id, msg_id, body, kb([row, extra]))
+    if page == total:
+        # زي آخر صفحة نتائج (v6): نهاية التسليم — نرجّع لوحة الأقسام اللي تحت
         send(chat_id, KB_HINT, KB)
 
 
