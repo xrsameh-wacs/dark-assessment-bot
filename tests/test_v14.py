@@ -371,8 +371,25 @@ check('v14: الـ workflow: وظيفة selfreport مخصصة + استبعاده
       "inputs.tool == 'selfreport'" in wf and "inputs.tool != 'selfreport'" in wf
       # v19 adaptation (documented in TESTS-V19.md): a dedicated 'expiry'
       # job joined the workflow — the job set grew by exactly that one.
+      # v20 adaptation (documented in TESTS-V20.md): a dedicated
+      # 'lookalike' job joined the same way — the set grew by that one.
+      # v24 adaptation (documented in TESTS-V24.md): a dedicated
+      # 'stack' job joined the same way — the set grew by that one.
+      # v29 adaptation (documented in TESTS-V29.md): a dedicated
+      # 'nightwatch' job joined the same way — the set grew by that one.
+      # v31 adaptation (documented in TESTS-V31.md): a dedicated
+      # 'namewatch' job joined the same way — the set grew by that one.
+      # v32 adaptation (documented in TESTS-V32.md): a dedicated
+      # 'impersonate' job joined the same way — the set grew by that one.
+      # v35 adaptation (documented in TESTS-V35.md): a dedicated
+      # 'pastewatch' job joined the same way — the set grew by that one.
+      # v36 adaptation (documented in TESTS-V36.md): a dedicated
+      # 'investigate' job joined the same way — the set grew by that one.
+      # v37 adaptation (documented in TESTS-V37.md): a dedicated
+      # 'docwatch' job joined scan.yml — the set grew by that one.
       and set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks',
-                               'selfreport', 'expiry', 'watch'})
+                               'selfreport', 'expiry', 'lookalike', 'stack',
+                               'nightwatch', 'namewatch', 'impersonate', 'pastewatch', 'investigate', 'docwatch', 'watch'})
 job = wfj['jobs']['selfreport']
 run_blob = '\n'.join(s.get('run', '') for s in job['steps'])
 check('v14: وظيفة selfreport بتشغّل نفس المجمّعات التلاتة في out/ واحد',

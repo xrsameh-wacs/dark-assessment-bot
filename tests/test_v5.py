@@ -74,6 +74,8 @@ with tempfile.TemporaryDirectory() as td:
     B.start_selfreport_scan = lambda c, u, tgt: started.append(('selfreport', 'selfreport', tgt))
     # v19: مسجّل لوضع انتهاء الشهادات والدومينات (تكييف موثّق في TESTS-V19.md)
     B.start_expiry_scan = lambda c, u, tgt: started.append(('expiry', 'expiry', tgt))
+    # v20: مسجّل لوضع مراقبة الدومينات الشبيهة (تكييف موثّق في TESTS-V20.md)
+    B.start_lookalike_scan = lambda c, u, tgt: started.append(('lookalike', 'lookalike', tgt))
 
     def reset():
         sent.clear(); edited.clear(); answered.clear(); started.clear()
@@ -186,7 +188,8 @@ with tempfile.TemporaryDirectory() as td:
                 else 'numbers' if mode == 'numbers' else
                 'leaks' if mode == 'leaks' else
                 'selfreport' if mode == 'selfreport' else
-                'expiry' if mode == 'expiry' else 'scan')
+                'expiry' if mode == 'expiry' else
+                'lookalike' if mode == 'lookalike' else 'scan')
         ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
         check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
               ok_card and ok_prompt and ok_conf and ok_go,

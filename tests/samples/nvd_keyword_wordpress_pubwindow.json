@@ -1,0 +1,1787 @@
+{
+ "resultsPerPage": 20,
+ "startIndex": 0,
+ "totalResults": 216,
+ "format": "NVD_CVE",
+ "version": "2.0",
+ "timestamp": "2026-11-29T13:39:51.260",
+ "vulnerabilities": [
+  {
+   "cve": {
+    "id": "CVE-2026-125294",
+    "sourceIdentifier": "security@wordfence.com",
+    "published": "2026-11-21T19:16:31.403",
+    "lastModified": "2026-11-23T15:17:30.223",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Nexter Blocks Pro plugin for WordPress is vulnerable to Privilege Escalation in all versions up to, and including, 5.0.10 via the `tpgb_ajax_register_user()` function. This is due to a byte-level denylist on the `tpgb_acf_key[]` and `tpgb_acf[]` parameters that fails to block Unicode look-alike characters \u2014 such as U+1E87 and U+00E7 in a key like `\u1e87p_\u00e7apabilities` \u2014 whose UTF-8 byte sequences do not match any ASCII-based pattern check, while the database's default accent-insensitive collation (`utf8mb4_unicode_ci` / `utf8mb4_0900_ai_ci`) treats the decorated key as equivalent to the canonical `wp_capabilities` row, causing `update_user_meta()` to overwrite the newly registered user's role with `administrator`. This makes it possible for unauthenticated attackers to register a new account bearing the full Administrator role, gaining complete control over the WordPress site including the ability to install plugins, modify files, and execute arbitrary code. The nonce required by the handler is publicly emitted on any page containing the tp-login-register block, making the full exploit chain \u2014 nonce retrieval, a single crafted registration POST, and the plugin's own `autologin` flow \u2014 trivially reachable on any default install where user registration is enabled. Successful exploitation causes the attacker's own account to receive the complete Administrator role."
+     }
+    ],
+    "affected": [
+     {
+      "source": "security@wordfence.com",
+      "affectedData": [
+       {
+        "vendor": "POSIMYTH",
+        "product": "Nexter Blocks Pro",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThanOrEqual": "5.0.10",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "source": "security@wordfence.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "HIGH",
+        "integrityImpact": "HIGH",
+        "availabilityImpact": "HIGH"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 5.9
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T14:47:24.846793Z",
+        "id": "CVE-2026-125294",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "total"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "security@wordfence.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-269"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://nexterwp.com",
+      "source": "security@wordfence.com"
+     },
+     {
+      "url": "https://www.wordfence.com/threat-intel/vulnerabilities/id/8670d9ac-e2b0-4c19-a9d7-00be23a139c4?source=cve",
+      "source": "security@wordfence.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-105394",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:09.627",
+    "lastModified": "2026-11-25T02:17:36.870",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Asset CleanUp: Page Speed Booster WordPress plugin before 1.4.0.7 does not restrict which origins it reflects into its cross-origin resource sharing response headers and pairs the reflected origin with credentialed access, allowing a page on a related origin to read a logged-in user's authenticated content across origins."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Asset CleanUp: Page Speed Booster",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "1.4.0.7",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        "baseScore": 3.1,
+        "baseSeverity": "LOW",
+        "attackVector": "NETWORK",
+        "attackComplexity": "HIGH",
+        "privilegesRequired": "NONE",
+        "userInteraction": "REQUIRED",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "LOW",
+        "integrityImpact": "NONE",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 1.6,
+       "impactScore": 1.4
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-25T01:12:15.886326Z",
+        "id": "CVE-2026-105394",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "no"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-200"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/6cb7e3c2-4057-49e2-85bb-ccc83307e5f7/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-107592",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:10.650",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Mooberry Book Manager WordPress plugin through 4.16.2 does not perform any capability or nonce check in one of its AJAX actions, allowing any authenticated user with a minimal role such as Subscriber to change the publisher assigned to any book, including books created by other users, and to create new book records. The missing nonce check also makes the action exploitable via CSRF against any logged-in user."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Mooberry Book Manager",
+        "defaultStatus": "unknown",
+        "versions": [
+         {
+          "version": "0",
+          "lessThanOrEqual": "4.16.2",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/f8e01bf5-cffe-4ec2-9ed9-33e31cd550e1/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-107593",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:10.770",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Mooberry Book Manager WordPress plugin through 4.16.2 does not perform a capability check on one of its AJAX actions and protects it only with a nonce that it outputs to every authenticated user on all admin pages, allowing any logged-in user, including Subscribers, to trigger a site-wide rewrite of stored book purchase links and change a related Mooberry Book Manager WordPress plugin through 4.16.2 option."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Mooberry Book Manager",
+        "defaultStatus": "unknown",
+        "versions": [
+         {
+          "version": "0",
+          "lessThanOrEqual": "4.16.2",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/b153220d-a295-4082-ba75-c14d66d5efb9/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-120413",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:10.883",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Yoast SEO  WordPress plugin before 28.9 does not check that content is publicly viewable before returning its SEO metadata through a public REST endpoint, allowing unauthenticated users who know or can guess the URL of a private post, page or custom post type item to read its title, author, publication date and an excerpt of its content."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Yoast SEO",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "28.9",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/9fa2d095-5659-4af8-9815-aa6ba94377c8/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-123068",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:10.997",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Front User Submit  WordPress plugin before 5.1.0 does not validate the content of files uploaded through one of its unauthenticated endpoints and later serves them back with a Content-Type derived from the file's bytes and an inline disposition, allowing unauthenticated attackers to store an HTML or SVG payload and obtain a same-origin URL that executes arbitrary JavaScript in the browser of any user who opens it, including an administrator."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Front User Submit",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "5.1.0",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/59235295-8a3f-498e-96ad-6ce01b4a485a/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-123136",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:11.120",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The Event Tickets Manager for WooCommerce WordPress plugin before 1.6.2 does not check that the ticket type and price chosen through one of its unauthenticated AJAX actions belong to the event ticket later added to the cart, and stores them site-wide, allowing unauthenticated visitors to buy an event ticket at the lower ticket-type price configured on a different event."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "Event Tickets Manager for WooCommerce",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "1.5.4",
+          "lessThan": "1.6.2",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/7ca8fd67-4253-4da1-9f40-927265c77c2f/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-127024",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:11.240",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The WordForm  WordPress plugin before 4.1.6 does not properly validate uploaded files, allowing unauthenticated users to upload arbitrary files, including PHP, which leads to remote code execution."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "WordForm",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "4.1.6",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/b5f717e6-730f-439f-b223-222ef44a85e4/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-132814",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:11.353",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The WPO365 | SEAMLESS WORDPRESS + MICROSOFT INTEGRATION (WPO365 | LOGIN) WordPress plugin before 45.0 does not verify that a Microsoft ID token was issued for the site's own application and tenant when multi-tenant sign-in is enabled with an empty list of allowed tenants, allowing unauthenticated attackers to log in as an existing user, including an administrator, with a token Microsoft issued to an application they control."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "WPO365 | SEAMLESS WORDPRESS + MICROSOFT INTEGRATION (WPO365 | LOGIN)",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "45.0",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/f442b280-573d-43a3-a52b-86dc2571a722/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-133362",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:11.467",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The ThinkRank SEO  WordPress plugin before 2.21.4 does not ensure that the settings section a request acts on is the section it was authorized for, allowing users granted access to only one ThinkRank SEO  WordPress plugin before 2.21.4 section by an administrator to read and update settings of other, more privileged sections, such as integration API keys and robots.txt content."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "ThinkRank SEO",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "2.21.4",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/3cfd7014-c3d4-4028-8677-33390a14c301/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-14233",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:11.583",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The LifterLMS  WordPress plugin before 10.0.5 does not perform a capability or nonce check in one of its quiz-question query AJAX handlers, allowing any authenticated user with subscriber-level access to enumerate the titles of all published quiz questions, including those for courses they are not enrolled in."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "LifterLMS",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "10.0.5",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/e72358ff-62b7-4561-9b46-e80a59d6bc5b/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-94259",
+    "sourceIdentifier": "contact@wpscan.com",
+    "published": "2026-11-22T06:17:12.090",
+    "lastModified": "2026-11-23T15:09:19.893",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The SMS Alert  WordPress plugin before 4.0.4 does not sanitise and escape a parameter before using it in a SQL statement, leading to SQL injection exploitable by administrators."
+     }
+    ],
+    "affected": [
+     {
+      "source": "contact@wpscan.com",
+      "affectedData": [
+       {
+        "vendor": "Unknown",
+        "product": "SMS Alert",
+        "defaultStatus": "unaffected",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "4.0.4",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {},
+    "references": [
+     {
+      "url": "https://wpscan.com/vulnerability/6925ed6c-659a-49cc-b5e4-88f666842af5/",
+      "source": "contact@wpscan.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-129083",
+    "sourceIdentifier": "audit@patchstack.com",
+    "published": "2026-11-22T15:17:11.937",
+    "lastModified": "2026-11-23T14:17:23.027",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting') vulnerability in WPKoi WordPress Themes WPKoi Templates for Elementor wpkoi-templates-for-elementor allows Stored XSS.This issue affects WPKoi Templates for Elementor: from n/a through 3.7.5."
+     }
+    ],
+    "affected": [
+     {
+      "source": "audit@patchstack.com",
+      "affectedData": [
+       {
+        "vendor": "WPKoi WordPress Themes",
+        "product": "WPKoi Templates for Elementor",
+        "defaultStatus": "unaffected",
+        "collectionURL": "https://wordpress.org/plugins",
+        "packageName": "wpkoi-templates-for-elementor",
+        "versions": [
+         {
+          "version": "0",
+          "lessThanOrEqual": "3.7.5",
+          "versionType": "custom",
+          "status": "affected",
+          "changes": [
+           {
+            "at": "3.7.6",
+            "status": "unaffected"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "source": "audit@patchstack.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:L",
+        "baseScore": 7.1,
+        "baseSeverity": "HIGH",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "REQUIRED",
+        "scope": "CHANGED",
+        "confidentialityImpact": "LOW",
+        "integrityImpact": "LOW",
+        "availabilityImpact": "LOW"
+       },
+       "exploitabilityScore": 2.8,
+       "impactScore": 3.7
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T13:56:27.232234Z",
+        "id": "CVE-2026-129083",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "no"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "audit@patchstack.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-79"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://patchstack.com/database/wordpress/plugin/wpkoi-templates-for-elementor/vulnerability/wordpress-wpkoi-templates-for-elementor-plugin-3-7-5-cross-site-scripting-xss-vulnerability-2?_s_id=cve",
+      "source": "audit@patchstack.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-131782",
+    "sourceIdentifier": "audit@patchstack.com",
+    "published": "2026-11-22T15:17:12.543",
+    "lastModified": "2026-11-23T16:17:28.100",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Deserialization of Untrusted Data vulnerability in mra13 / Team Tips and Tricks HQ Simple Shopping Cart wordpress-simple-paypal-shopping-cart allows Object Injection.This issue affects Simple Shopping Cart: from n/a through 5.3.3."
+     }
+    ],
+    "affected": [
+     {
+      "source": "audit@patchstack.com",
+      "affectedData": [
+       {
+        "vendor": "mra13 / Team Tips and Tricks HQ",
+        "product": "Simple Shopping Cart",
+        "defaultStatus": "unaffected",
+        "collectionURL": "https://wordpress.org/plugins",
+        "packageName": "wordpress-simple-paypal-shopping-cart",
+        "versions": [
+         {
+          "version": "0",
+          "lessThanOrEqual": "5.3.3",
+          "versionType": "custom",
+          "status": "affected",
+          "changes": [
+           {
+            "at": "5.3.4",
+            "status": "unaffected"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "source": "audit@patchstack.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "HIGH",
+        "integrityImpact": "HIGH",
+        "availabilityImpact": "HIGH"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 5.9
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T15:18:19.381672Z",
+        "id": "CVE-2026-131782",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "total"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "audit@patchstack.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-502"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://patchstack.com/database/wordpress/plugin/wordpress-simple-paypal-shopping-cart/vulnerability/wordpress-simple-shopping-cart-plugin-5-3-3-php-object-injection-vulnerability?_s_id=cve",
+      "source": "audit@patchstack.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-134748",
+    "sourceIdentifier": "disclosure@vulncheck.com",
+    "published": "2026-11-22T15:17:12.700",
+    "lastModified": "2026-11-23T16:17:34.803",
+    "vulnStatus": "Received",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Members WordPress plugin by MemberPress 3.2.28 before 3.3.2 contains an authentication bypass vulnerability that allows unauthenticated visitors to evade Private Site mode via login page exemption. Attackers can request the front-end login path with a pagename query variable to make WordPress render hidden published pages or the full blog index."
+     }
+    ],
+    "affected": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "affectedData": [
+       {
+        "vendor": "MemberPress",
+        "product": "Members",
+        "defaultStatus": "unaffected",
+        "repo": "https://github.com/caseproof/members",
+        "packageURL": "pkg:github/caseproof/members",
+        "versions": [
+         {
+          "version": "3.2.28",
+          "lessThan": "3.3.2",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 6.9,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "vulnConfidentialityImpact": "LOW",
+        "vulnIntegrityImpact": "NONE",
+        "vulnAvailabilityImpact": "NONE",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ],
+     "cvssMetricV31": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+        "baseScore": 5.3,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "LOW",
+        "integrityImpact": "NONE",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 1.4
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T15:31:42.992730Z",
+        "id": "CVE-2026-134748",
+        "options": [
+         {
+          "exploitation": "poc"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-288"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://github.com/caseproof/members/blob/3.3.1/inc/functions-private-site.php#L145-L165",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/commit/b43960048e65029446184ee372e9a782efea4a07",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/security/advisories/GHSA-4jhr-qq5j-w7qg",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://wordpress.org/plugins/members/#developers",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://www.vulncheck.com/advisories/members-wordpress-plugin-3.2.28-before-3.3.2-private-site-authentication-bypass",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/security/advisories/GHSA-4jhr-qq5j-w7qg",
+      "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-134750",
+    "sourceIdentifier": "disclosure@vulncheck.com",
+    "published": "2026-11-22T15:17:13.030",
+    "lastModified": "2026-11-24T20:38:28.417",
+    "vulnStatus": "Awaiting Analysis",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Members WordPress plugin before 3.3.1 contains a missing authorization vulnerability that allows unauthenticated visitors to read comments on role-restricted posts via the Latest Comments block. Attackers can view pages hosting the block, where get_the_ID() checks the host page and get_comment_excerpt() bypasses filtering, exposing restricted comments, post titles, and links."
+     }
+    ],
+    "affected": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "affectedData": [
+       {
+        "vendor": "MemberPress",
+        "product": "Members",
+        "defaultStatus": "unaffected",
+        "repo": "https://github.com/caseproof/members",
+        "packageURL": "pkg:github/caseproof/members",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "3.3.1",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 6.9,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "vulnConfidentialityImpact": "LOW",
+        "vulnIntegrityImpact": "NONE",
+        "vulnAvailabilityImpact": "NONE",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ],
+     "cvssMetricV31": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+        "baseScore": 5.3,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "LOW",
+        "integrityImpact": "NONE",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 1.4
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T13:55:28.296249Z",
+        "id": "CVE-2026-134750",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "no"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-862"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://github.com/caseproof/members/blob/3.3.0/inc/functions-content-permissions.php#L596-L606",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/commit/a8268a42ffa5c53b32f5ca6d3fa96f2e7214d945",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/security/advisories/GHSA-32h5-cmfg-7j95",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://wordpress.org/plugins/members/#developers",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://www.vulncheck.com/advisories/members-wordpress-plugin-before-3.3.1-missing-authorization-via-latest-comments-block",
+      "source": "disclosure@vulncheck.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-134751",
+    "sourceIdentifier": "disclosure@vulncheck.com",
+    "published": "2026-11-22T15:17:13.177",
+    "lastModified": "2026-11-23T17:17:47.107",
+    "vulnStatus": "Received",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Members WordPress plugin before 3.3.1 contains a missing authorization vulnerability that allows unauthenticated visitors to read role-restricted posts by viewing Latest Posts blocks in full-content mode. The block renders raw post_content without firing the_content filter, bypassing members_content_permissions_protect() and exposing complete bodies of restricted posts."
+     }
+    ],
+    "affected": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "affectedData": [
+       {
+        "vendor": "MemberPress",
+        "product": "Members",
+        "defaultStatus": "unaffected",
+        "repo": "https://github.com/caseproof/members",
+        "packageURL": "pkg:github/caseproof/members",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "3.3.1",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 6.9,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "vulnConfidentialityImpact": "LOW",
+        "vulnIntegrityImpact": "NONE",
+        "vulnAvailabilityImpact": "NONE",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ],
+     "cvssMetricV31": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+        "baseScore": 5.3,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "LOW",
+        "integrityImpact": "NONE",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 1.4
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T15:30:32.979170Z",
+        "id": "CVE-2026-134751",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-862"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://github.com/caseproof/members/blob/3.3.0/inc/functions-content-permissions.php",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/commit/a8268a42ffa5c53b32f5ca6d3fa96f2e7214d945",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://github.com/caseproof/members/security/advisories/GHSA-7g48-q9rf-j74r",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://wordpress.org/plugins/members/#developers",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://www.vulncheck.com/advisories/members-wordpress-plugin-before-3.3.1-missing-authorization-via-latest-posts-block",
+      "source": "disclosure@vulncheck.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-135156",
+    "sourceIdentifier": "disclosure@vulncheck.com",
+    "published": "2026-11-23T15:17:43.490",
+    "lastModified": "2026-11-23T16:17:36.303",
+    "vulnStatus": "Received",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "The weDevs Subscribe2 WordPress plugin 10.35 before 10.50 contains a missing authorization vulnerability that allows unauthenticated attackers to remove public subscribers by forging the s2_unsub GET parameter. Attackers can base64-encode a known subscriber email and visit any page with the subscribe2 shortcode to delete that subscriber from the mailing list."
+     }
+    ],
+    "affected": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "affectedData": [
+       {
+        "vendor": "weDevs",
+        "product": "Subscribe2 \u2013 Form, Email Subscribers & Newsletters",
+        "defaultStatus": "unaffected",
+        "repo": "https://wordpress.org/plugins/subscribe2/",
+        "versions": [
+         {
+          "version": "10.35",
+          "lessThan": "10.50",
+          "versionType": "custom",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 6.9,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "vulnConfidentialityImpact": "NONE",
+        "vulnIntegrityImpact": "LOW",
+        "vulnAvailabilityImpact": "NONE",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ],
+     "cvssMetricV31": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+        "baseScore": 5.3,
+        "baseSeverity": "MEDIUM",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "NONE",
+        "integrityImpact": "LOW",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 1.4
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T15:25:00.930151Z",
+        "id": "CVE-2026-135156",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-639"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://plugins.svn.wordpress.org/subscribe2/tags/10.49/traits/ShortcodeTrait.php",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://plugins.svn.wordpress.org/subscribe2/tags/10.50/readme.txt",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://plugins.svn.wordpress.org/subscribe2/tags/10.50/traits/ShortcodeTrait.php",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://wpsec.com/vuln/WPSEC-2026-3240/",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://www.vulncheck.com/advisories/subscribe2-10.35-before-10.50-unauthenticated-subscriber-removal-via-s2-unsub-parameter",
+      "source": "disclosure@vulncheck.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-135446",
+    "sourceIdentifier": "disclosure@vulncheck.com",
+    "published": "2026-11-23T18:17:15.937",
+    "lastModified": "2026-11-23T19:17:36.620",
+    "vulnStatus": "Received",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Bold pagos en linea WordPress plugin before 3.5.1 contains an improper signature verification vulnerability in the bold_co webhook that allows unauthenticated attackers to forge payment notifications. Attackers can set metadata.reference to begin with 'test' and sign the body with the empty test_secret_key HMAC, marking any unpaid WooCommerce order as paid."
+     }
+    ],
+    "affected": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "affectedData": [
+       {
+        "vendor": "Bold",
+        "product": "Bold pagos en linea",
+        "defaultStatus": "unaffected",
+        "packageURL": "pkg:wordpress-plugin/bold-pagos-en-linea",
+        "versions": [
+         {
+          "version": "0",
+          "lessThan": "3.5.1",
+          "versionType": "semver",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 8.7,
+        "baseSeverity": "HIGH",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "vulnConfidentialityImpact": "NONE",
+        "vulnIntegrityImpact": "HIGH",
+        "vulnAvailabilityImpact": "NONE",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ],
+     "cvssMetricV31": [
+      {
+       "source": "disclosure@vulncheck.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "3.1",
+        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+        "baseScore": 7.5,
+        "baseSeverity": "HIGH",
+        "attackVector": "NETWORK",
+        "attackComplexity": "LOW",
+        "privilegesRequired": "NONE",
+        "userInteraction": "NONE",
+        "scope": "UNCHANGED",
+        "confidentialityImpact": "NONE",
+        "integrityImpact": "HIGH",
+        "availabilityImpact": "NONE"
+       },
+       "exploitabilityScore": 3.9,
+       "impactScore": 3.6
+      }
+     ],
+     "ssvcV203": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "ssvcData": {
+        "timestamp": "2026-11-23T18:22:51.756417Z",
+        "id": "CVE-2026-135446",
+        "options": [
+         {
+          "exploitation": "none"
+         },
+         {
+          "automatable": "yes"
+         },
+         {
+          "technicalImpact": "partial"
+         }
+        ],
+        "role": "CISA Coordinator",
+        "version": "2.0.3"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "disclosure@vulncheck.com",
+      "type": "Secondary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-347"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://plugins.svn.wordpress.org/bold-pagos-en-linea/tags/3.5.0/include/BoldCommon.php",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://plugins.svn.wordpress.org/bold-pagos-en-linea/tags/3.5.0/include/BoldPaymentGatewayWoo.php",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://plugins.svn.wordpress.org/bold-pagos-en-linea/tags/3.5.1/CHANGELOG.md",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://plugins.trac.wordpress.org/changeset/3809610/bold-pagos-en-linea",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://wordpress.org/plugins/bold-pagos-en-linea/",
+      "source": "disclosure@vulncheck.com"
+     },
+     {
+      "url": "https://www.vulncheck.com/advisories/bold-pagos-en-linea-before-3.5.1-payment-bypass-via-webhook-signature",
+      "source": "disclosure@vulncheck.com"
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-122090",
+    "sourceIdentifier": "help@fluidattacks.com",
+    "published": "2026-11-23T23:17:03.263",
+    "lastModified": "2026-11-23T23:17:03.403",
+    "vulnStatus": "Deferred",
+    "cveTags": [],
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Pelican 4.12.0 contains an OS command injection vulnerability in pelican-import. An attacker-controlled wp:post_name from a WordPress XML export is used in an output filename that is interpolated into a Pandoc command passed to subprocess.call with shell=True. On POSIX systems, command substitution in the slug is evaluated when a user imports the crafted export."
+     }
+    ],
+    "affected": [
+     {
+      "source": "help@fluidattacks.com",
+      "affectedData": [
+       {
+        "vendor": "getpelican",
+        "product": "Pelican",
+        "defaultStatus": "unknown",
+        "platforms": [
+         "MacOS",
+         "Linux"
+        ],
+        "repo": "https://github.com/getpelican/pelican",
+        "versions": [
+         {
+          "version": "4.12.0",
+          "status": "affected"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "metrics": {
+     "cvssMetricV40": [
+      {
+       "source": "help@fluidattacks.com",
+       "type": "Secondary",
+       "cvssData": {
+        "version": "4.0",
+        "vectorString": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "baseScore": 8.4,
+        "baseSeverity": "HIGH",
+        "attackVector": "LOCAL",
+        "attackComplexity": "LOW",
+        "attackRequirements": "NONE",
+        "privilegesRequired": "NONE",
+        "userInteraction": "ACTIVE",
+        "vulnConfidentialityImpact": "HIGH",
+        "vulnIntegrityImpact": "HIGH",
+        "vulnAvailabilityImpact": "HIGH",
+        "subConfidentialityImpact": "NONE",
+        "subIntegrityImpact": "NONE",
+        "subAvailabilityImpact": "NONE",
+        "exploitMaturity": "NOT_DEFINED",
+        "confidentialityRequirement": "NOT_DEFINED",
+        "integrityRequirement": "NOT_DEFINED",
+        "availabilityRequirement": "NOT_DEFINED",
+        "modifiedAttackVector": "NOT_DEFINED",
+        "modifiedAttackComplexity": "NOT_DEFINED",
+        "modifiedAttackRequirements": "NOT_DEFINED",
+        "modifiedPrivilegesRequired": "NOT_DEFINED",
+        "modifiedUserInteraction": "NOT_DEFINED",
+        "modifiedVulnConfidentialityImpact": "NOT_DEFINED",
+        "modifiedVulnIntegrityImpact": "NOT_DEFINED",
+        "modifiedVulnAvailabilityImpact": "NOT_DEFINED",
+        "modifiedSubConfidentialityImpact": "NOT_DEFINED",
+        "modifiedSubIntegrityImpact": "NOT_DEFINED",
+        "modifiedSubAvailabilityImpact": "NOT_DEFINED",
+        "Safety": "NOT_DEFINED",
+        "Automatable": "NOT_DEFINED",
+        "Recovery": "NOT_DEFINED",
+        "valueDensity": "NOT_DEFINED",
+        "vulnerabilityResponseEffort": "NOT_DEFINED",
+        "providerUrgency": "NOT_DEFINED"
+       }
+      }
+     ]
+    },
+    "weaknesses": [
+     {
+      "source": "help@fluidattacks.com",
+      "type": "Primary",
+      "description": [
+       {
+        "lang": "en",
+        "value": "CWE-78"
+       }
+      ]
+     }
+    ],
+    "references": [
+     {
+      "url": "https://fluidattacks.com/advisories/yhlqmdlg",
+      "source": "help@fluidattacks.com"
+     },
+     {
+      "url": "https://github.com/getpelican/pelican",
+      "source": "help@fluidattacks.com"
+     },
+     {
+      "url": "https://github.com/getpelican/pelican/blob/4.12.0/pelican/tools/pelican_import.py",
+      "source": "help@fluidattacks.com"
+     }
+    ]
+   }
+  }
+ ]
+}

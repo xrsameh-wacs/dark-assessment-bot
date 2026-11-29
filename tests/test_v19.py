@@ -402,7 +402,21 @@ check('scan.yml: وظيفة expiry مخصصة بشرط tool == expiry',
       '  expiry:' in scan_yml and "inputs.tool == 'expiry'" in scan_yml)
 check('scan.yml: الوظيفة العامة بتستبعد expiry',
       "inputs.tool != 'expiry'" in scan_yml)
-check('scan.yml: وصف الأدوات بيذكر expiry', 'selfreport, expiry, watch' in scan_yml)
+# v20 adaptation (documented in TESTS-V20.md): 'lookalike' joined the
+# tool description when its dedicated job was added the same way.
+# v24 adaptation (documented in TESTS-V24.md): 'stack' joined the
+# tool description when its dedicated job was added the same way.
+# v29 adaptation (documented in TESTS-V29.md): 'nightwatch' joined
+# the tool description the same way.
+# v32 adaptation (documented in TESTS-V32.md): 'impersonate' joined
+# the tool description the same way.
+# v35 adaptation (documented in TESTS-V35.md): 'pastewatch' joined
+# the tool description the same way.
+# v36 adaptation (documented in TESTS-V36.md): 'investigate' joined
+# the tool description the same way.
+# v37 adaptation (documented in TESTS-V37.md): 'docwatch' joined
+# the tool description the same way.
+check('scan.yml: وصف الأدوات بيذكر expiry', 'selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch' in scan_yml)
 check('scan.yml: تسجيل الأساس expiry-watch.json على intel-data',
       'expiry_track.py register' in scan_yml and 'expiry-watch.json' in scan_yml
       and 'HEAD:intel-data' in scan_yml)

@@ -384,7 +384,23 @@ def main():
     # job was added the same way — the set is now 7 jobs.
     # v19 adaptation (documented in TESTS-V19.md): a dedicated 'expiry'
     # job was added the same way — the set is now 8 jobs.
-    check('workflow: 8 وظايف (scan/code/identity/numbers/leaks/selfreport/expiry/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport', 'expiry', 'watch'})
+    # v20 adaptation (documented in TESTS-V20.md): a dedicated 'lookalike'
+    # job was added the same way — the set is now 9 jobs.
+    # v24 adaptation (documented in TESTS-V24.md): a dedicated 'stack'
+    # job was added the same way — the set is now 10 jobs.
+    # v29 adaptation (documented in TESTS-V29.md): a dedicated
+    # 'nightwatch' job was added the same way — the set is now 11 jobs.
+    # v31 adaptation (documented in TESTS-V31.md): a dedicated
+    # 'namewatch' job was added the same way — the set is now 12 jobs.
+    # v32 adaptation (documented in TESTS-V32.md): a dedicated
+    # 'impersonate' job was added the same way — the set is now 13 jobs.
+    # v35 adaptation (documented in TESTS-V35.md): a dedicated
+    # 'pastewatch' job was added the same way — the set is now 14 jobs.
+    # v36 adaptation (documented in TESTS-V36.md): a dedicated
+    # 'investigate' job was added the same way — the set is now 15 jobs.
+    # v37 adaptation (documented in TESTS-V37.md): a dedicated
+    # 'docwatch' job was added the same way — the set is now 16 jobs.
+    check('workflow: 16 وظايف (scan/code/identity/numbers/leaks/selfreport/expiry/lookalike/stack/nightwatch/namewatch/impersonate/pastewatch/investigate/docwatch/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport', 'expiry', 'lookalike', 'stack', 'nightwatch', 'namewatch', 'impersonate', 'pastewatch', 'investigate', 'docwatch', 'watch'})
     check('workflow: kingfisher بـ --no-validate (مفيش تحقق خارجي)', '--no-validate' in wf)
     check('workflow: مفاتيح كاش v4', 'scan-tools-v4' in wf and 'code-tools-v4' in wf)
     for banned in ('sqlmap', 'hydra', 'metasploit', 'hashcat'):
