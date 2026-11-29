@@ -9,7 +9,7 @@
 - سلامة SEC_ACT: كل عنصر نوعه سليم وهدفه موجود (وضع/قسم/منصة).
 - مفيش أزرار ميتة: كل callback_data في كل لوحات المفاتيح المولّدة ليه معالج
   فعلي (محاكاة ضغط على كل زر) وطوله ≤ 64 بايت (حد تيليجرام).
-- التدفق الموجه الكامل لكل وضع (29): قسم ← بطاقة ← تشغيل ← إدخال ← تأكيد ←
+- التدفق الموجه الكامل لكل وضع (30 من v10 — كان 29): قسم ← بطاقة ← تشغيل ← إدخال ← تأكيد ←
   استدعاء دالة البدء الصحيحة بالهدف الصحيح.
 - إدخال غلط بيترفض وبيفضل مستني، والإلغاء بينضّف الجلسة.
 - التنقل: رجوع للقسم / الرئيسية / أزرار لوحة المفاتيح اللي تحت.
@@ -66,6 +66,8 @@ with tempfile.TemporaryDirectory() as td:
     B.start_scan = lambda c, u, tool, target: started.append(('scan', tool, target))
     B.start_code_scan = lambda c, u, slug: started.append(('code', 'code', slug))
     B.start_identity_scan = lambda c, u, tgt: started.append(('identity', 'identity', tgt))
+    # v10: مسجّل لوضع الأرقام الجديد (تكييف موثّق في TESTS-V10.md)
+    B.start_numbers_scan = lambda c, u, tgt: started.append(('numbers', 'numbers', tgt))
 
     def reset():
         sent.clear(); edited.clear(); answered.clear(); started.clear()
@@ -154,7 +156,8 @@ with tempfile.TemporaryDirectory() as td:
     inputs = {}
     for m in B.TOOL_NAMES:
         inputs[m] = ('myuser/myrepo' if m == 'code' else
-                     'someuser' if m == 'identity' else 'example.com')
+                     'someuser' if m == 'identity' else
+                     '+201012345678' if m == 'numbers' else 'example.com')
     for mode in sorted(B.TOOL_NAMES):
         reset()
         tap('s:t:all:%d' % all_idx[mode])
@@ -168,7 +171,8 @@ with tempfile.TemporaryDirectory() as td:
             and B.sessions[OWNER].get('target') == inputs[mode] \
             and any('تأكيد التشغيل' in s[1] for s in sent)
         tap('cfm')
-        want = ('code' if mode == 'code' else 'identity' if mode == 'identity' else 'scan')
+        want = ('code' if mode == 'code' else 'identity' if mode == 'identity'
+                else 'numbers' if mode == 'numbers' else 'scan')
         ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
         check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
               ok_card and ok_prompt and ok_conf and ok_go,
