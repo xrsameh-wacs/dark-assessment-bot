@@ -408,7 +408,7 @@ check('أسلاك البوت: cfmp مش بيصطدم بأي بادئة تأكي�
       "data == 'cfmp'" in src
       and src.count("== 'cfmp'") == 1)
 check('أسلاك البوت: pastewatch خاصية متابعة مش وضع فحص (مش في TOOL_NAMES) وليها مهلة',
-      'pastewatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('pastewatch') == 1800)
+      'pastewatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('pastewatch') == 2700)  # v74: مهلة الوظيفة 30د + هامش
 
 scan = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'),
             encoding='utf-8').read()
@@ -419,7 +419,8 @@ check('scan.yml: وظيفة pastewatch مخصصة والوظيفة العامة 
       # joined the tool description between pastewatch and watch.
       # v37 adaptation (documented in TESTS-V37.md): 'docwatch'
       # joined the tool description between investigate and watch.
-      and 'impersonate, pastewatch, investigate, docwatch, watch or full' in scan
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'pastewatch' in next(l for l in scan.splitlines() if 'description: recon' in l)
       and 'scanner/paste_track.py register' in scan)
 try:
     import yaml
@@ -430,12 +431,12 @@ try:
     yerr = ''
 except Exception as e:  # pragma: no cover
     jobs, pw_jobs, yerr = {}, {}, str(e)
-check('YAML: scan.yml فيه 16 وظيفة ووظيفة pastewatch بصلاحية contents: write بس',
+check('YAML: scan.yml فيه 35 وظيفة ووظيفة pastewatch بصلاحية contents: write بس',
       # v36 adaptation (documented in TESTS-V36.md): the dedicated
       # 'investigate' job joined scan.yml — the count grew 14 → 15.
       # v37 adaptation (documented in TESTS-V37.md): the dedicated
       # 'docwatch' job joined scan.yml — the count grew 15 → 16.
-      len(jobs) == 16
+      len(jobs) == 35
       and jobs.get('pastewatch', {}).get('permissions') == {'contents': 'write'}
       and 'permissions' not in jobs.get('scan', {}), yerr)
 sched = (pw_jobs.get(True) or pw_jobs.get('on') or {}) if pw_jobs else {}

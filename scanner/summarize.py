@@ -1350,7 +1350,10 @@ def convert_govulncheck(path, out_path):
             mod = trace[0].get('module') or ''
         key = (osv, mod)
         counts[key] = counts.get(key, 0) + 1
-    L = ['GOVULN [high] %s in %s' % (osv, mod) for (osv, mod) in sorted(counts)]
+    # من غير قوس خطورة ثابت: مخرجات govulncheck النصية دي مفيهاش خطورة
+    # OSV موثقة لكل نتيجة، وتلبيس الكل [high] كان بيضخم العدّ وبيسحب
+    # السطر لشرح wp-vuln (فيه عبارة 'vuln ') قبل v74.
+    L = ['GOVULN %s in %s' % (osv, mod) for (osv, mod) in sorted(counts)]
     if not L:
         L.append('GOVULN مفيش ثغرات Go معروفة')
     return _wlines(out_path, L[:60])
@@ -2213,7 +2216,7 @@ GRABBERS = {
     'graphqlcop': ('🔮 تدقيق GraphQL (graphql-cop):', _grab_prefixed('GQLCOP')),
     's3scanner': ('🪣 فحص صلاحيات S3 (S3Scanner):', grab_s3scanner),
     'cloudenum': ('☁️ أصول سحابية مكتشفة (cloud_enum):', grab_cloudenum),
-    'dnstwist': ('🎭 دومينات شبيهة (dnstwist):', _grab_prefixed('TWIST')),
+    'dnstwist': ('🎭 دومينات شبيهة (dnstwist):', _grab_prefixed('TWIST', drop_total=True)),
     'mailsec': ('📧 أمان البريد والنطاقات (MailSec):', _grab_prefixed('MAILSEC')),
     'bandit': ('🐍 نتائج Bandit (تحليل كود بايثون):', _grab_prefixed('BANDIT')),
     'pipaudit': ('📦 ثغرات اعتماديات بايثون (pip-audit):', _grab_prefixed('PIPAUDIT')),
@@ -2287,14 +2290,18 @@ def collect(tool, domain, rep):
 
     def add(nm, body):
         if nm == 'recon':
-            items = grab_recon(body, domain)
+            items = [i for i in grab_recon(body, domain)
+                     if not _is_status_line(i)]
             if items:
                 out.append(('recon', '🌐 نتائج الاستطلاع (recon):', items))
             return
         if nm not in GRABBERS:
             return
         header, fn = GRABBERS[nm]
-        items = fn(body)
+        # فلتر سطور الحالة هنا — في نقطة التجميع نفسها — عشان المسار
+        # النصي (findings.txt وملخص الرسالة) والموحد يستفيدوا مع بعض؛
+        # قبل v74 كان الفلتر على build_structured بس.
+        items = [i for i in fn(body) if not _is_status_line(i)]
         if items:
             out.append((nm, header, items))
 
@@ -2360,6 +2367,14 @@ POTENTIAL_IDS = {
     'request-smuggling', 'reflected-param', 'openapi-lint',
 }
 CONTENT_TOOLS = {'ffuf', 'ferox', 'gobuster', 'dirsearch', 'kiterunner', 'dirhunt'}
+# أدوات أنماط/فحص ساكن/جرد داخل CODE_TOOLS: نتيجتها مطابقة نمط أو
+# ملاحظة لينت أو بند جرد — مش إثبات استغلال ولا تحقق حي. «محتملة» في
+# classify ما لم يقرر شرح مصنّف (CONFIG_CONFIRMED_IDS) غير كده.
+PATTERN_CODE_TOOLS = {'semgrep', 'codeql', 'opengrep', 'gosec', 'bandit',
+                      'flawfinder', 'hadolint', 'shellcheck', 'checkov',
+                      'terrascan', 'conftest', 'cfnguard', 'kubeaudit',
+                      'polaris', 'kubescape', 'zizmor', 'scorecard',
+                      'syft', 'capa', 'yara', 'oletools', 'exiftool'}
 CODE_TOOLS = {'semgrep', 'gitleaks', 'trivy', 'osv', 'retire',
               'bandit', 'pipaudit', 'trufflehog', 'hadolint', 'checkov',
               'shellcheck',
@@ -2384,6 +2399,11 @@ def cvss_from_text(text):
     m = re.search(r'\|\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\|', text or '')
     if m:
         return SEV_CVSS[m.group(1).lower()]
+    m = re.match(r'BANDIT (CRITICAL|HIGH|MEDIUM|LOW)\b', text or '')
+    if m:
+        # صيغة محوّل Bandit: «BANDIT HIGH B106 ...» — خطورة الأداة نفسها
+        # في أول السطر، وكانت بتضيع لصالح رقم الشرح الثابت.
+        return SEV_CVSS[m.group(1).lower()]
     return 0.0
 
 
@@ -2403,27 +2423,49 @@ def classify(tool, text, entry):
     """حالة التحقق: Confirmed ولا Potential — حسب القواعد الموثقة فوق."""
     t = text or ''
     if tool == 'dalfox':
-        return 'Confirmed' if re.search(r'\[V\]', t) else 'Potential'
+        # [V] الموثقة لازم تكون في أول السطر (موضع علامة Dalfox)؛
+        # وجودها جوه رابط إثبات في سطر [P]/[G] لا يؤكد حاجة.
+        return 'Confirmed' if '[V]' in t[:14] else 'Potential'
     if tool in CONTENT_TOOLS:
         return 'Potential'
-    if tool in CODE_TOOLS:
-        return 'Confirmed'
-    if tool == 'corsy' and not re.match(r'CORSY \[\w+\] .*\(ACAO:', t):
-        # تأكيد CORS لازم يكون سطر نتيجة Corsy حقيقي بصيغة المحول
-        # (ACAO موثق في السطر نفسه) — أي صيغة تانية اشتباه بس.
+    if tool == 'corsy':
+        # تأكيد انعكاس CORS لازم: صيغة المحول الحقيقية + فئة انعكاس
+        # موثقة في السطر نفسه + credentials: true. سطر «ACAO: *» مع
+        # اعتماد مش انعكاس أصلًا (المتصفحات بتمنع قراءته) — اشتباه.
+        if (re.match(r'CORSY \[\w+\] .*\(ACAO:', t)
+                and 'reflect' in t.lower() and 'credentials: true' in t):
+            return 'Confirmed'
+        return 'Potential'
+    if tool == 'kingfisher':
+        # Kingfisher بيشتغل بـ --no-validate دايمًا (توثيق محوّله):
+        # أسراره أنماط غير متحققة بالتصميم — «محتملة» لحد المراجعة.
+        return 'Potential'
+    if tool == 'trufflehog' and '(verified 0)' in t:
+        # عدّاد «verified 0» مكتوب في السطر نفسه: ولا سر اتأكد حي.
         return 'Potential'
     if entry:
         eid = entry['id']
-        if eid in ('xss-verified', 'wp-vuln'):
-            return 'Confirmed'
-        if eid in CONFIG_CONFIRMED_IDS:
+        if eid == 'xss-verified':
             return 'Confirmed'
         if eid in POTENTIAL_IDS:
+            # قائمة الاشتباه تتقدم على ختم أدوات الكود العام: سطر
+            # Semgrep بيطابق شرح «اشتباه حقن» يفضل اشتباه مهما كانت
+            # الأداة — ده ترتيب القواعد الموثق في أول الملف.
             return 'Potential'
+        if eid in CONFIG_CONFIRMED_IDS:
+            return 'Confirmed'
+    if tool in CODE_TOOLS:
+        # أدوات الأنماط/اللينت/الجرد «محتملة»؛ «مؤكدة» محفوظة لمطابقات
+        # ثغرات معروفة بقواعد CVE/GHSA وأسرار متحققة فعليًا.
+        return 'Potential' if tool in PATTERN_CODE_TOOLS else 'Confirmed'
     if tool == 'nuclei':
-        return 'Confirmed'
+        # قوالب البصمة والمعلومات (info/low/medium من غير شرح مؤكد)
+        # ملاحظات مش إثبات — التأكيد للخطورة العالية/الحرجة بس.
+        return 'Confirmed' if re.search(r'\[(critical|high)\]', t, re.I) else 'Potential'
     if tool == 'wpscan':
-        return 'Confirmed' if t.startswith('🔴') else 'Potential'
+        # علامة 🔴 بيحطها الجرابر نفسه على كل سطر VULN — مش تحقق
+        # مستقل؛ مطابقة WPScan قاعدة إصدارات محتاجة مراجعة يدوية.
+        return 'Potential'
     return 'Potential'
 
 
@@ -2431,11 +2473,34 @@ def extract_target(item, domain):
     m = re.search(r'https?://[^\s\]]+', item or '')
     if m:
         rest = re.sub(r'^https?://[^/]+', '', m.group(0))
+        # سلسلة الاستعلام مش جزء من هوية الهدف — بتفرّق نفس النتيجة
+        # لبصمات دمج مختلفة وبتشوّه عنوان الهدف في التقرير.
+        rest = rest.split('?')[0]
         return rest or '/'
     m = re.search(r'(?<![\w/])(/[\w\-./~%]+)', item or '')
     if m:
         return m.group(1)
     return domain
+
+
+_STATUS_MARKERS = (
+    # صيغ «عدّى/نضيف/سليم» الصريحة (نجاح الفحص مش نتيجة)
+    'عدت من غير مخالفات', 'عدت القواعد', 'عدت الفحص',
+    'مخطط OpenAPI نضيف', 'أساسيات البريد سليمة',
+    # فشل فحص البريد نفسه مش غياب السجل (checkdmarc بيفرّق بينهم)
+    'check-error', 'الفحص اتعذر',
+    # ملاحظات إيجابية موثقة من checkdmarc: حالة سليمة مش نتيجة
+    'MAILSEC SPF valid', 'MAILSEC DMARC policy reject',
+    'MAILSEC MTA-STS valid', 'MAILSEC DNSSEC on', 'MAILSEC MX hosts',
+    # معلومات شهادة وبروتوكولات حديثة: مكانها أقسام التقرير الخام
+    'SSLYZE cert ', 'SSLYZE بروتوكولات حديثة مدعومة',
+    'sslscan: Subject', 'sslscan: Issuer',
+    # سطر تجميع Scorecard مش فحصًا ضعيفًا بعينه
+    'SCORE aggregate',
+    # جرد SBOM فاضي (0 مكونات) = لا جرد أصلًا؛ الجرد غير الفاضي
+    # بيفضل بند معلومات مقصود بصيغته «SYFT packages N»
+    'SYFT packages 0',
+)
 
 
 def _is_status_line(text):
@@ -2445,9 +2510,37 @@ def _is_status_line(text):
     وأخطرها CORSY: سطر «مفيش مخرجات» كان بيطابق شرح cors-reflection
     (فيه كلمة corsy) وبيتختم «مؤكدة» وهو إنذار كاذب بالكامل (اتشاف
     حي في فحص lilikids1.com 2026-11-30). حالة الأداة مكانها قسم
-    حالة الأدوات من المانيفست، مش النتائج."""
+    حالة الأدوات من المانيفست، مش النتائج.
+    v74: الفلتر اتعمم على كل صيغ «<PREFIX> مفيش ...» بتاعة المحولات
+    (نتائج/ملاحظات/ثغرات/مخالفات/...) وعلى سطور النجاح والإيجابيات
+    الموثقة — تدقيق شامل لقى ~35 صياغة كانت بتتسرب كـ«نتائج» بعضها
+    «مؤكدة» (فحص نضيف تمامًا كان بيطلع ثغرات اعتماديات «مؤكدة»)."""
     t = text or ''
-    return 'مفيش مخرجات' in t or 'مفيش إعدادات' in t
+    if t.startswith('⚠️'):
+        # سطر تحذير فشل أداة (testssl مثلًا) — مكانه حالة الأدوات
+        return True
+    if re.match(r'^[A-Z][A-Z0-9/]*\s+مفيش\b', t):
+        return True
+    return any(m in t for m in _STATUS_MARKERS)
+
+
+_EXPLAINER_BY_ID = {e['id']: e for e in EXPLAINERS}
+
+
+def _corsy_entry(item):
+    """يختار شرح نتيجة Corsy من فئة النتيجة وقيمة ACAO في السطر نفسه:
+    فئة فيها reflect ← cors-reflection؛ ACAO نجمي ← cors-wildcard؛
+    غير كده None (يقع للمطابقة العامة). خلط الاتنين كان بيختم سطر
+    wildcard كأنه انعكاس Origin موثق والعكس."""
+    m = re.match(r'CORSY \[\w+\] (.*) \(ACAO: ([^,\)]+)', item or '')
+    if not m:
+        return None
+    cls, acao = m.group(1).lower(), m.group(2).strip()
+    if 'reflect' in cls:
+        return _EXPLAINER_BY_ID.get('cors-reflection')
+    if acao == '*':
+        return _EXPLAINER_BY_ID.get('cors-wildcard')
+    return None
 
 
 def build_structured(tool, domain, rep):
@@ -2459,19 +2552,40 @@ def build_structured(tool, domain, rep):
             if _is_status_line(item):
                 continue
             entry = match_explainer(item)
+            if nm == 'corsy':
+                centry = _corsy_entry(item)
+                if centry:
+                    entry = centry
             if entry:
                 typ = entry['id']
             else:
                 typ = '%s:%s' % (nm, re.sub(r'\W+', '-', _norm(item)[:40]).strip('-'))
             target = extract_target(item, domain)
-            key = hashlib.sha1(('%s|%s|%s' % (typ, target, _norm(item)[:80])).encode('utf-8')).hexdigest()[:16]
+            # بصمة الدمج على النص الكامل: تقصيرها لـ 80 حرف كان بيبلع
+            # نتائج مختلفة بتتشارك بداية طويلة (مسار Wapiti طويل
+            # بباراميتر مختلف بعد الحرف 80 مثلًا).
+            key = hashlib.sha1(('%s|%s|%s' % (typ, target, _norm(item))).encode('utf-8')).hexdigest()[:16]
+            parsed = cvss_from_text(item)
+            if entry and entry.get('cvss') is not None:
+                # خطورة الأداة الموثقة في السطر نفسه (قوس/أنبوب/صيغة
+                # Bandit) تتقدم على رقم الشرح الثابت — سطر TRIVY
+                # CRITICAL كان بيتداس لـ 6.5 ثابتة قبل v74.
+                cvss = parsed if parsed > 0 else float(entry['cvss'])
+            else:
+                cvss = parsed
+            status = classify(nm, item, entry)
             if key in merged:
-                if nm not in merged[key]['tools']:
-                    merged[key]['tools'].append(nm)
+                m0 = merged[key]
+                if nm not in m0['tools']:
+                    m0['tools'].append(nm)
+                if cvss > m0['cvss']:
+                    # الدمج بيحتفظ بالأقوى، مش بالأول وصولًا
+                    m0['cvss'] = float(cvss)
+                    m0['severity'] = cvss_band(float(cvss))
+                    m0['evidence'] = item[:200]
+                if status == 'Confirmed':
+                    m0['status'] = 'Confirmed'
                 continue
-            cvss = entry.get('cvss') if entry else None
-            if cvss is None:
-                cvss = cvss_from_text(item)
             merged[key] = {
                 'id': key,
                 'type': typ,
@@ -2481,7 +2595,7 @@ def build_structured(tool, domain, rep):
                 'evidence': item[:200],
                 'cvss': float(cvss),
                 'severity': cvss_band(float(cvss)),
-                'status': classify(nm, item, entry),
+                'status': status,
                 'explainer_id': entry['id'] if entry else None,
             }
             order.append(key)
@@ -3041,7 +3155,7 @@ def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None
         blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
     # ---- امتداد v52: كتل مصفوفة OWASP في الـ PDF ----
     _mx = owasp_matrix.build_matrix(structured)
-    blocks.append({'kind': 'h1', 'text': 'مصفوفة تغطية OWASP Top 10 (2021)'})
+    blocks.append({'kind': 'section', 'text': 'مصفوفة تغطية OWASP Top 10 (2021)'})
     for _ln in owasp_matrix.render_lines(_mx)[1:]:
         blocks.append({'kind': 'para', 'text': _ln})
     return blocks
@@ -7327,14 +7441,15 @@ def main():
         kev_hits = _kev47.enrich_structured(structured)
     except Exception:
         kev_hits = 0
-    if tool == 'code':
-        crit = len([f for f in structured if f['cvss'] >= 9])
-        high = len([f for f in structured if 7 <= f['cvss'] < 9])
-        med = len([f for f in structured if 4 <= f['cvss'] < 7])
-        low = len([f for f in structured if 0 < f['cvss'] < 4])
-        counts = (crit, high, med, low)
-    else:
-        counts = severity_counts(rep)
+    # عدّ الترويسة من النتائج الموحدة نفسها في كل الأوضاع (قبل v74
+    # كانت الأوضاع غير الكود بتتعد بنظام regex على النص الخام: خطورات
+    # الأنابيب «| CRITICAL |» مكانتش بتتشاف، وكل سطر WPScan VULN كان
+    # بيتحسب متوسط — فكانت الترويسة بتكذب على اللي تحتها).
+    crit = len([f for f in structured if f['cvss'] >= 9])
+    high = len([f for f in structured if 7 <= f['cvss'] < 9])
+    med = len([f for f in structured if 4 <= f['cvss'] < 7])
+    low = len([f for f in structured if 0 < f['cvss'] < 4])
+    counts = (crit, high, med, low)
     crit, high, med, low = counts
     lines = len([l for l in rep.splitlines() if l.strip()])
 

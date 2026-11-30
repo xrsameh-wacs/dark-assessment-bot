@@ -97,7 +97,10 @@ def main():
         ('[dnssec] secureDNS false for example.com', 'dnssec-off'),
         ('[graphql-detect] https://example.com/api/graphql', 'graphql-exposure'),
         ('200 /.env [1200b]', 'sensitive-paths'),
-        ('VULN إضافة yoast | CVE-2024-1234 | اتصلحت في 1.2.3', 'wp-vuln'),
+        # v74: العينة بصيغة مخرجات grab_wpscan الفعلية (بيحط 🔴)
+        # — دي الصيغة اللي بتوصل match_explainer في الإنتاج،
+        # وعبارة wp-vuln بقت 🔴 بعد شيل عبارة 'vuln ' الواسعة.
+        ('🔴 VULN إضافة yoast | CVE-2024-1234 | اتصلحت في 1.2.3', 'wp-vuln'),
         ('TLS 1.0 offered', 'tls-old'),
         ('The certificate has expired on 2026-01-01', 'cert-expiry'),
         ('Directory listing enabled on /uploads/', 'directory-listing'),
@@ -149,8 +152,11 @@ def main():
         print(summary)
         check('findings فيها بنود حقيقية', items >= 100, items)
         check('التصفح: صفحات متعددة', pages >= 10, pages)
-        check('الملخص فيه عدّ الخطورة الصح من جدول ZAP (1 عالية/7 متوسطة/9 منخفضة)',
-              'عالية 1' in summary and 'متوسطة 7' in summary and 'منخفضة 9' in summary)
+        # v74: عدّ الترويسة بقى من النتائج الموحدة نفسها مش من
+        # جدول ZAP بالنص (A-14) — الأرقام دي مخرجات الموحد على
+        # نفس العينة الحقيقية.
+        check('الملخص فيه عدّ الخطورة الصح من النتائج الموحدة (1 عالية/13 متوسطة/12 منخفضة)',
+              'عالية 1' in summary and 'متوسطة 13' in summary and 'منخفضة 12' in summary)
         check('الملخص ≤ 4000 حرف (حد تيليجرام)', len(summary) <= 4000, len(summary))
         check('report_ar فيه شروح كاملة (يعني إيه/تتصلح إزاي)', report_ar.count('يعني إيه؟') >= 21,
               report_ar.count('يعني إيه؟'))

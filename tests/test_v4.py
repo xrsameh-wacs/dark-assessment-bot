@@ -265,7 +265,12 @@ def main():
         return e.get('id') if e else None
 
     check('شارح: استيلاء نطاقات فرعية', exp_id('[ VULNERABLE] - dev.example.com [ S3] takeover via subzy') == 'subdomain-takeover')
-    check('شارح: تدقيق SSH', exp_id('SSHAUDIT (kex) diffie-hellman-group1-sha1 -- [fail] removed') == 'ssh-audit')
+    # v74 adaptation (AUDIT-V74.md): العينة بقت بصيغة مخرجات
+    # grab_sshaudit الفعلية («SSHAUDIT [high] ...») — دي الصيغة اللي
+    # بتوصل match_explainer في خط الإنتاج؛ الصيغة الخام بتاعة أداة
+    # ssh-audit نفسها الجرابر بيحوّلها قبل المطابقة، وعبارة الشرح
+    # اتقيدت بيها عشان سطر البانر المعلوماتي ميبقاش «إعداد SSH ضعيف».
+    check('شارح: تدقيق SSH', exp_id('SSHAUDIT [high] kex diffie-hellman-group1-sha1: removed from key exchange') == 'ssh-audit')
     check('شارح: سياسات IAM', exp_id('IAM PrivilegeEscalation [high] policy admin') == 'iam-policy')
     check('شارح: وضع Kubernetes', exp_id('KUBESCAPE [medium] C-0016 Allow privilege escalation') == 'k8s-posture')
     check('شارح: أمان GitHub Actions', exp_id('ZIZMOR [medium] template-injection in ci.yml') == 'gha-security')
@@ -400,7 +405,18 @@ def main():
     # 'investigate' job was added the same way — the set is now 15 jobs.
     # v37 adaptation (documented in TESTS-V37.md): a dedicated
     # 'docwatch' job was added the same way — the set is now 16 jobs.
-    check('workflow: 16 وظايف (scan/code/identity/numbers/leaks/selfreport/expiry/lookalike/stack/nightwatch/namewatch/impersonate/pastewatch/investigate/docwatch/watch)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport', 'expiry', 'lookalike', 'stack', 'nightwatch', 'namewatch', 'impersonate', 'pastewatch', 'investigate', 'docwatch', 'watch'})
+    # v74 adaptation (documented in AUDIT-V74.md): the local scan.yml
+    # was synced to the LIVE workflow (installed via browser at
+    # v58–v70) — the set is the full current 35 jobs.
+    check('workflow: 35 وظايف (المجموعة الحية الكاملة)', set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport',
+                               'watch', 'expiry', 'lookalike', 'stack',
+                               'nightwatch', 'namewatch', 'impersonate',
+                               'pastewatch', 'docwatch', 'investigate', 'asm',
+                               'exposure', 'apicheck', 'sessioncheck', 'jssecrets',
+                               'sast', 'ransom', 'xsearch', 'pastesearch', 'codesearch',
+                               'tgradar', 'deletedhunt', 'socialradar', 'openhunt',
+                               'deepask', 'darkradar', 'dorkhunt', 'archivehunt',
+                               'torrentradar'})
     check('workflow: kingfisher بـ --no-validate (مفيش تحقق خارجي)', '--no-validate' in wf)
     check('workflow: مفاتيح كاش v4', 'scan-tools-v4' in wf and 'code-tools-v4' in wf)
     for banned in ('sqlmap', 'hydra', 'metasploit', 'hashcat'):

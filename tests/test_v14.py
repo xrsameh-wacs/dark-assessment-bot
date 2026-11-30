@@ -116,10 +116,13 @@ with tempfile.TemporaryDirectory() as td:
                                                      ['+201012345678', '+201112345678']))
 
     # ------------------------------------------------------ التوصيل --
-    check('v14: الوضع selfreport موجود ومربوط بقسم الهوية ومهلته 7200',
+    # v74 adaptation (AUDIT-V74.md): مهلة البوت بقت مهلة وظيفة
+    # الـ workflow (120 دقيقة) + 900ث هامش — المهلات الأقصر كانت
+    # بتوسم فحوص شرعية شغالة «timeout» وهي بتكمل عند GitHub.
+    check('v14: الوضع selfreport موجود ومربوط بقسم الهوية ومهلته 8100',
           'selfreport' in B.TOOL_NAMES
           and B.MODE_SECTION.get('selfreport') == 'identity'
-          and B.TIMEOUTS.get('selfreport') == 7200)
+          and B.TIMEOUTS.get('selfreport') == 8100)
     card = B.tool_card_text('selfreport')
     check('v14: البطاقة صادقة: الحدود 5/10/10 + تقرير موحّد + الحالات الغير متاحة مذكورة',
           'لحد 5' in card and 'لحد 10' in card and 'تقرير موحّد' in card
@@ -387,9 +390,17 @@ check('v14: الـ workflow: وظيفة selfreport مخصصة + استبعاده
       # 'investigate' job joined the same way — the set grew by that one.
       # v37 adaptation (documented in TESTS-V37.md): a dedicated
       # 'docwatch' job joined scan.yml — the set grew by that one.
-      and set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks',
-                               'selfreport', 'expiry', 'lookalike', 'stack',
-                               'nightwatch', 'namewatch', 'impersonate', 'pastewatch', 'investigate', 'docwatch', 'watch'})
+      # v74 adaptation (AUDIT-V74.md): المجموعة بقت الـ35 وظايف
+      # الحية كاملة بعد مزامنة scan.yml من GitHub.
+      and set(wfj['jobs']) == {'scan', 'code', 'identity', 'numbers', 'leaks', 'selfreport',
+                               'watch', 'expiry', 'lookalike', 'stack',
+                               'nightwatch', 'namewatch', 'impersonate',
+                               'pastewatch', 'docwatch', 'investigate', 'asm',
+                               'exposure', 'apicheck', 'sessioncheck', 'jssecrets',
+                               'sast', 'ransom', 'xsearch', 'pastesearch', 'codesearch',
+                               'tgradar', 'deletedhunt', 'socialradar', 'openhunt',
+                               'deepask', 'darkradar', 'dorkhunt', 'archivehunt',
+                               'torrentradar'})
 job = wfj['jobs']['selfreport']
 run_blob = '\n'.join(s.get('run', '') for s in job['steps'])
 check('v14: وظيفة selfreport بتشغّل نفس المجمّعات التلاتة في out/ واحد',

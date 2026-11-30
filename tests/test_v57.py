@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_command(CHAT, OWNER, '/sast owner/repo')
     check('المعتمد: إرسال مباشر', len(disps) == 2)
     check('التوصيلات كاملة', 'sast' in B.TOOL_NAMES and 'sast' in B.MODE_CARD
-          and B.MODE_SECTION.get('sast') == 'code' and B.TIMEOUTS.get('sast') == 3600
+          and B.MODE_SECTION.get('sast') == 'code' and B.TIMEOUTS.get('sast') == 4500
           and '/sast <owner/repo>' in B.HELP)
 
 wf = open(os.path.join(ROOT, '.github/workflows/scan.yml'), encoding='utf-8').read()

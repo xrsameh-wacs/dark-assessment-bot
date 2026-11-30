@@ -312,7 +312,10 @@ def main():
                 continue
             low = line.lower()
             for w in forbidden:
-                if w in low and not line.strip().startswith('#') and '-etags' not in line and not in_doc:
+                # v74 adaptation (AUDIT-V74.md): حدود كلمة بدل احتواء
+                # حرفي — 'hydra' جوه __UNIVERSAL_DATA_FOR_REHYDRATION__
+                # مش أداة hydra، والاحتواء الحرفي كان بيعلّمها غلط.
+                if re.search(r'\b' + w + r'\b', low) and not line.strip().startswith('#') and '-etags' not in line and not in_doc:
                     bad_lines.append((ln, w))
         check('%s: مفيش أدوات ممنوعة في كود تنفيذ' % rel, not bad_lines, bad_lines[:3])
     check('workflow: مفيش john the ripper', not re.search(r'\bjohn\b', wf.lower()))

@@ -441,7 +441,10 @@ with tempfile.TemporaryDirectory() as td:
     check('v34: قسم v34 مفيهوش أي وصول لشبكة أو قراءة ملفات '
           '(تركيب من بيانات موجودة بس)',
           'urlopen' not in v34_sec and 'open(' not in v34_sec
-          and '/contents/' not in src)
+          # v74: الحظر بقى على قسم v34 نفسه — قراءة /contents/
+          # دخلت bot.py شرعيًا في استرجاع اعتمادات المتابعات
+          # من intel-data (B-08)، وقسم v34 نفسه لسه من غيرها.
+          and '/contents/' not in v34_sec)
 
 print()
 if FAIL:

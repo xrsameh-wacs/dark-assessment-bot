@@ -422,7 +422,7 @@ with tempfile.TemporaryDirectory() as td:
           dispatched == [('investigate', 'seed:p:%s' % PHONE)], dispatched)
     check('الأسلاك: investigate مش في TOOL_NAMES (بيتستبعد من /diff و/map تلقائيًا) ومهلته 7200',
           'investigate' not in B.TOOL_NAMES
-          and B.TIMEOUTS.get('investigate') == 7200)
+          and B.TIMEOUTS.get('investigate') == 8100)  # v74: مهلة الوظيفة 120د + هامش
 
 # ================================================= الأسلاك الثابتة ====
 src = open(os.path.join(ROOT, 'bot', 'bot.py'), encoding='utf-8').read()
@@ -432,13 +432,16 @@ check('الأسلاك: بطاقة «محاكاة المحقق» في قسم ال
       and "'cfmi'" in src and src.count("data == 'cfmi'") == 1)
 yml = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'),
            encoding='utf-8').read()
-inv_job = yml.split('\n  investigate:')[1].split('\n  watch:')[0] \
+# v74 adaptation (AUDIT-V74.md): في الملف الحي الوظيفة اللي بعد
+# investigate هي asm مش watch — التقطيع بقى على الحد الحقيقي.
+inv_job = yml.split('\n  investigate:')[1].split('\n  asm:')[0] \
     if '\n  investigate:' in yml else ''
 check('scan.yml: وظيفة investigate موجودة والوظيفة العامة بتستبعدها والوصف بيذكرها',
       bool(inv_job) and "inputs.tool != 'investigate'" in yml
       # v37 adaptation (documented in TESTS-V37.md): 'docwatch'
       # joined the tool description between investigate and watch.
-      and 'pastewatch, investigate, docwatch, watch' in yml)
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'investigate' in next(l for l in yml.splitlines() if 'description: recon' in l))
 check('scan.yml: وظيفة investigate فيها تحقق HMAC ونفس المجمّعات الجاهزة ومفيش contents: write فيها',
       'openssl dgst -sha256 -hmac' in inv_job
       and 'scanner/investigate.py' in inv_job

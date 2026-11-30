@@ -103,18 +103,20 @@ def main():
         # ---- الترويسة الاحترافية في أول صفحة ----
         p1 = pages[0]
         for frag in ('📖 الشرح بالمصري', '🎯 الهدف: tuttosport.ly', '🛠️ الوضع: full',
-                     '🕐 التاريخ:', 'إجمالي النتائج الموحدة: 133 (مؤكدة 61 ✅ | محتملة 72 ⚠️)',
-                     '🔴 حرجة 0', '🟠 عالية 1', '🟡 متوسطة 10', '🔵 منخفضة 16', '⚪ معلوماتية 106'):
+                     '🕐 التاريخ:', 'إجمالي النتائج الموحدة: 132 (مؤكدة 20 ✅ | محتملة 112 ⚠️)',
+                     '🔴 حرجة 0', '🟠 عالية 1', '🟡 متوسطة 13', '🔵 منخفضة 12', '⚪ معلوماتية 106'):
             check('v7 ترويسة: %s' % frag.split(':')[0], frag in p1)
 
         # ---- كمال الشرح: كل كتلة شرح في report_ar موجودة في التيار ----
         sec = rar.split('=== اللي لقيناه وشرحه ===')[1].split('=== نتائج مسجلة')[0]
         titles = re.findall(r'^• (.+?) \(', sec, re.M)
-        check('v7 بيانات: 22 كتلة شرح في التقرير المرجعي', len(titles) == 22, len(titles))
+        # v74: 21 مجموعة — مجموعة cookie-samesite القديمة كانت
+        # إيجابية كاذبة (سطر nuclei بيثبت SameSite=Lax أصلًا).
+        check('v7 بيانات: 21 كتلة شرح في التقرير المرجعي', len(titles) == 21, len(titles))
         missing = [t for t in titles if t not in exp]
-        check('v7 شرح: كل الـ 22 كتلة شرح موجودة في الرسائل', not missing, missing[:3])
-        check('v7 شرح: عدد كتل الشرح في التيار = اللي في التقرير (22)',
-              exp.count('يعني إيه؟') == 22 == sec.count('يعني إيه؟'),
+        check('v7 شرح: كل الـ 21 كتلة شرح موجودة في الرسائل', not missing, missing[:3])
+        check('v7 شرح: عدد كتل الشرح في التيار = اللي في التقرير (21)',
+              exp.count('يعني إيه؟') == 21 == sec.count('يعني إيه؟'),
               exp.count('يعني إيه؟'))
 
         # ---- مفيش كتلة بتتقسم بين صفحتين ----
@@ -124,7 +126,7 @@ def main():
         seq = [ln for p in pages for ln in p.splitlines()
                if any(ln.startswith(x) for x in LABELS)]
         check('v7 شرح: الأربع عناوين بترتيبها في كل كتلة',
-              len(seq) == 88 and all(seq[i].startswith(LABELS[i % 4]) for i in range(len(seq))),
+              len(seq) == 84 and all(seq[i].startswith(LABELS[i % 4]) for i in range(len(seq))),
               len(seq))
 
         # ---- ترتيب الخطورة تنازلي في التيار كله ----
@@ -151,7 +153,7 @@ def main():
             return tot
         conf_rep, pot_rep = represented('مؤكدة', '✅'), represented('محتملة', '⚠️')
         check('v7 بيانات: حالات مؤكدة/محتملة ممثلة كلها (معروض + تكرار + مختصر)',
-              conf_rep == 61 and pot_rep == 72, (conf_rep, pot_rep))
+              conf_rep == 20 and pot_rep == 112, (conf_rep, pot_rep))  # v74: حالات ما بعد حراس classify
 
         # ---- سطر الإصلاح مبيتقصش أبدًا، وباقي الأسطر بتتقص بحد ----
         by_id = {e['id']: e for e in S.EXPLAINERS}

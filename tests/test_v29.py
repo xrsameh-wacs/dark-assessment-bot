@@ -307,9 +307,9 @@ with tempfile.TemporaryDirectory() as td:
           and ('🌙 الحارس الليلي', ('cmd', '/nightwatch')) in B.SEC_ACT['watch']
           and B.target_label('nightwatch', 'track:a.com,b.com') == 'الحارس الليلي (2 دومين)'
           and B.target_label('nightwatch', 'off:') == 'إيقاف الحارس الليلي')
-    check('التصميم الموثق: nightwatch مش وضع فحص في TOOL_NAMES ومهلة الشغلانة 1800',
+    check('التصميم الموثق: nightwatch مش وضع فحص في TOOL_NAMES ومهلة الشغلانة 2700',
           'nightwatch' not in B.TOOL_NAMES
-          and B.TIMEOUTS.get('nightwatch') == 1800)
+          and B.TIMEOUTS.get('nightwatch') == 2700)  # v74: مهلة الوظيفة 30د + هامش
     jid = B.new_job(OWNER, CHAT, 'nightwatch', 'track:a.com')
     B.set_job(jid, status='done')
     _rows, elig = B._diff_eligible(OWNER)
@@ -334,7 +334,8 @@ check('scan.yml: الوظيفة العامة بتستبعد nightwatch ووصف 
       # joined the tool description between pastewatch and watch.
       # v37 adaptation (documented in TESTS-V37.md): 'docwatch'
       # joined the tool description between investigate and watch.
-      and 'stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch' in scan_yml)
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'nightwatch' in next(l for l in scan_yml.splitlines() if 'description: recon' in l))
 check('scan.yml: تسجيل/إيقاف nightwatch.json على intel-data بـ nightwatch_track.py',
       'nightwatch_track.py register' in scan_yml
       and 'nightwatch_track.py disable' in scan_yml
@@ -358,7 +359,7 @@ try:
     import yaml
     d1 = yaml.safe_load(scan_yml)
     d2 = yaml.safe_load(nw)
-    check('الـ workflows YAML سليم: nightwatch في scan (16 وظيفة) وفي nightwatch.yml بصلاحياته',
+    check('الـ workflows YAML سليم: nightwatch في scan (35 وظيفة) وفي nightwatch.yml بصلاحياته',
           # v31 adaptation (documented in TESTS-V31.md): the
           # dedicated 'namewatch' job joined scan.yml — 12 jobs.
           # v32 adaptation (documented in TESTS-V32.md): the
@@ -369,7 +370,7 @@ try:
           # dedicated 'investigate' job joined scan.yml — 15 jobs.
           # v37 adaptation (documented in TESTS-V37.md): the
           # dedicated 'docwatch' job joined scan.yml — 16 jobs.
-          'nightwatch' in d1['jobs'] and len(d1['jobs']) == 16
+          'nightwatch' in d1['jobs'] and len(d1['jobs']) == 35
           and d1['jobs']['nightwatch'].get('permissions', {}).get('contents') == 'write'
           and d1['jobs']['scan'].get('permissions', {}).get('contents') != 'write'
           and 'nightwatch' in d2['jobs']

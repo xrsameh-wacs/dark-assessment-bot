@@ -343,7 +343,7 @@ check('أسلاك البوت: /impersonate في HELP وفي قسم الهوية 
       and "cmd == '/impersonate'" in src and 'start_impersonate' in src)
 check('أسلاك البوت: impersonate خاصية متابعة مش وضع فحص (مش في TOOL_NAMES) وليها مهلة',
       'impersonate' not in B.TOOL_NAMES
-      and B.TIMEOUTS.get('impersonate') == 3600)
+      and B.TIMEOUTS.get('impersonate') == 8100)  # v74: مهلة الوظيفة 120د + هامش
 
 scan = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'),
             encoding='utf-8').read()
@@ -356,7 +356,8 @@ check('scan.yml: وظيفة impersonate مخصصة والوظيفة العامة
       # joined the tool description between pastewatch and watch.
       # v37 adaptation (documented in TESTS-V37.md): 'docwatch'
       # joined the tool description between investigate and watch.
-      and 'impersonate, pastewatch, investigate, docwatch, watch or full' in scan
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'impersonate' in next(l for l in scan.splitlines() if 'description: recon' in l)
       and 'scanner/impersonate_track.py register' in scan
       and 'sherlock-project' in scan and 'social-analyzer' in scan)
 try:
@@ -368,14 +369,14 @@ try:
     yerr = ''
 except Exception as e:  # pragma: no cover
     jobs, wk_jobs, yerr = {}, {}, str(e)
-check('YAML: scan.yml فيه 16 وظيفة ووظيفة impersonate بصلاحية contents: write بس',
+check('YAML: scan.yml فيه 35 وظيفة ووظيفة impersonate بصلاحية contents: write بس',
       # v35 adaptation (documented in TESTS-V35.md): the dedicated
       # 'pastewatch' job joined scan.yml — the count grew 13 → 14.
       # v36 adaptation (documented in TESTS-V36.md): the dedicated
       # 'investigate' job joined scan.yml — the count grew 14 → 15.
       # v37 adaptation (documented in TESTS-V37.md): the dedicated
       # 'docwatch' job joined scan.yml — the count grew 15 → 16.
-      len(jobs) == 16
+      len(jobs) == 35
       and jobs.get('impersonate', {}).get('permissions') == {'contents': 'write'}
       and 'permissions' not in jobs.get('scan', {}), yerr)
 sched = (wk_jobs.get(True) or wk_jobs.get('on') or {}) if wk_jobs else {}

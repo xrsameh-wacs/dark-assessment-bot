@@ -78,9 +78,15 @@ def main():
               B.KB == expected_kb)
 
         kb_rows_texts = [[b['text'] for b in row] for row in B.KB['keyboard']]
-        check('v8 كيبورد: الصفوف هي KBROWS بالظبط (12 زر قسم)',
+        # v74 adaptation (AUDIT-V74.md): v60 استبدل أقسام الـ12
+        # القديمة بأقسام التنقّل الهرمي الثمانية — KBROWS بقت
+        # 4 صفوف × زرين من NAV_CATS. ثوابت v8 نفسها (الأعلام
+        # والـ placeholder وسلوك الإخفاء) من غير أي تغيير.
+        check('v8 كيبورد: الصفوف هي KBROWS بالظبط (8 أزرار أقسام تنقّل)',
               kb_rows_texts == B.KBROWS
-              and sum(len(r) for r in kb_rows_texts) == 12)
+              and sum(len(r) for r in kb_rows_texts) == 8
+              and kb_rows_texts == [[B.NAV_CATS[i][1], B.NAV_CATS[i + 1][1]]
+                                    for i in range(0, len(B.NAV_CATS), 2)])
 
         check('v8 كيبورد: الـ markup قابلة للتسلسل JSON زي ما بتتبعت لتيليجرام',
               json.loads(json.dumps(B.KB, ensure_ascii=False)) == B.KB)
@@ -97,9 +103,12 @@ def main():
               any(s[1] == B.WELCOME for s in sent) and bool(sent) and sent[-1][2] == B.KB)
 
         reset()
-        B.handle_message(CHAT, OWNER, '🌐 فحص الويب والتطبيقات')
+        # v74 adaptation: أسماء أزرار اللوحة بقت عناوين NAV_CATS
+        # والضغطة بتفتح عرض القسم الهرمي (nav_cat_text/nav_cat_kb).
+        B.handle_message(CHAT, OWNER, B.NAV_CATS[0][1])
         check('v8 كيبورد: ضغطة اسم قسم من اللوحة اللي تحت لسه بتفتح القسم',
-              bool(sent) and sent[-1][1] == B.SEC_TEXT['web'])
+              bool(sent) and sent[-1][1] == B.nav_cat_text('web')
+              and sent[-1][2] == B.nav_cat_kb('web'))
 
         reset()
         B.save_approval('example.com', OWNER)
@@ -122,8 +131,11 @@ def main():
               bool(edited) and any(s[2] == B.KB for s in sent))
 
         mk = B.menu_kb()['inline_keyboard']
-        check('v8 كيبورد: القائمة الـ inline الـ 12 قسم لسه شغالة زي ما هي',
-              len(mk) == 12 and [r[0]['callback_data'] for r in mk] == ['s:' + s for s, _ in B.SECTIONS])
+        # v74 adaptation: القائمة الرئيسية بقت أقسام التنقّل
+        # الثمانية بكولباك nv:c: (v60) — الأقسام الـ12 القديمة
+        # لسه واصلة من بطاقات الأوضاع زي ما هي.
+        check('v8 كيبورد: القائمة الـ inline الرئيسية (8 أقسام تنقّل v60)',
+              len(mk) == 8 and [r[0]['callback_data'] for r in mk] == ['nv:c:' + k for k, _t, _i in B.NAV_CATS])
 
     print()
     if FAIL:

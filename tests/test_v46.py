@@ -155,7 +155,7 @@ with tempfile.TemporaryDirectory() as td:
     check('cfmasm بيشغّل الوظيفة بالهدف المؤكد', dispatched == [('asm', 'add:example.com')], dispatched)
     check('clean_asm_domains بينضف وبيفلتر', B.clean_asm_domains('www.Example.com\nbad!!') == {'domains': ['example.com'], 'too_many': False})
     check('«asm» مش في TOOL_NAMES (فلسفة المتابعات)', 'asm' not in B.TOOL_NAMES)
-    check('TIMEOUTS فيه asm', B.TIMEOUTS.get('asm') == 3600)
+    check('TIMEOUTS فيه asm', B.TIMEOUTS.get('asm') == 4500)
     check('HELP فيه /asm', '/asm —' in B.HELP)
     check('بطاقة قسم المراقبة فيها ASM', any(v == '/asm' for _l, (_k, v) in [(x[0], x[1]) for x in B.SEC_ACT['watch']]))
 
