@@ -2408,6 +2408,10 @@ def classify(tool, text, entry):
         return 'Potential'
     if tool in CODE_TOOLS:
         return 'Confirmed'
+    if tool == 'corsy' and not re.match(r'CORSY \[\w+\] .*\(ACAO:', t):
+        # تأكيد CORS لازم يكون سطر نتيجة Corsy حقيقي بصيغة المحول
+        # (ACAO موثق في السطر نفسه) — أي صيغة تانية اشتباه بس.
+        return 'Potential'
     if entry:
         eid = entry['id']
         if eid in ('xss-verified', 'wp-vuln'):
@@ -2434,12 +2438,26 @@ def extract_target(item, domain):
     return domain
 
 
+def _is_status_line(text):
+    """سطر حالة أداة مش نتيجة: المحولات بتكتب «<PREFIX> مفيش مخرجات
+    ...» لما الأداة تفشل أو ترجع فاضية، و«مفيش إعدادات ... مكتشفة»
+    لما الفحص يعدي نضيف. السطور دي كانت بتتحول لنتائج موحدة —
+    وأخطرها CORSY: سطر «مفيش مخرجات» كان بيطابق شرح cors-reflection
+    (فيه كلمة corsy) وبيتختم «مؤكدة» وهو إنذار كاذب بالكامل (اتشاف
+    حي في فحص lilikids1.com 2026-11-30). حالة الأداة مكانها قسم
+    حالة الأدوات من المانيفست، مش النتائج."""
+    t = text or ''
+    return 'مفيش مخرجات' in t or 'مفيش إعدادات' in t
+
+
 def build_structured(tool, domain, rep):
     """نتائج موحدة بعد إزالة التكرار عبر الأدوات (النوع + الهدف + بصمة الدليل)."""
     merged = {}
     order = []
     for nm, _header, items in collect(tool, domain, rep):
         for item in items:
+            if _is_status_line(item):
+                continue
             entry = match_explainer(item)
             if entry:
                 typ = entry['id']
