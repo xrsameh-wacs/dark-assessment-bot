@@ -220,7 +220,7 @@ def main():
         kb_rows_texts = [[b['text'] for b in row] for row in B.KB['keyboard']]
         check('v6 كيبورد: KB مش دائمة (is_persistent False — v8) وصفوفها هي KBROWS بالظبط',
               B.KB.get('is_persistent') is False and kb_rows_texts == B.KBROWS
-              and sum(len(r) for r in kb_rows_texts) == 12)
+              and sum(len(r) for r in kb_rows_texts) == 8)  # v60: ٨ أقسام تنقّل
 
         reset()
         B.handle_command(CHAT, OWNER, '/start')
@@ -235,9 +235,10 @@ def main():
               any(s[1] == B.WELCOME for s in sent) and bool(sent) and sent[-1][2] == B.KB)
 
         reset()
-        B.handle_message(CHAT, OWNER, '🌐 فحص الويب والتطبيقات')
+        # v60: ضغطة اسم قسم تنقّل من اللوحة اللي تحت بتفتح قائمته الهرمية
+        B.handle_message(CHAT, OWNER, '🔍 فحوصات المواقع')
         check('v6 كيبورد: ضغطة اسم قسم من اللوحة اللي تحت بتفتح القسم',
-              bool(sent) and sent[-1][1] == B.SEC_TEXT['web'])
+              bool(sent) and sent[-1][1] == B.nav_cat_text('web'))
 
         # تشغيل فحص كامل التدفق (اعتماد + dispatch مُحاكى) — اللوحة لازم ترجع
         reset()
@@ -263,8 +264,9 @@ def main():
               bool(edited) and any(s[2] == B.KB for s in sent))
 
         mk = B.menu_kb()['inline_keyboard']
-        check('v6 كيبورد: القائمة الـ inline الـ 12 قسم لسه شغالة زي ما هي',
-              len(mk) == 12 and [r[0]['callback_data'] for r in mk] == ['s:' + s for s, _ in B.SECTIONS])
+        # v60: القائمة الـ inline بقت أقسام التنقّل الثمانية (nv:c:)
+        check('v6 كيبورد: القائمة الـ inline الـ 8 أقسام تنقّل',
+              len(mk) == 8 and [r[0]['callback_data'] for r in mk] == ['nv:c:' + k for k, _t, _i in B.NAV_CATS])
 
     print()
     if FAIL:
