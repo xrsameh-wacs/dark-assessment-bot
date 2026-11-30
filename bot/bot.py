@@ -77,7 +77,7 @@ TOOLS = [
     ('testssl', '🔐 testssl — تشفير TLS/SSL'),
     ('sslscan', '🔐 sslscan — رأي تاني في TLS'),
     ('rustscan', '⚡ RustScan — مسح بورتات سريع'),
-    ('wapiti', '🕸️ Wapiti — فحص ويب (وحدات كشف بس)'),
+    ('wapiti', '🕸️ Wapiti — فحص ويب (كشف سلبي افتراضيًا)'),
     ('httpx', '🌍 httpx — الخدمات الحية والتقنيات'),
     ('ffuf', '🗂️ ffuf — اكتشاف المسارات'),
     ('content', '🗂️ اكتشاف محتوى شامل (ffuf + feroxbuster + Gobuster + dirsearch)'),
@@ -312,7 +312,7 @@ MODE_CARD = {
  'nuclei': ('ماسح ثغرات بقوالب كشف جاهزة وآمنة', 'بيشغّل قوالب كشف معروفة على الموقع: إعدادات خطرة وثغرات منشورة ومعلومات مكشوفة', 'دومين معتمد', 'النتائج المكتشفة بدرجات خطورتها وشرح كل نتيجة وطريقة إصلاحها', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'zap': ('ماسح تطبيقات الويب OWASP ZAP', 'بيفحص تطبيق الويب: خط أساس (Baseline) + كشف نشط محدود على صفحات الموقع', 'دومين معتمد', 'تنبيهات ZAP مصنفة بالخطورة مع شرح كل تنبيه', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'nikto': ('ماسح ملاحظات سيرفر الويب', 'بيدوّر على ملفات وإعدادات خطرة ومعلومات سيرفر الويب المكشوفة', 'دومين معتمد', 'ملاحظات السيرفر والملفات الخطرة المكتشفة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
- 'wapiti': ('فاحص ويب بوحدات كشف بس', 'بيفحص تطبيق الويب بوحدات كشف (من غير أي وحدات استغلال)', 'دومين معتمد', 'نتائج الكشف مصنفة مع الشرح', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
+ 'wapiti': ('فاحص ويب — كشف سلبي افتراضيًا', 'بيفحص تطبيق الويب بوحدات كشف سلبية بس افتراضيًا (ترويسات وكوكيز وCSP وبصمات تقنية ووجود ملفات معروفة) — الوحدات النشطة (حقن SQL/XSS ورفع ملفات وتنفيذ أوامر وSSRF) مقفولة تمامًا في الوضع الافتراضي، ومش بتشتغل إلا بتفعيل يدوي صريح من المالك بره البوت (WAPITI_ACTIVE=on في واجهة GitHub)، والبوت نفسه بيبعت «مقفولة» دايمًا', 'دومين معتمد', 'نتائج الكشف مصنفة مع الشرح', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'wpscan': ('فحص ووردبريس دفاعي', 'بيكشف إصدار ووردبريس والإضافات والقوالب والمستخدمين الظاهرين وثغراتهم المعروفة', 'دومين معتمد عليه ووردبريس', 'تقرير ووردبريس: الإصدارات والثغرات المعروفة المرتبطة بيها', _WHERE, 'اختياري: WPSCAN_API_TOKEN بيزوّد بيانات الثغرات', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'testssl': ('فحص تشفير TLS/SSL شامل (testssl.sh)', 'بيفحص الشهادة والبروتوكولات والشفرات وثغرات التشفير المعروفة', 'دومين معتمد', 'درجة التشفير + ملاحظات الشهادة والبروتوكولات والشفرات الضعيفة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
  'sslscan': ('فحص TLS/SSL — رأي تاني', 'بيعيد فحص التشفير بأداة تانية للمقارنة والتأكيد', 'دومين معتمد', 'قائمة البروتوكولات والشفرات المدعومة ودرجة الشهادة', _WHERE, 'مش محتاج', _PERM, 'ابعت الدومين المعتمد (مثال: example.com)'),
@@ -645,10 +645,36 @@ def tool_card_text(mode):
 _db_lock = threading.Lock()
 
 
+_approvals_schema_ready = False
+
+
+def _ensure_approvals_schema(conn):
+    """ترحيل آمن لجدول الاعتمادات (v80.1): الاعتماد مربوط
+    بالمستخدم (user_id) من v80.1 — قواعد قديمة ممكن يكون جدولها
+    من غير عمود user_id أصلًا، وصفوف قديمة ممكن يكون user_id
+    فيها NULL. الترحيل: (١) إضافة العمود لو غايب من غير ما
+    يمس أي صف، (٢) أي صف user_id بتاعه NULL بيتنسب للمالك
+    (OWNER_ID) — المالك هو المستخدم الحقيقي الوحيد للبوت،
+    واعتماداته الحالية لازم تفضل شغالة. مفيش أي صف بيتمسح،
+    والترحيل idempotent (تشغيله مرتين = نفس النتيجة)."""
+    global _approvals_schema_ready
+    if _approvals_schema_ready:
+        return
+    cols = [r[1] for r in
+            conn.execute('PRAGMA table_info(approvals)').fetchall()]
+    if cols and 'user_id' not in cols:
+        conn.execute('ALTER TABLE approvals ADD COLUMN user_id INTEGER')
+    conn.execute('UPDATE approvals SET user_id=? WHERE user_id IS NULL',
+                 (OWNER_ID,))
+    conn.commit()
+    _approvals_schema_ready = True
+
+
 def db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute('''CREATE TABLE IF NOT EXISTS approvals(
         domain TEXT PRIMARY KEY, user_id INTEGER, method TEXT, created INTEGER)''')
+    _ensure_approvals_schema(conn)
     conn.execute('''CREATE TABLE IF NOT EXISTS jobs(
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, chat_id INTEGER,
         kind TEXT, target TEXT, status TEXT, created INTEGER, run_id INTEGER)''')
@@ -662,10 +688,22 @@ def db():
     return conn
 
 
-def is_approved(domain):
+def is_approved(domain, user_id=None):
+    """هل الدومين/المفتاح معتمد؟ من v80.1 الاعتماد مربوط
+    بالمستخدم: بتمرير user_id الفحص بيقتصر على اعتمادات نفس
+    المستخدم بالظبط (اعتماد مستخدم تاني مش بيعدي). من غير
+    user_id بيتصرف زي الإصدارات اللي فاتت (أي اعتماد مسجل) —
+    وده محفوظ للتوافق الخلفي بس؛ كل مسارات البوت الحية بتمرر
+    user_id دايمًا."""
     with _db_lock:
         conn = db()
-        row = conn.execute('SELECT domain FROM approvals WHERE domain=?', (domain,)).fetchone()
+        if user_id is None:
+            row = conn.execute('SELECT domain FROM approvals WHERE domain=?',
+                               (domain,)).fetchone()
+        else:
+            row = conn.execute(
+                'SELECT domain FROM approvals WHERE domain=? AND user_id=?',
+                (domain, user_id)).fetchone()
         conn.close()
     return row is not None
 
@@ -677,6 +715,39 @@ def save_approval(domain, user_id):
                      (domain, user_id, 'attestation', int(time.time())))
         conn.commit()
         conn.close()
+
+
+def approved_subdomains(domain, user_id):
+    """النطاقات الفرعية المعتمدة صراحة لفحص دومين معتمد —
+    أي صف في جدول الاعتمادات دومينه نطاق فرعي حقيقي من الدومين
+    ده (المالك اعتمده بـ /approve <النطاق الفرعي> نفسه). دي
+    القائمة اللي بتتبعت للـ workflow في مدخل hosts، ومرشح
+    النطاق (scanner/scope.py) بيقصر الفحص النشط عليها + الأبيكس
+    نفسه. اكتشاف نطاق فرعي أثناء الفحص مش اعتماد: اللي مش في
+    القائمة دي مش بيتمس بأي أداة نشطة.
+    v80.1 — عزل المستخدمين: الاستعلام مربوط بـ user_id وجوبيًا
+    (كانت النسخة اللي فاتت بتقرا كل صفوف الجدول، فاعتماد أي
+    مستخدم كان ممكن يتسرب لقائمة hosts بتاعة مستخدم تاني).
+    ونطاق فرعي تحت أبيكس A عمره ما بيأذن أي حاجة تحت أبيكس B
+    لأن المطابقة suffix على الدومين المطلوب نفسه."""
+    d = (domain or '').strip().lower().rstrip('.')
+    if not d or '/' in d or ' ' in d:
+        return []
+    try:
+        with _db_lock:
+            conn = db()
+            rows = conn.execute(
+                'SELECT domain FROM approvals WHERE user_id=?',
+                (user_id,)).fetchall()
+            conn.close()
+    except Exception:
+        return []
+    out = []
+    for (h,) in rows:
+        h = (h or '').strip().lower().rstrip('.')
+        if h and h != d and h.endswith('.' + d) and h not in out:
+            out.append(h)
+    return sorted(out)
 
 
 def new_job(user_id, chat_id, kind, target):
@@ -1024,6 +1095,42 @@ def split_profile_arg(args):
     return prof, rest
 
 
+def canonical_hosts(hosts):
+    """الصيغة القانونية لقائمة الهوستات المعتمدة جوه توقيع
+    السلامة sig2: حروف صغيرة، من غير فراغات ولا نقطة أخيرة،
+    من غير تكرار، ومرتبة أبجديًا، ومتوصلة بفواصل. البوت والـ
+    workflow بيحسبوها بنفس القاعدة بالظبط، فأي تعديل في مدخل
+    hosts بعد التوقيع (إضافة/حذف/تبديل هوست) بيكسر sig2 حتى
+    لو ترتيب القائمة الأصلية اختلف في النقل."""
+    out = set()
+    for h in hosts or []:
+        h = (h or '').strip().lower().rstrip('.')
+        if h:
+            out.add(h)
+    return ','.join(sorted(out))
+
+
+def sensitive_sig(tool, domain, chat_id, ts, hosts_csv, wapiti_active,
+                  profile=None, wapiti_auth=''):
+    """توقيع سلامة مستقل (sig2 — v80.1) للمدخلات الحساسة اللي
+    بره التوقيع الأساسي: hosts وwapiti_active. الصيغة:
+      sig2|tool|domain|chat|ts[|profile لو full]|hosts|wapiti|auth
+    بنفس مفتاح SCAN_KEY وHMAC-SHA256. الـ workflow بيعيد حسابه
+    في خطوة تحقق مخصصة قبل أي أداة، وأي اختلاف بيوقف الفحص
+    (SECURITY-ABORT). حقل auth هو علامة تصريح المالك بتفعيل
+    Wapiti النشط: قيمته بتكون رقم محادثة المالك (chat — وهو
+    نفسه جوه التوقيع الأساسي) لما التفعيل مصرح بيه، وفاضي في
+    أي حالة تانية؛ البوت بيبعتها فاضية دايمًا، فمفيش مسار في
+    البوت بيقدر يفعّل الوضع النشط. التوقيع الأساسي (رباعي/
+    خماسي) مش بيتغير هنا خالص — sig2 طبقة إضافية مستقلة."""
+    parts = ['sig2', tool, domain, str(chat_id), str(ts)]
+    if tool == 'full':
+        parts.append(profile if profile in PROFILE_AR else 'standard')
+    parts += [hosts_csv or '', wapiti_active or 'off', wapiti_auth or '']
+    return hmac.new(SCAN_KEY.encode(), '|'.join(parts).encode(),
+                    hashlib.sha256).hexdigest()
+
+
 def dispatch(tool, domain, chat_id, user_id, profile=None):
     """تشغيل الـ workflow بطلب موقّع. يرجع (job_id, خطأ أو None)."""
     miss = missing_config()
@@ -1034,6 +1141,17 @@ def dispatch(tool, domain, chat_id, user_id, profile=None):
                    hashlib.sha256).hexdigest()
     inputs = {'tool': tool, 'domain': domain,
               'chat': str(chat_id), 'ts': ts, 'sig': sig}
+    # v80: بوابة وحدات Wapiti النشطة — البوت بيبعت off دايمًا وفي
+    # كل إرسال؛ ومفيش أي أمر تيليجرام ولا تدفق في البوت بيوصّل
+    # لـ on (من v80.1 التفعيل بقى محتاج كمان sig2 سليم بعلامة
+    # تصريح المالك — شوف sensitive_sig).
+    inputs['wapiti_active'] = 'off'
+    # v80+v80.1: النطاقات الفرعية المعتمدة صراحة لهذا المستخدم
+    # على الدومين ده (ممكن تكون فاضية = الأبيكس بس) — الـ
+    # workflow بينضفها ومرشح النطاق بيقصر الفحص النشط عليها.
+    hosts_csv = canonical_hosts(approved_subdomains(domain, user_id))
+    inputs['hosts'] = hosts_csv
+    prof = None
     if tool == 'full':
         # v79: البروفايل جزء من التوقيع نفسه في وضع الشامل بس —
         # الـ workflow بيعيد حسابه بنفس الصيغة، فمفيش بروفايل
@@ -1044,6 +1162,11 @@ def dispatch(tool, domain, chat_id, user_id, profile=None):
                        hashlib.sha256).hexdigest()
         inputs['sig'] = sig
         inputs['profile'] = prof
+    # v80.1: توقيع السلامة المستقل للمدخلات الحساسة (hosts +
+    # wapiti_active) — بيتبعت في كل إرسال وبيتحقق منه الـ
+    # workflow قبل أي أداة. علامة التصريح فاضية دايمًا من البوت.
+    inputs['sig2'] = sensitive_sig(tool, domain, chat_id, ts, hosts_csv,
+                                   'off', profile=prof)
     jid = new_job(user_id, chat_id, tool, domain)
     res = gh('POST', '/repos/%s/actions/workflows/scan.yml/dispatches' % GH_REPO,
              {'ref': 'main', 'inputs': inputs}, raw=True)
@@ -1313,7 +1436,7 @@ def clean_repo(raw):
 def start_sast_scan(chat_id, user_id, slug):
     """فحص SAST مركّز (v57): Semgrep + CodeQL بس على ريبو
     عام بتاع المالك — نفس بوابة إقرار /code."""
-    if not is_approved(slug):
+    if not is_approved(slug, user_id):
         kb_att = kb([[btn('✅ أيوه، ده ريبو بتاعي وأنا مسؤول عن فحصه', 'attest:' + slug)],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('الريبو %s مش معتمد لسه.\n'
@@ -1332,7 +1455,7 @@ def start_sast_scan(chat_id, user_id, slug):
 
 def start_code_scan(chat_id, user_id, slug):
     """فحص كود ريبو عام بتاع المالك — اعتماد بالإقرار الأول وبعدين تشغيل."""
-    if not is_approved(slug):
+    if not is_approved(slug, user_id):
         kb_att = kb([[btn('✅ أيوه، ده ريبو بتاعي وأنا مسؤول عن فحصه', 'attest:' + slug)],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('الريبو %s مش معتمد لسه.\n'
@@ -1358,7 +1481,7 @@ def clean_identity_target(raw):
 
 def start_identity_scan(chat_id, user_id, target):
     """فحص هوية OSINT على بيانات علنية بس — اعتماد بالإقرار الأول وبعدين تشغيل."""
-    if not is_approved(target):
+    if not is_approved(target, user_id):
         kb_att = kb([[btn('✅ أيوه، ده اسمي/رقمي أو عندي تصريح بفحصه', 'attest:' + target)],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('الهدف %s مش معتمد لسه.\n'
@@ -1562,7 +1685,7 @@ def start_numbers_scan(chat_id, user_id, csv_list):
     بادئة `track:` اختيارية في أول القائمة (إضافة ما بعد v12): معناها
     تسجيل بصمة التشغيلة للمتابعة الأسبوعية — بتفضل لاصقة في الهدف
     المتخزن فإعادة الفحص بتعيد التسجيل، والتسجيل نفسه idempotent."""
-    if not is_approved(NUMBERS_APPROVAL_KEY):
+    if not is_approved(NUMBERS_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، دي أرقامي أو عندي تصريح بفحصها', 'attest:numbers')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('فحص الأرقام بيتم على أرقامك انت بس.\n'
@@ -1645,7 +1768,7 @@ def start_leaks_scan(chat_id, user_id, target):
     الهدف بييجي جاهز بصيغته القانونية من clean_leaks_target (وبادئة
     track: لو التتبّع مطلوب — بتفضل لاصقة في الهدف المتخزن فإعادة
     الفحص بتعيد التسجيل، والتسجيل نفسه idempotent)."""
-    if not is_approved(LEAKS_APPROVAL_KEY):
+    if not is_approved(LEAKS_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، دي إيميلاتي/أرقامي أو عندي تصريح بفحصها', 'attest:leaks')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('فحص التسريبات بيتم على معرّفاتك انت بس.\n'
@@ -1793,7 +1916,7 @@ def start_selfreport_scan(chat_id, user_id, target):
     تقنيًا، فبيتحفظ مرة واحدة تحت مفتاح 'selfreport').
 
     الهدف بييجي جاهز بصيغته القانونية من clean_selfreport_target."""
-    if not is_approved(SELFREPORT_APPROVAL_KEY):
+    if not is_approved(SELFREPORT_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، دي معرّفاتي أو عندي تصريح بفحصها', 'attest:selfreport')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('تقرير البصمة الرقمية بيتم على معرّفاتك انت بس.\n'
@@ -9575,7 +9698,7 @@ def start_expiry_scan(chat_id, user_id, target):
     track = target.startswith('track:')
     csv = target[len('track:'):] if track else target
     domains = [d for d in csv.split(',') if d]
-    unapproved = [d for d in domains if not is_approved(d)]
+    unapproved = [d for d in domains if not is_approved(d, user_id)]
     if unapproved:
         send(chat_id, ('الدومينات دي مش معتمدة لسه: %s\n'
                        'وضع الانتهاء بيشتغل على دوميناتك المعتمدة بس — '
@@ -9660,7 +9783,7 @@ def start_lookalike_scan(chat_id, user_id, target):
     track = target.startswith('track:')
     csv = target[len('track:'):] if track else target
     domains = [d for d in csv.split(',') if d]
-    unapproved = [d for d in domains if not is_approved(d)]
+    unapproved = [d for d in domains if not is_approved(d, user_id)]
     if unapproved:
         send(chat_id, ('الدومينات دي مش معتمدة لسه: %s\n'
                        'وضع الشبيهات بيشتغل على دوميناتك المعتمدة بس — '
@@ -10709,7 +10832,7 @@ def start_investigate_scan(chat_id, user_id, target):
     selfreport)، وبعده الإرسال. السلسلة بتاخد دقايق حسب نوع
     البذرة (فحص الحسابات هو الأبطأ)، والنتيجة بتوصل من رسالة
     الوظيفة + التقرير."""
-    if not is_approved(INVESTIGATE_APPROVAL_KEY):
+    if not is_approved(INVESTIGATE_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده معرّفي أو عندي تصريح بفحصه', 'attest:investigate')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('محاكاة المحقق بتتعمل على معرّفاتك انت بس.\n'
@@ -10888,7 +11011,7 @@ def start_xsearch_scan(chat_id, user_id, target):
     إقرار ملكية واحد للوضع كله الأول (نمط investigate)، وبعده
     الإرسال. البحث بياخد دقايق حسب نوع الخيط وعمق التفرّع،
     والنتيجة بتوصل من رسالة الوظيفة + الملف الموحّد."""
-    if not is_approved(XSEARCH_APPROVAL_KEY):
+    if not is_approved(XSEARCH_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده معرّفي أو عندي تصريح بفحصه', 'attest:xsearch')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('البحث الخارق بيتم على معرّفاتك انت بس.\n'
@@ -11032,7 +11155,7 @@ def start_pastesearch_scan(chat_id, user_id, target):
     """تشغيل بحث اللصقات على GitHub Actions (وظيفة
     pastesearch): إقرار ملكية واحد للوضع كله الأول (نمط
     xsearch)، وبعده الإرسال."""
-    if not is_approved(PASTESEARCH_APPROVAL_KEY):
+    if not is_approved(PASTESEARCH_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:pastesearch')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('بحث اللصقات بيتم على مصطلحاتك انت بس.\n'
@@ -11153,7 +11276,7 @@ def start_codesearch(chat_id, user_id):
 def start_codesearch_scan(chat_id, user_id, target):
     """تشغيل بحث الكود على GitHub Actions (وظيفة codesearch):
     إقرار ملكية واحد للوضع كله الأول (نمط pastesearch)."""
-    if not is_approved(CODESEARCH_APPROVAL_KEY):
+    if not is_approved(CODESEARCH_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:codesearch')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('بحث الكود بيتم على مصطلحاتك انت بس.\n'
@@ -11269,7 +11392,7 @@ def start_tgradar(chat_id, user_id):
 def start_tgradar_scan(chat_id, user_id, target):
     """تشغيل رادار تيليجرام على GitHub Actions (وظيفة tgradar):
     إقرار ملكية واحد للوضع كله الأول (نمط بحث الكود)."""
-    if not is_approved(TGRADAR_APPROVAL_KEY):
+    if not is_approved(TGRADAR_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:tgradar')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('رادار تيليجرام بيتم على مصطلحاتك انت بس.\n'
@@ -11386,7 +11509,7 @@ def start_deletedhunt(chat_id, user_id):
 def start_deletedhunt_scan(chat_id, user_id, target):
     """تشغيل صيّاد المحذوفات على GitHub Actions (وظيفة
     deletedhunt): إقرار ملكية واحد للوضع كله الأول."""
-    if not is_approved(DELETEDHUNT_APPROVAL_KEY):
+    if not is_approved(DELETEDHUNT_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده هدفي أو عندي تصريح بفحصه', 'attest:deletedhunt')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('صيّاد المحذوفات بيتم على أهدافك انت بس.\n'
@@ -11501,7 +11624,7 @@ def start_socialradar(chat_id, user_id):
 def start_socialradar_scan(chat_id, user_id, target):
     """تشغيل رادار الذكر على GitHub Actions (وظيفة socialradar):
     إقرار ملكية واحد للوضع كله الأول (نمط صيّاد المحذوفات)."""
-    if not is_approved(SOCIALRADAR_APPROVAL_KEY):
+    if not is_approved(SOCIALRADAR_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:socialradar')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('رادار الذكر الاجتماعي بيتم على مصطلحاتك انت بس.\n'
@@ -11615,7 +11738,7 @@ def start_openhunt(chat_id, user_id):
 def start_openhunt_scan(chat_id, user_id, target):
     """تشغيل صيّاد الفهارس على GitHub Actions (وظيفة openhunt):
     إقرار ملكية واحد للوضع كله الأول (نمط رادار الذكر)."""
-    if not is_approved(OPENHUNT_APPROVAL_KEY):
+    if not is_approved(OPENHUNT_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:openhunt')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('صيّاد الفهارس المفتوحة بيتم على مصطلحاتك انت بس.\n'
@@ -11923,7 +12046,7 @@ def start_deepask(chat_id, user_id):
 def start_deepask_scan(chat_id, user_id, target):
     """تنفيذ الخطة على GitHub Actions (وظيفة deepask):
     إقرار ملكية واحد للوضع كله الأول (نمط الأدوات البحثية)."""
-    if not is_approved(DEEPASK_APPROVAL_KEY):
+    if not is_approved(DEEPASK_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، دي بياناتي أو عندي تصريح بفحصها', 'attest:deepask')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('البحث الذكي الشامل بيتم على بياناتك انت بس.\n'
@@ -12036,7 +12159,7 @@ def start_darkradar(chat_id, user_id):
 def start_darkradar_scan(chat_id, user_id, target):
     """تشغيل رادار الويب المظلم على GitHub Actions (وظيفة
     darkradar): إقرار ملكية واحد للوضع كله الأول."""
-    if not is_approved(DARKRADAR_APPROVAL_KEY):
+    if not is_approved(DARKRADAR_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:darkradar')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('رادار الويب المظلم بيتم على مصطلحاتك انت بس.\n'
@@ -12123,7 +12246,7 @@ def _dorkhunt_seed_received(chat_id, user_id, t):
              '• %s' % dom,
              '• حالة الاعتماد: %s'
              % ('✅ معتمد بـ/approve — الصيد هيشتغل'
-                if is_approved(dom) else
+                if is_approved(dom, user_id) else
                 '⛔ مش معتمد بـ/approve — الصيد هيترفض عند '
                 'البدء لحد ما تعتمده'),
              '',
@@ -12164,7 +12287,7 @@ def start_dorkhunt_scan(chat_id, user_id, target):
     if domain is None:
         send(chat_id, '⚠️ الهدف مش دومين سليم — الصيد اتلغى.')
         return
-    if not is_approved(domain):
+    if not is_approved(domain, user_id):
         send(chat_id, ('⛔ الدومين «%s» مش معتمد بـ/approve.\n'
                        'صيّاد الدوركس بيشتغل على دوميناتك '
                        'المعتمدة بس وممنوع على دومينات الغير.\n'
@@ -12276,7 +12399,7 @@ def start_archivehunt(chat_id, user_id):
 def start_archivehunt_scan(chat_id, user_id, target):
     """تشغيل بحث الأرشيفات على GitHub Actions (وظيفة
     archivehunt): إقرار ملكية واحد للوضع كله الأول."""
-    if not is_approved(ARCHIVEHUNT_APPROVAL_KEY):
+    if not is_approved(ARCHIVEHUNT_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:archivehunt')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('بحث الأرشيفات والمكتبات بيتم على مصطلحاتك انت بس.\n'
@@ -12391,7 +12514,7 @@ def start_torrentradar(chat_id, user_id):
 def start_torrentradar_scan(chat_id, user_id, target):
     """تشغيل رادار التورنت على GitHub Actions (وظيفة
     torrentradar): إقرار ملكية واحد للوضع كله الأول."""
-    if not is_approved(TORRENTRADAR_APPROVAL_KEY):
+    if not is_approved(TORRENTRADAR_APPROVAL_KEY, user_id):
         kb_att = kb([[btn('✅ أيوه، ده مصطلحي أو عندي تصريح بفحصه', 'attest:torrentradar')],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('رادار التورنت بيتم على مصطلحاتك انت بس.\n'
@@ -13220,7 +13343,7 @@ def start_finding_verify(cb, chat_id, user_id, src_job_id, idx):
         answer_cb(cb['id'], 'الدومين اترفض من حارس الأمان.')
         send(chat_id, '🛡️ ' + reason)
         return
-    if not is_approved(domain):
+    if not is_approved(domain, user_id):
         answer_cb(cb['id'], 'الدومين مش معتمد دلوقتي.')
         send(chat_id, 'الدومين %s مش معتمد دلوقتي — إعادة التحقق '
                       'بتشتغل على دومينات معتمدة بس. اعتمده الأول '
@@ -13437,7 +13560,7 @@ def start_scan(chat_id, user_id, tool, domain, profile=None):
     if reason:
         send(chat_id, '🛡️ ' + reason)
         return
-    if not is_approved(domain):
+    if not is_approved(domain, user_id):
         kb_att = kb([[btn('✅ أيوه، ده موقعي وأنا مسؤول عن فحصه', 'attest:' + domain)],
                      [btn('❌ إلغاء', 'cx')]])
         send(chat_id, ('الدومين %s مش معتمد لسه.\n'
@@ -14207,7 +14330,7 @@ def run_grade(chat_id, user_id, text):
                        'ومن غير مسارات (مثال: example.com)، أو '
                        'دوس إلغاء.'), input_kb())
         return
-    if not is_approved(d):
+    if not is_approved(d, user_id):
         sessions[user_id] = {'await': 'gradedomain'}
         send(chat_id, ('الدومين %s مش معتمد لسه — الدرجة بتتعمل '
                        'على دوميناتك المعتمدة بس.\n'
@@ -15117,7 +15240,7 @@ def handle_command(chat_id, user_id, text):
             d = clean_domain(args[0])
             if not d:
                 send(chat_id, 'الدومين ده مش سليم.')
-            elif is_approved(d):
+            elif is_approved(d, user_id):
                 send(chat_id, 'الدومين %s معتمد عندك من قبل ✅' % d)
             else:
                 kb_att = kb([[btn('✅ أيوه، ده موقعي وأنا مسؤول عنه', 'attest:' + d)],
@@ -15356,7 +15479,7 @@ def handle_command(chat_id, user_id, text):
         dom = clean_domain(raw) if raw else None
         if not dom:
             send(chat_id, 'استخدمها كده: /jssecrets example.com — الدومين لازم يكون معتمد بـ /approve. الفحص بيدوّر على أنماط أسرار في ملفات JS العامة — والقيم مش بتتطبع أبدًا (ملف ونمط وسطر بس).')
-        elif not is_approved(dom):
+        elif not is_approved(dom, user_id):
             send(chat_id, '⚠️ الدومين %s مش معتمد لسه — اعتمده الأول بـ /approve %s (إقرار ملكية) وبعدين شغّل الصيد.' % (dom, dom))
         else:
             jid, err = dispatch('jssecrets', dom, chat_id, user_id)
@@ -15370,7 +15493,7 @@ def handle_command(chat_id, user_id, text):
         dom = clean_domain(raw) if raw else None
         if not dom:
             send(chat_id, 'استخدمها كده: /sessioncheck example.com — الدومين لازم يكون معتمد بـ /approve. التحليل سلبي: أعلام كوكيز موقعك وفك ترميز أي JWT بيصدره علنًا — من غير تزوير ولا تخمين أسرار.')
-        elif not is_approved(dom):
+        elif not is_approved(dom, user_id):
             send(chat_id, '⚠️ الدومين %s مش معتمد لسه — اعتمده الأول بـ /approve %s (إقرار ملكية) وبعدين شغّل التحليل.' % (dom, dom))
         else:
             jid, err = dispatch('sessioncheck', dom, chat_id, user_id)
@@ -15384,7 +15507,7 @@ def handle_command(chat_id, user_id, text):
         dom = clean_domain(raw) if raw else None
         if not dom:
             send(chat_id, 'استخدمها كده: /apicheck example.com — الدومين لازم يكون معتمد بـ /approve. الفحص بيكتشف وثائق OpenAPI المكشوفة وبيختبر نقاط النهاية من غير مصادقة (بيانات وصفية بس) وبيكشف GraphQL Introspection.')
-        elif not is_approved(dom):
+        elif not is_approved(dom, user_id):
             send(chat_id, '⚠️ الدومين %s مش معتمد لسه — اعتمده الأول بـ /approve %s (إقرار ملكية) وبعدين شغّل الفحص.' % (dom, dom))
         else:
             jid, err = dispatch('apicheck', dom, chat_id, user_id)
@@ -15398,7 +15521,7 @@ def handle_command(chat_id, user_id, text):
         dom = clean_domain(raw) if raw else None
         if not dom:
             send(chat_id, 'استخدمها كده: /exposure example.com — الدومين لازم يكون معتمد بـ /approve. الفحص بيكشف النطاقات الفرعية المتدلية (CNAME على خدمة مهجورة) والحاويات السحابية العامة بأسماء مشتقة من الدومين — كشف وتقرير بس.')
-        elif not is_approved(dom):
+        elif not is_approved(dom, user_id):
             send(chat_id, '⚠️ الدومين %s مش معتمد لسه — اعتمده الأول بـ /approve %s (إقرار ملكية) وبعدين شغّل الفحص.' % (dom, dom))
         else:
             jid, err = dispatch('exposure', dom, chat_id, user_id)
@@ -15507,25 +15630,25 @@ def handle_command(chat_id, user_id, text):
         start_investigate(chat_id, user_id)
     elif cmd == '/xsearch':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(XSEARCH_APPROVAL_KEY):
+        if raw and is_approved(XSEARCH_APPROVAL_KEY, user_id):
             _xsearch_seed_received(chat_id, user_id, raw)
         else:
             start_xsearch(chat_id, user_id)
     elif cmd == '/pastesearch':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(PASTESEARCH_APPROVAL_KEY):
+        if raw and is_approved(PASTESEARCH_APPROVAL_KEY, user_id):
             _pastesearch_seed_received(chat_id, user_id, raw)
         else:
             start_pastesearch(chat_id, user_id)
     elif cmd == '/torrentradar':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(TORRENTRADAR_APPROVAL_KEY):
+        if raw and is_approved(TORRENTRADAR_APPROVAL_KEY, user_id):
             _torrentradar_seed_received(chat_id, user_id, raw)
         else:
             start_torrentradar(chat_id, user_id)
     elif cmd == '/archivehunt':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(ARCHIVEHUNT_APPROVAL_KEY):
+        if raw and is_approved(ARCHIVEHUNT_APPROVAL_KEY, user_id):
             _archivehunt_seed_received(chat_id, user_id, raw)
         else:
             start_archivehunt(chat_id, user_id)
@@ -15540,43 +15663,43 @@ def handle_command(chat_id, user_id, text):
             start_dorkhunt(chat_id, user_id)
     elif cmd == '/darkradar':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(DARKRADAR_APPROVAL_KEY):
+        if raw and is_approved(DARKRADAR_APPROVAL_KEY, user_id):
             _darkradar_seed_received(chat_id, user_id, raw)
         else:
             start_darkradar(chat_id, user_id)
     elif cmd == '/deepask':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(DEEPASK_APPROVAL_KEY):
+        if raw and is_approved(DEEPASK_APPROVAL_KEY, user_id):
             _deepask_seed_received(chat_id, user_id, raw)
         else:
             start_deepask(chat_id, user_id)
     elif cmd == '/openhunt':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(OPENHUNT_APPROVAL_KEY):
+        if raw and is_approved(OPENHUNT_APPROVAL_KEY, user_id):
             _openhunt_seed_received(chat_id, user_id, raw)
         else:
             start_openhunt(chat_id, user_id)
     elif cmd == '/socialradar':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(SOCIALRADAR_APPROVAL_KEY):
+        if raw and is_approved(SOCIALRADAR_APPROVAL_KEY, user_id):
             _socialradar_seed_received(chat_id, user_id, raw)
         else:
             start_socialradar(chat_id, user_id)
     elif cmd == '/deletedhunt':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(DELETEDHUNT_APPROVAL_KEY):
+        if raw and is_approved(DELETEDHUNT_APPROVAL_KEY, user_id):
             _deletedhunt_seed_received(chat_id, user_id, raw)
         else:
             start_deletedhunt(chat_id, user_id)
     elif cmd == '/tgradar':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(TGRADAR_APPROVAL_KEY):
+        if raw and is_approved(TGRADAR_APPROVAL_KEY, user_id):
             _tgradar_seed_received(chat_id, user_id, raw)
         else:
             start_tgradar(chat_id, user_id)
     elif cmd == '/codesearch':
         raw = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ''
-        if raw and is_approved(CODESEARCH_APPROVAL_KEY):
+        if raw and is_approved(CODESEARCH_APPROVAL_KEY, user_id):
             _codesearch_seed_received(chat_id, user_id, raw)
         else:
             start_codesearch(chat_id, user_id)
@@ -16279,7 +16402,7 @@ def handle_callback(cb):
         # v27: تفاصيل دومين في «خريطة سطح الهجوم» — الدومين لازم
         # يكون سليم ومعتمد (الأزرار بتتبني للدومينات المعتمدة بس).
         domain = clean_domain(data[4:])
-        if domain and is_approved(domain):
+        if domain and is_approved(domain, user_id):
             answer_cb(cb['id'], 'بجهّز تفاصيل الدومين…')
             show_map_domain(chat_id, user_id, domain)
         else:
@@ -16923,7 +17046,7 @@ def handle_message(chat_id, user_id, text):
                           'بفواصل. أو دوس إلغاء.', input_kb())
             return
         if action == 'add':
-            unapproved = [d for d in parsed['domains'] if not is_approved(d)]
+            unapproved = [d for d in parsed['domains'] if not is_approved(d, user_id)]
             if unapproved:
                 send(chat_id, '⚠️ الدومينات دي مش معتمدة لسه: %s\n'
                               'اعتمدها الأول بـ /approve <دومين> '

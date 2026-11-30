@@ -50,26 +50,64 @@ STAGGER_SECONDS = 60  # بين كل دومين واللي بعده — توزي�
 MAX_DOMAINS = nightwatch_track.MAX_DOMAINS
 
 
-def sign(scan_key, tool, domain, chat_id, ts):
-    """توقيع طلب الفحص — نسخ حرفي لسطر التوقيع في bot.py
-    (dispatch): HMAC-SHA256 بمفتاح SCAN_KEY على
-    'tool|domain|chat|ts' وhexdigest. أي تغيير هنا بيكسر
-    التحقق في scan.yml — اختبار التطابق في test_v29 بيحرسه."""
+def sign(scan_key, tool, domain, chat_id, ts, profile=None):
+    """توقيع طلب الفحص — نسخ حرفي لمنطق التوقيع في bot.py
+    (dispatch): HMAC-SHA256 بمفتاح SCAN_KEY وhexdigest.
+    v79: وضع full بيوقّع بخمس خانات 'tool|domain|chat|ts|profile'
+    (البروفايل جوه التوقيع، والافتراضي standard) — المشغّل ده
+    بيبعت full بس، فلازم يمشي على العقد الجديد وإلا scan.yml
+    هيرفض جولاته الأسبوعية. أي تغيير هنا بيكسر التحقق في
+    scan.yml — اختبار التطابق في test_v29 بيحرسه."""
+    if tool == 'full':
+        prof = profile or 'standard'
+        return hmac.new(
+            scan_key.encode(),
+            ('%s|%s|%s|%s|%s' % (tool, domain, chat_id, ts, prof)).encode(),
+            hashlib.sha256).hexdigest()
     return hmac.new(
         scan_key.encode(),
         ('%s|%s|%s|%s' % (tool, domain, chat_id, ts)).encode(),
         hashlib.sha256).hexdigest()
 
 
+def sign2(scan_key, tool, domain, chat_id, ts, profile=None,
+          hosts_csv='', wapiti_active='off', wapiti_auth=''):
+    """توقيع السلامة المستقل sig2 — نسخ حرفي لعقد bot.py
+    (sensitive_sig) من v80.1: بيغطي المدخلات الحساسة اللي بره
+    التوقيع الأساسي (hosts وwapiti_active) بنفس الصيغة
+    'sig2|tool|domain|chat|ts[|profile]|hosts|wapiti|auth'.
+    المشغّل بيبعت hosts فاضية وwapiti مقفول وعلامة تصريح
+    فاضية دايمًا، فتوقيعه ثابت ومعروف."""
+    parts = ['sig2', tool, domain, str(chat_id), str(ts)]
+    if tool == 'full':
+        parts.append(profile or 'standard')
+    parts += [hosts_csv or '', wapiti_active or 'off', wapiti_auth or '']
+    return hmac.new(
+        scan_key.encode(), '|'.join(parts).encode(),
+        hashlib.sha256).hexdigest()
+
+
 def build_dispatch(repo, domain, chat_id, scan_key, ts):
     """(مسار API, حمولة JSON) لطلب workflow_dispatch بتاع
-    scan.yml بأداة full لدومين واحد — نفس حمولة bot.dispatch."""
+    scan.yml بأداة full لدومين واحد — نفس حمولة bot.dispatch
+    بالحرف (بما فيها مدخل profile من v79 وsig2 من v80.1)."""
     ts = str(ts)
     payload = {'ref': 'main',
                'inputs': {'tool': 'full', 'domain': domain,
                           'chat': str(chat_id), 'ts': ts,
                           'sig': sign(scan_key, 'full', domain,
-                                      chat_id, ts)}}
+                                      chat_id, ts),
+                          'profile': 'standard',
+                          # v80: نفس عقد البوت بالحرف — وحدات
+                          # Wapiti النشطة مقفولة دايمًا من المشغّل
+                          'wapiti_active': 'off',
+                          # v80: المشغّل ملوش وصول لقاعدة اعتمادات
+                          # البوت — نطاقه الأبيكس بس (fail-closed)
+                          'hosts': '',
+                          # v80.1: توقيع سلامة المدخلات الحساسة
+                          # بنفس عقد البوت (hosts فاضية + off)
+                          'sig2': sign2(scan_key, 'full', domain,
+                                        chat_id, ts)}}
     return ('/repos/%s/actions/workflows/scan.yml/dispatches' % repo,
             payload)
 

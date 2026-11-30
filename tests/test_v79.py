@@ -17,7 +17,11 @@
    كلهم.
 د) ثوابت متعمدة: مهلة البوت للشامل ومهلة الوظيفة زي ما هي
    (9900 ثانية / 150 دقيقة) — البروفايلات بتقلل الشغل نفسه مش
-   بتزوّد المهلات.
+   بتزوّد المهلات. و(v80) نسخة الشجرة من الـ workflow متزامنة
+   بايت ببايت مع المحضّرة (فيها profile بنفس إعداداته بالظبط)،
+   واتفاق كامل بين أسماء مدخلات البوت والمدخلات المعلنة في
+   الـ workflow — مفيش مدخل بيتبعت مش معلن، ومفيش مدخل معلن
+   البوت مش بيبعته في وضع ما.
 """
 import hashlib
 import hmac as hmac_mod
@@ -155,8 +159,26 @@ check('د: مهلة البوت للفحص الشامل زي ما هي (9900)',
 check('د: مهلة وظيفة scan زي ما هي (150 دقيقة)',
       scan['timeout-minutes'] == 150)
 tree_wf = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'), encoding='utf-8').read()
-check('د: نسخة الشجرة من الـ workflow لسه على حالة v74 (التثبيت منفصل)',
-      'profile' not in tree_wf.split('workflow_dispatch')[1].split('permissions')[0])
+check('د: نسخة الشجرة من الـ workflow مطابقة للمحضّرة بايت ببايت (تزامن v80 الكامل)',
+      tree_wf == wf)
+tree_inputs = yaml.safe_load(tree_wf)[True]['workflow_dispatch']['inputs']
+check('د: profile موجود في نسخة الشجرة وبنفس إعدادات المحضّرة بالظبط (وصف/افتراضي/إلزامية)',
+      tree_inputs.get('profile') == inputs['profile']
+      and tree_inputs['profile']['default'] == 'standard'
+      and tree_inputs['profile']['required'] is False)
+captured.clear()
+bot.dispatch('full', D, 123, 42)
+full_names = set(captured['inputs'])
+captured.clear()
+bot.dispatch('nuclei', D, 123, 42)
+other_names = set(captured['inputs'])
+declared = set(inputs)
+check('د: اتفاق البوت والـ workflow — كل اللي البوت بيبعته معلن، وكل معلن بيتبعت في وضع ما',
+      full_names | other_names == declared
+      and full_names <= declared and other_names <= declared,
+      str((sorted(full_names), sorted(other_names), sorted(declared))))
+check('د: وضع full بيبعت كل المدخلات المعلنة في الـ workflow بالظبط',
+      full_names == declared, str(sorted(full_names)))
 
 print()
 if FAIL:

@@ -335,7 +335,7 @@ def part2():
     wf = yaml.safe_load(wf_text)
     check('workflow v2: YAML سليم وشغلانتين (scan/code)', {'scan', 'code'} <= set(wf['jobs']))  # v4: اتضافت identity/watch
     inputs = wf[True]['workflow_dispatch']['inputs']
-    check('workflow v2: الـ inputs زي v1 بالظبط', set(inputs) == {'tool', 'domain', 'chat', 'ts', 'sig'})
+    check('workflow v2: الـ inputs اتطورت بعقود موثقة (v1 الخمسة + profile بتاع v79 + wapiti_active وhosts بتوع v80 + sig2 بتاع v80.1 — نسخة الشجرة متزامنة)', set(inputs) == {'tool', 'domain', 'chat', 'ts', 'sig', 'profile', 'wapiti_active', 'hosts', 'sig2'})
     for pat, label in [
         ('guard.py', 'استدعاء حارس SSRF'),
         ('المرحلة 1 من 5', 'تنبيه مرحلة الاستطلاع'),
