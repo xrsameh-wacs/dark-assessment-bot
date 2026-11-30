@@ -119,8 +119,14 @@ TOOL_NAMES['darkradar'] = '🧅 رادار الويب المظلم (مصطلحك
 TOOL_NAMES['dorkhunt'] = '🎯 صيّاد الأصول بالدوركس (حزم دوركس على دوميناتك المعتمدة بـ/approve بس)'
 TOOL_NAMES['archivehunt'] = '📚 بحث الأرشيفات والمكتبات (مصطلحك في archive.org وOpen Library — بيانات وصفية بس)'
 TOOL_NAMES['torrentradar'] = '🧲 رادار التورنت والمشاركة (مصطلحك في فهارس التورنت العامة — بيانات وصفية بس)'
-TIMEOUTS = {'full': 7200, 'code': 7200, 'content': 2400, 'jsdeep': 2700, 'cloud': 1800, 'harvester': 1200, 'reconx': 3600, 'identity': 3600, 'numbers': 3600, 'leaks': 1800, 'selfreport': 7200, 'expiry': 1800, 'lookalike': 3600, 'stack': 1800, 'nightwatch': 1800, 'namewatch': 1800, 'impersonate': 3600, 'pastewatch': 1800, 'investigate': 7200, 'docwatch': 1800, 'asm': 3600, 'exposure': 1800, 'apicheck': 1800, 'sessioncheck': 1800, 'jssecrets': 1800, 'sast': 3600, 'xsearch': 3600, 'pastesearch': 1800, 'codesearch': 1800, 'tgradar': 1800, 'deletedhunt': 1800, 'socialradar': 1800, 'openhunt': 1800, 'deepask': 3600, 'darkradar': 1800, 'dorkhunt': 1800, 'archivehunt': 1800, 'torrentradar': 1800, 'ransom': 1800, 'watch': 1200, 'masscan': 1200}  # ثواني — الافتراضي تحت
-DEFAULT_TIMEOUT = 1800
+TIMEOUTS = {'full': 9900, 'code': 11700, 'content': 9900, 'jsdeep': 9900, 'cloud': 9900, 'harvester': 9900, 'reconx': 9900, 'identity': 4500, 'numbers': 4500, 'leaks': 4500, 'selfreport': 8100, 'expiry': 2700, 'lookalike': 4500, 'stack': 2700, 'nightwatch': 2700, 'namewatch': 2700, 'impersonate': 8100, 'pastewatch': 2700, 'investigate': 8100, 'docwatch': 2700, 'asm': 4500, 'exposure': 2700, 'apicheck': 2700, 'sessioncheck': 2700, 'jssecrets': 2700, 'sast': 4500, 'xsearch': 4500, 'pastesearch': 2700, 'codesearch': 2700, 'tgradar': 2700, 'deletedhunt': 2700, 'socialradar': 2700, 'openhunt': 2700, 'deepask': 2700, 'darkradar': 2700, 'dorkhunt': 2700, 'archivehunt': 2700, 'torrentradar': 2700, 'ransom': 2700, 'watch': 2700, 'masscan': 9900}  # ثواني — الافتراضي تحت
+# v74: كل مهلة هنا = مهلة وظيفة الـ workflow بتاعتها (timeout-minutes)
+# + ٩٠٠ ثانية هامش. قبل كده مهلات البوت كانت أقل بكتير من مهلات
+# GitHub (الافتراضي ١٨٠٠ث قصاد ٩٠٠٠ث لفحص الموقع)، ففحص شرعي لسه
+# شغال كان بيتموسم «timeout» عند البوت وهو بيكمل ويسلّم نتيجته
+# عادي — والأسوأ إن إعادة تحقق معلّقة كانت بتتقفل «مش قادر أحدد»
+# نهائيًا على المهلة دي.
+DEFAULT_TIMEOUT = 9900
 
 DOMAIN_RE = re.compile(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 REPO_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
@@ -704,6 +710,11 @@ def get_job(jid):
 
 
 def list_jobs(user_id, limit=10):
+    # v74: الاستعادة من GitHub بتتنده من نقطة القراءة المشتركة دي
+    # (و/latest_job بيعدي عليها) مش من _diff_eligible بس — قبل كده
+    # /jobs و/status و/report كانوا بيقولوا «مفيش» بعد أي إعادة
+    # تشغيل لحد ما أمر مقارنة يتشغل الأول.
+    recover_history(user_id)
     with _db_lock:
         conn = db()
         rows = conn.execute('SELECT id,user_id,chat_id,kind,target,status,created,run_id FROM jobs WHERE user_id=? ORDER BY id DESC LIMIT ?',
@@ -1073,6 +1084,24 @@ def run_execreport(chat_id, user_id):
                   'غير ما تطلبه.')
 
 
+def _claim_run(jid, rid):
+    """حجز تشغيلة لشغلانة ذريًا: التحديث بيتم بس لو الشغلانة لسه من
+    غير run_id والتشغيلة مش محجوزة لشغلانة تانية. قبل v74 كان
+    الربط قراءة-وبعدين-كتابة من غير قفل بيجمع الخطوتين، وخيطين
+    بيكنسوا في نفس اللحظة (الخادم متعدد الخيوط) كان ممكن يخطفوا
+    نفس التشغيلة أو يبدّلوا تشغيلتين بين شغلانتين."""
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'UPDATE jobs SET run_id=? WHERE id=? AND run_id IS NULL '
+            'AND NOT EXISTS (SELECT 1 FROM jobs WHERE run_id=?)',
+            (rid, jid, rid))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
 def resolve_run(job):
     """محاولة معرفة run_id بتاع تشغيلة الشغلانة من قائمة تشغيلات الـ workflow.
 
@@ -1082,34 +1111,54 @@ def resolve_run(job):
     تفضل «dispatched» للأبد و/diff و/whatif و/map يقولوا «مفيش فحص
     مكتمل». دلوقتي: آخر ١٠٠ تشغيلة، وبنختار أقرب تشغيلة لوقت إنشاء
     الشغلانة جوه نافذة [الإنشاء −١٢٠ث، الإنشاء +٩٠٠ث]، وبنتخطى أي
-    تشغيلة مسجلة أصلًا على شغلانة تانية."""
+    تشغيلة مسجلة أصلًا على شغلانة تانية.
+
+    إصلاح v74: الاختيار بقى بالأقرب زمنيًا فعلًا (مش الأقدم في
+    النافذة) مع جزاء للي اتعملت قبل الشغلانة، والحجز ذري
+    (_claim_run)، ولو التشغيلة وقعت بره أحدث ١٠٠ بنعمل بحث موجّه
+    بنطاق إنشاء حوالين الشغلانة بدل ما تفضل timeout للأبد."""
     if job[7]:
         return job[7]
+
+    def _try(runs_list):
+        claimed = set()
+        with _db_lock:
+            conn = db()
+            claimed = {r[0] for r in conn.execute(
+                'SELECT run_id FROM jobs WHERE run_id IS NOT NULL AND id != ?',
+                (job[0],)).fetchall()}
+            conn.close()
+        cands = []
+        for run in runs_list:
+            if run.get('id') in claimed:
+                continue
+            try:
+                created = datetime.strptime(run['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
+            except Exception:
+                continue
+            if job[6] - 120 <= created <= job[6] + 900:
+                score = abs(created - job[6]) + (300 if created < job[6] else 0)
+                cands.append((score, run['id']))
+        cands.sort()
+        for _score, rid in cands:
+            if _claim_run(job[0], rid):
+                return rid
+        return None
+
     data = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs?event=workflow_dispatch&per_page=100' % GH_REPO)
     if not data:
         return None
-    claimed = set()
-    with _db_lock:
-        conn = db()
-        claimed = {r[0] for r in conn.execute(
-            'SELECT run_id FROM jobs WHERE run_id IS NOT NULL AND id != ?',
-            (job[0],)).fetchall()}
-        conn.close()
-    best = None
-    for run in data.get('workflow_runs', []):
-        if run.get('id') in claimed:
-            continue
-        try:
-            created = datetime.strptime(run['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
-        except Exception:
-            continue
-        if job[6] - 120 <= created <= job[6] + 900:
-            if best is None or created < best[0]:
-                best = (created, run['id'])
-    if best is None:
-        return None
-    set_job(job[0], run_id=best[1])
-    return best[1]
+    rid = _try(data.get('workflow_runs', []))
+    if rid:
+        return rid
+    fmt = '%Y-%m-%dT%H:%M:%SZ'
+    lo = datetime.fromtimestamp(job[6] - 300, timezone.utc).strftime(fmt)
+    hi = datetime.fromtimestamp(job[6] + 1800, timezone.utc).strftime(fmt)
+    rng = urllib.parse.quote('%s..%s' % (lo, hi), safe='')
+    data2 = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs?event=workflow_dispatch&per_page=100&created=%s' % (GH_REPO, rng))
+    if data2:
+        return _try(data2.get('workflow_runs', []))
+    return None
 
 
 def run_status(run_id):
@@ -1196,6 +1245,10 @@ def run_files(run_id):
         print('run_files %s: %s' % (run_id, out['error']), file=sys.stderr)
         return out
     _artifact_cache[run_id] = out
+    # سقف للذاكرة: الكاش كان بيحتفظ بملفات كل تشغيلة (PDF وصوت
+    # بايتات) طول عمر العملية على خطة مجانية — ١٠ تشغيلات أحدث تكفي.
+    while len(_artifact_cache) > 10:
+        _artifact_cache.pop(next(iter(_artifact_cache)))
     return out
 
 
@@ -8586,7 +8639,7 @@ def dashboard_local_lines(user_id):
             conn = db()
             row = conn.execute('SELECT best, rounds FROM quiz_scores WHERE user_id=?',
                                (user_id,)).fetchone()
-            vpend = conn.execute("SELECT COUNT(*) FROM verifications WHERE user_id=? AND status NOT IN ('checked')",
+            vpend = conn.execute("SELECT COUNT(*) FROM verifications WHERE user_id=? AND status='pending'",
                                  (user_id,)).fetchone()
             conn.close()
         if row:
@@ -12341,7 +12394,20 @@ def start_torrentradar_scan(chat_id, user_id, target):
 # في فحص لاحق ميعملش «جديد + اختفى» وهمي. الحد الصادق: لو صياغة
 # عنوان نتيجة اتغيرت بين نسخ الماسحات، النتيجة هتظهر «اتصلحت» +
 # «ظهرت جديدة» بدل «اتغيرت» — موثّق في TESTS-V15.md.
-DIFF_EXCLUDED_KINDS = ('numbers', 'leaks', 'selfreport', 'identity', 'code', 'xsearch', 'pastesearch', 'codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar')
+DIFF_EXCLUDED_KINDS = ('numbers', 'leaks', 'selfreport', 'identity', 'code', 'xsearch', 'pastesearch', 'codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar',
+                       # v74: «watch» لقطة مراقبة مش فحص موقع (تعليق v26
+                       # نفسه بيقول كده)، والباقي أنواع وظائفها أصلًا
+                       # مبتطلعش findings.json (مفيش خطوة رفع artifact)
+                       # — وجودهم كان بيخلي /whatif و/map يعلنوا آخر
+                       # «فحص» فاضي أو «ملفاته انتهت» وهو مفيش ملفات
+                       # اتعملت أصلًا.
+                       'watch', 'expiry', 'lookalike', 'exposure', 'apicheck', 'sessioncheck', 'jssecrets', 'sast')
+# أنواع نتيجتها رسالة حالة على تيليجرام بس — وظائفها في scan.yml
+# مفيهاش خطوة رفع artifact، فمفيش ملف تقرير محفوظ لها أبدًا.
+NO_ARTIFACT_KINDS = ('expiry', 'lookalike', 'stack', 'nightwatch',
+                     'namewatch', 'impersonate', 'pastewatch', 'docwatch',
+                     'investigate', 'asm', 'exposure', 'apicheck',
+                     'sessioncheck', 'jssecrets', 'sast', 'ransom')
 DIFF_SEV_RANK = {'حرجة': 5, 'عالية': 4, 'متوسطة': 3, 'منخفضة': 2, 'معلوماتية': 1}
 DIFF_PAGE_LINES = 10
 
@@ -12483,7 +12549,119 @@ def _diff_scan_findings(files):
     return [f for f in fl if isinstance(f, dict)]
 
 
-_history_recovered = False
+_history_recovered_at = 0
+
+# أوضاع اعتمادها في approvals «مفتاح وضع» ثابت مش دومين
+# (save_approval(tool) وقت الإرسال) — استعادتها من تشغيلة مكتملة
+# عادلة: التشغيلة مكانتش هتتبعت أصلًا من غير الاعتماد ده.
+_MODE_APPROVAL_KEYS = ('numbers', 'leaks', 'selfreport', 'investigate',
+                       'xsearch', 'pastesearch', 'codesearch', 'tgradar',
+                       'deletedhunt', 'socialradar', 'openhunt', 'deepask',
+                       'darkradar', 'archivehunt', 'torrentradar')
+# أنواع ليها findings.json بس مش في TOOL_NAMES (متابعات) — سجلها
+# بيتسترجع بنفس الأدلة من غير ما تدخل مقارنات فحوص المواقع.
+_RECOVER_EXTRA_KINDS = ('stack', 'nightwatch', 'namewatch', 'impersonate',
+                        'pastewatch', 'docwatch', 'asm', 'ransom')
+
+
+def _recovered_approvals(conn, user_id, tool, fj_domain, created):
+    """بيسجل في approvals المفاتيح اللي تشغيلة مسترجعة بتثبتها فعلًا.
+
+    قبل v74 كان أي نوع مش مستبعد بياخد fj['domain'] حرفيًا كمفتاح
+    اعتماد — فبيتصنع مفاتيح زبالة (زي «track:a.com,b.com» من
+    expiry/lookalike) بتظهر في /dashboard و/map وبتتغذى لـ
+    nightwatch، وأوضاع مفاتيحها الثابتة (أرقام/تسريبات/بحث...)
+    مكانتش بتتسترجع خالص فاعتمادها بيضيع مع كل إعادة تشغيل."""
+    keys = []
+    if tool in _MODE_APPROVAL_KEYS:
+        keys.append(tool)
+    elif tool == 'identity':
+        # مفتاح اعتماد الهوية هو الهدف نفسه (اسم/رقم) وfindings
+        # شايلاه في domain — دليل نضيف.
+        if fj_domain:
+            keys.append(fj_domain)
+    elif tool in ('code', 'sast'):
+        if fj_domain and REPO_RE.match(fj_domain):
+            keys.append(fj_domain)
+    elif tool == 'dorkhunt':
+        # summarize بيشيل بادئة dk: — فـ domain هو الدومين المعتمد
+        d = (fj_domain or '').strip().lower()
+        if DOMAIN_RE.match(d):
+            keys.append(d)
+    elif tool in ('expiry', 'lookalike'):
+        raw = fj_domain or ''
+        if raw.startswith('track:'):
+            raw = raw[len('track:'):]
+        for part in raw.split(','):
+            d = part.strip().lower()
+            if DOMAIN_RE.match(d):
+                keys.append(d)
+    elif tool not in DIFF_EXCLUDED_KINDS and tool not in _RECOVER_EXTRA_KINDS:
+        d = (fj_domain or '').strip().lower()
+        if DOMAIN_RE.match(d):
+            keys.append(d)
+    for k in keys:
+        conn.execute('INSERT OR IGNORE INTO approvals VALUES(?,?,?,?)',
+                     (k, user_id, 'attestation', created))
+
+
+def _gh_intel_file(name):
+    """قراءة ملف حالة من برانش intel-data بنفس توكن GitHub الموجود
+    (Contents API) — من غير أسرار أو خدمات جديدة. أي فشل = None."""
+    data = gh('GET', '/repos/%s/contents/%s?ref=intel-data'
+              % (GH_REPO, name))
+    if not data or not data.get('content'):
+        return None
+    try:
+        return json.loads(base64.b64decode(
+            data['content']).decode('utf-8'))
+    except Exception:
+        return None
+
+
+def _recover_watch_approvals(user_id):
+    """استرجاع اعتمادات دومينات من ملفات المتابعة على intel-data.
+
+    الدومين المسجل في nightwatch/expiry/lookalike/asm عدى بوابة
+    الاعتماد وقت تسجيله، والملفات دي دائمة عند GitHub — فهي دليل
+    الاعتماد اللي بيعيش بعد مسح bot.db (حتى بره نافذة الـ ٩٠ يوم
+    بتاعة الـ artifacts). بتتنده من recover_history، وفشلها صامت."""
+    if user_id != OWNER_ID:
+        return 0
+    added = 0
+    try:
+        with _db_lock:
+            conn = db()
+            for name in ('nightwatch.json', 'expiry-watch.json',
+                         'lookalike-watch.json'):
+                data = _gh_intel_file(name)
+                watched = data.get('watched') if isinstance(data, dict) else None
+                if isinstance(watched, dict):
+                    for d in watched:
+                        dl = str(d).strip().lower()
+                        if DOMAIN_RE.match(dl):
+                            cur = conn.execute(
+                                'INSERT OR IGNORE INTO approvals '
+                                'VALUES(?,?,?,?)',
+                                (dl, user_id, 'attestation',
+                                 int(time.time())))
+                            added += cur.rowcount
+            data = _gh_intel_file('asm-state.json')
+            targets = data.get('targets') if isinstance(data, dict) else None
+            if isinstance(targets, list):
+                for d in targets:
+                    dl = str(d).strip().lower()
+                    if DOMAIN_RE.match(dl):
+                        cur = conn.execute(
+                            'INSERT OR IGNORE INTO approvals '
+                            'VALUES(?,?,?,?)',
+                            (dl, user_id, 'attestation', int(time.time())))
+                        added += cur.rowcount
+            conn.commit()
+            conn.close()
+    except Exception as exc:
+        print('recover watch approvals: %s' % exc, file=sys.stderr)
+    return added
 
 
 def recover_history(user_id):
@@ -12499,16 +12677,29 @@ def recover_history(user_id):
     بتاعها (الدومين + الأداة) وبنسجل شغلانة done بـ run_id جاهز.
     فحص موقع مسترجع بيرجع معاه اعتماد دومينه (التشغيلة نفسها دليل
     إن الاعتماد حصل قبل الفحص). بتشتغل مرة واحدة لكل عملية،
-    للمالك بس، وأي فشل فيها صامت — الاستعلام الأصلي يكمل عادي."""
-    global _history_recovered
-    if _history_recovered or user_id != OWNER_ID:
+    للمالك بس، وأي فشل فيها صامت — الاستعلام الأصلي يكمل عادي.
+
+    توسيع v74 (تدقيق شامل): (١) الخنق بقى طابع زمني ٦٠٠ث وبيتسجل
+    بعد نجاح الجلب بس — فشل عابر في v72 كان بيقفل الاستعادة طول
+    عمر العملية. (٢) الاختيار بقى أحدث ٦٠ تشغيلة (v72 كانت بتدخل
+    أقدم ٣٠ وتسيب الأحدث)، والإدخال تصاعدي عشان ترتيب /jobs.
+    (٣) حالة الشغلانة من conclusion التشغيلة (فاشلة بتتسجل فاشلة
+    مش done). (٤) الاعتمادات بتتسترجع بخريطة نوع→مفتاح موثقة
+    (_recovered_approvals) + اعتمادات المتابعات من intel-data.
+    (٥) بتتنده من نقاط القراءة المشتركة (list_jobs/
+    list_approved_domains) مش من _diff_eligible بس."""
+    global _history_recovered_at
+    if user_id != OWNER_ID:
         return 0
-    _history_recovered = True
+    now = time.time()
+    if _history_recovered_at and now - _history_recovered_at < 600:
+        return 0
     try:
         data = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs'
                   '?event=workflow_dispatch&per_page=100' % GH_REPO)
         if not data:
             return 0
+        _history_recovered_at = now
 
         def _cts(run):
             try:
@@ -12520,6 +12711,8 @@ def recover_history(user_id):
 
         runs = [r for r in data.get('workflow_runs', [])
                 if r.get('status') == 'completed']
+        runs.sort(key=_cts, reverse=True)
+        runs = runs[:60]
         runs.sort(key=_cts)
         with _db_lock:
             conn = db()
@@ -12530,7 +12723,7 @@ def recover_history(user_id):
         inserted = 0
         for run in runs:
             rid = run.get('id')
-            if not rid or rid in known or inserted >= 30:
+            if not rid or rid in known:
                 continue
             files = run_files(rid)
             fj = (files or {}).get('findings_json')
@@ -12538,23 +12731,24 @@ def recover_history(user_id):
                 continue
             domain = fj.get('domain')
             tool = fj.get('tool')
-            if not domain or tool not in TOOL_NAMES:
+            if not domain or (tool not in TOOL_NAMES
+                              and tool not in _RECOVER_EXTRA_KINDS):
                 continue
+            status = ('done' if run.get('conclusion')
+                      in ('success', 'skipped') else 'failed')
             created = int(_cts(run)) or int(time.time())
             with _db_lock:
                 conn = db()
                 conn.execute(
                     'INSERT INTO jobs(user_id,chat_id,kind,target,status,'
                     'created,run_id) VALUES(?,?,?,?,?,?,?)',
-                    (user_id, user_id, tool, domain, 'done', created, rid))
-                if tool not in DIFF_EXCLUDED_KINDS:
-                    conn.execute(
-                        'INSERT OR IGNORE INTO approvals VALUES(?,?,?,?)',
-                        (domain, user_id, 'attestation', created))
+                    (user_id, user_id, tool, domain, status, created, rid))
+                _recovered_approvals(conn, user_id, tool, domain, created)
                 conn.commit()
                 conn.close()
             known.add(rid)
             inserted += 1
+        _recover_watch_approvals(user_id)
         return inserted
     except Exception as exc:
         print('recover_history: %s' % exc, file=sys.stderr)
@@ -13039,7 +13233,11 @@ def check_verification(cb, chat_id, user_id, vid):
         return
     swept = sweep_job(njob)
     status = swept[5]
-    if status == 'dispatched':
+    if status in ('dispatched', 'timeout'):
+        # timeout هنا مهلة بوت بس: التشغيلة ممكن تكون كملت عند
+        # GitHub وsweep لاحق يرجعها done — إغلاق التحقق «مش قادر
+        # أحدد» نهائيًا عليها (سلوك ما قبل v74) كان بيضيّع تحقق
+        # شغال فعلًا وممنوع يتعاد فحصه بعد الإغلاق.
         answer_cb(cb['id'], 'إعادة الفحص لسه شغالة ⏳')
         send(chat_id, '⏳ إعادة الفحص (شغلانة #%d) لسه شغالة — استناها '
                       'تخلص وجرّب «افحص النتيجة» تاني من /verify.' % v[4])
@@ -13985,6 +14183,7 @@ _GRADE_MEMO = {}
 
 def list_approved_domains(user_id):
     """كل دومينات المستخدم المعتمدة (جدول approvals) مرتبة أبجديًا."""
+    recover_history(user_id)
     with _db_lock:
         conn = db()
         rows = conn.execute(
@@ -15328,6 +15527,16 @@ def handle_command(chat_id, user_id, text):
         j = latest_job(user_id)
         if not j:
             send(chat_id, 'مفيش فحوصات لسه عشان أبعت تقريرها.')
+            return
+        if j[3] in NO_ARTIFACT_KINDS:
+            # النوع ده نتيجته وصلت كرسالة وقت ما خلصت — مفيش ملف
+            # تقرير محفوظ عند GitHub أصلًا (مش «انتهت مدته»).
+            send(chat_id, 'آخر حاجة عملتها (%s على %s) نتيجتها وصلتك '
+                          'كرسالة وقت ما خلصت — النوع ده مبيطلعش ملف '
+                          'تقرير محفوظ، فمفيش ملف أبعته من /report. '
+                          'لو عايز تقرير في ملف، اعمل فحص موقع (/scan) '
+                          'أو فحص كود (/code).'
+                          % (TOOL_NAMES.get(j[3], j[3]), j[4]))
             return
         j = sweep_job(j)
         rid = resolve_run(j)

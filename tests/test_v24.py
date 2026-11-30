@@ -380,8 +380,10 @@ with tempfile.TemporaryDirectory() as td:
           '/stack' in B.HELP
           and ('🛡️ تنبيهات ثغرات تقنياتي', ('cmd', '/stack')) in B.SEC_ACT['web']
           and 'منتج' in B.target_label('stack', 'track:wordpress@6.4.2,nginx'))
+    # v74 adaptation (AUDIT-V74.md): مهلة stack بقت مهلة وظيفتها
+    # (30 دقيقة) + 900ث هامش زي باقي المهلات.
     check('التصميم الموثق: stack مش وضع فحص في TOOL_NAMES (زي /diff)',
-          'stack' not in B.TOOL_NAMES and B.TIMEOUTS.get('stack') == 1800)
+          'stack' not in B.TOOL_NAMES and B.TIMEOUTS.get('stack') == 2700)
     _rows, elig = B._diff_eligible(OWNER)
     check('شغلانات stack نفسها مش بتتحسب فحوصات مواقع في الاستخراج/الفرق',
           all(j[3] != 'stack' for j in elig))
@@ -422,8 +424,8 @@ try:
     # 'investigate' job joined scan.yml — the job count grew by that one.
     # v37 adaptation (documented in TESTS-V37.md): the dedicated
     # 'docwatch' job joined scan.yml — the count grew by that one.
-    check('الـ workflows YAML سليم والوظائف موجودة (16 في scan)',
-          'stack' in d1['jobs'] and len(d1['jobs']) == 16
+    check('الـ workflows YAML سليم والوظائف موجودة (35 في scan)',
+          'stack' in d1['jobs'] and len(d1['jobs']) == 35
           and 'cvewatch' in d2['jobs'])
 except ImportError:
     check('الـ workflows YAML سليم والوظائف موجودة (10 في scan)',

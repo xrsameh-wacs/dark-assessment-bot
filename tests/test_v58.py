@@ -285,7 +285,7 @@ with tempfile.TemporaryDirectory() as td:
         check('مصنّف البوت: %r → %s' % (raw, kind), cb_ and cb_['kind'] == kind, cb_)
     check('parse البوت', B.parse_xsearch_target('xs:d:example.com') == ('domain', 'example.com'))
     check('التوصيلات كاملة', 'xsearch' in B.TOOL_NAMES and 'xsearch' in B.MODE_CARD
-          and B.MODE_SECTION.get('xsearch') == 'identity' and B.TIMEOUTS.get('xsearch') == 3600
+          and B.MODE_SECTION.get('xsearch') == 'identity' and B.TIMEOUTS.get('xsearch') == 4500
           and '/xsearch' in B.HELP)
     sec_btns = [x[0] for x in B.SEC_ACT['identity']]
     check('زرار القسم موجود', any('البحث الخارق' in x for x in sec_btns), sec_btns[-2:])

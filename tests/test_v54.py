@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory() as td:
     check('دومين معتمد: إرسال apicheck', disps == [('apicheck', 'example.com')], disps)
     check('TOOL_NAMES/MODE_CARD/TIMEOUTS/SEC_ACT',
           'apicheck' in B.TOOL_NAMES and 'apicheck' in B.MODE_CARD
-          and B.TIMEOUTS.get('apicheck') == 1800
+          and B.TIMEOUTS.get('apicheck') == 2700
           and B.MODE_SECTION.get('apicheck') == 'watch'
           and any(v == 'apicheck' for _l, (_k, v) in B.SEC_ACT['watch']))
     check('HELP فيه /apicheck', '/apicheck <دومين>' in B.HELP)

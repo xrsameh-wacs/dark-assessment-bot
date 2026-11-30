@@ -101,7 +101,13 @@ def main():
         rid, {'findings_json': None, 'error': 'x'})
 
     # القاعدة فاضية تمامًا (زي ما بعد أي نشر على Render)
-    check('مفيش شغلانات قبل الاسترجاع', bot.list_jobs(123) == [])
+    # v74: list_jobs نفسها بقت بتستدعي الاستعادة تصميميًا
+    # (B-05) — فالفراغ بيتقاس على الجدول مباشرة قبل أي قراءة.
+    with bot._db_lock:
+        _c = bot.db()
+        _n0 = _c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]
+        _c.close()
+    check('مفيش شغلانات قبل الاسترجاع', _n0 == 0)
 
     _rows, elig = bot._diff_eligible(123)
     check('فحص الموقع المسترجع بقى مؤهل (سيناريو /whatif)',

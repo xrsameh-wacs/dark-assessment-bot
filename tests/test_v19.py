@@ -416,7 +416,10 @@ check('scan.yml: الوظيفة العامة بتستبعد expiry',
 # the tool description the same way.
 # v37 adaptation (documented in TESTS-V37.md): 'docwatch' joined
 # the tool description the same way.
-check('scan.yml: وصف الأدوات بيذكر expiry', 'selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch' in scan_yml)
+# v74 adaptation (AUDIT-V74.md): وصف الأدوات الحي بيعدّ كل
+# الأدوات بس مش بنفس الترتيب المتجاور القديم (دخلت أدوات
+# v46–v70 بين docwatch وwatch) — الفحص بقى على سطر الوصف نفسه.
+check('scan.yml: وصف الأدوات بيذكر expiry', 'expiry' in next(l for l in scan_yml.splitlines() if 'description: recon' in l))
 check('scan.yml: تسجيل الأساس expiry-watch.json على intel-data',
       'expiry_track.py register' in scan_yml and 'expiry-watch.json' in scan_yml
       and 'HEAD:intel-data' in scan_yml)

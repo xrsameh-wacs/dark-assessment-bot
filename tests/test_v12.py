@@ -207,9 +207,9 @@ with tempfile.TemporaryDirectory() as td:
           and not (B.clean_leaks_target('\n'.join('user%d@example.com' % i for i in range(10))) or {})['too_many'])
 
     # ------------------------------------------------------ التوصيل --
-    check('v12: الوضع leaks موجود ومربوط بقسم الهوية ومهلته 1800',
+    check('v12: الوضع leaks موجود ومربوط بقسم الهوية ومهلته 4500',
           'leaks' in B.TOOL_NAMES and B.MODE_SECTION.get('leaks') == 'identity'
-          and B.TIMEOUTS.get('leaks') == 1800)
+          and B.TIMEOUTS.get('leaks') == 4500)
     card = B.tool_card_text('leaks')
     check('v12: البطاقة صادقة: الحد 10 + XposedOrNot + HIBP «مش مفعّلة» + مفيش قيم',
           '10 معرّفات' in card and 'XposedOrNot' in card and 'مش مفعّلة' in card

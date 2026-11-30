@@ -462,14 +462,15 @@ check('أسلاك البوت: cfmd مش بيصطدم بأي بادئة تأكي�
       "data == 'cfmd'" in src
       and src.count("== 'cfmd'") == 1)
 check('أسلاك البوت: docwatch خاصية متابعة مش وضع فحص (مش في TOOL_NAMES) وليها مهلة',
-      'docwatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('docwatch') == 1800)
+      'docwatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('docwatch') == 2700)  # v74: مهلة الوظيفة 30د + هامش
 
 scan = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'),
             encoding='utf-8').read()
 check('scan.yml: وظيفة docwatch مخصصة والوظيفة العامة بتستبعدها والتوصيف بيذكرها وبتسجل الأساس',
       "inputs.tool == 'docwatch'" in scan
       and "inputs.tool != 'docwatch'" in scan
-      and 'investigate, docwatch, watch or full' in scan
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'docwatch' in next(l for l in scan.splitlines() if 'description: recon' in l)
       and 'scanner/doc_track.py register' in scan)
 try:
     import yaml
@@ -480,8 +481,8 @@ try:
     yerr = ''
 except Exception as e:  # pragma: no cover
     jobs, dw_jobs, yerr = {}, {}, str(e)
-check('YAML: scan.yml فيه 16 وظيفة ووظيفة docwatch بصلاحية contents: write بس',
-      len(jobs) == 16
+check('YAML: scan.yml فيه 35 وظيفة ووظيفة docwatch بصلاحية contents: write بس',
+      len(jobs) == 35
       and jobs.get('docwatch', {}).get('permissions') == {'contents': 'write'}
       and 'permissions' not in jobs.get('scan', {}), yerr)
 sched = (dw_jobs.get(True) or dw_jobs.get('on') or {}) if dw_jobs else {}

@@ -449,7 +449,8 @@ check('scan.yml: الوظيفة العامة بتستبعد lookalike',
 # the tool description the same way.
 # v37 adaptation (documented in TESTS-V37.md): 'docwatch' joined
 # the tool description the same way.
-check('scan.yml: وصف الأدوات بيذكر lookalike', 'expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, watch' in scan_yml)
+# v74 adaptation (AUDIT-V74.md): زي v19 — الفحص على سطر الوصف.
+check('scan.yml: وصف الأدوات بيذكر lookalike', 'lookalike' in next(l for l in scan_yml.splitlines() if 'description: recon' in l))
 check('scan.yml: تشغيل الفحص + تسجيل الأساس على intel-data',
       'lookalike_check.py run' in scan_yml
       and 'lookalike_track.py register' in scan_yml
@@ -482,8 +483,8 @@ try:
     # 'investigate' job joined scan.yml — the count grew by that one.
     # v37 adaptation (documented in TESTS-V37.md): the dedicated
     # 'docwatch' job joined scan.yml — the count grew by that one.
-    check('الـ workflows YAML سليم والوظائف موجودة (16 في scan)',
-          'lookalike' in d1['jobs'] and len(d1['jobs']) == 16
+    check('الـ workflows YAML سليم والوظائف موجودة (35 في scan)',
+          'lookalike' in d1['jobs'] and len(d1['jobs']) == 35
           and 'lookalike-watch' in d2['jobs'])
 except ImportError:
     check('الـ workflows YAML سليم والوظائف موجودة (10 في scan)',

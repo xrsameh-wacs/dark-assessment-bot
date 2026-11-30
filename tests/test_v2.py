@@ -354,6 +354,7 @@ def part2():
 
     # ---- غياب الأدوات الممنوعة من أسطح التنفيذ ----
     forbidden = ('sqlmap', 'hydra', 'metasploit', 'hashcat', 'msfvenom')
+    import re as _re_wb  # v74: مطابقة بحدود كلمة (تحت)
     for rel in ('.github/workflows/scan.yml', 'bot/bot.py', 'scanner/summarize.py', 'scanner/guard.py'):
         bad_lines = []
         in_doc = False
@@ -363,7 +364,10 @@ def part2():
                 continue
             low = line.lower()
             for w in forbidden:
-                if w in low and not line.strip().startswith('#') and '-etags' not in line and not in_doc:
+                # v74 adaptation (AUDIT-V74.md): حدود كلمة بدل احتواء
+                # حرفي — 'hydra' جوه __UNIVERSAL_DATA_FOR_REHYDRATION__
+                # مش أداة hydra، والاحتواء الحرفي كان بيعلّمها غلط.
+                if _re_wb.search(r'\b' + w + r'\b', low) and not line.strip().startswith('#') and '-etags' not in line and not in_doc:
                     bad_lines.append((ln, w))
             if w == 'john':
                 pass

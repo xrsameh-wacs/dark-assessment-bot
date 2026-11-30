@@ -215,7 +215,7 @@ with tempfile.TemporaryDirectory() as td:
         check('مصنّف البوت: %r → %s' % (raw, kind), cb_ and cb_['kind'] == kind, cb_)
     check('التوصيلات كاملة', 'pastesearch' in B.TOOL_NAMES and 'pastesearch' in B.MODE_CARD
           and B.MODE_SECTION.get('pastesearch') == 'identity'
-          and B.TIMEOUTS.get('pastesearch') == 1800 and '/pastesearch' in B.HELP)
+          and B.TIMEOUTS.get('pastesearch') == 2700 and '/pastesearch' in B.HELP)
     check('وصف الهدف في السجل', 'بحث لصقات' in B.target_label('pastesearch', 'q:example.com'))
 
     B.handle_command(CHAT, OWNER, '/pastesearch')

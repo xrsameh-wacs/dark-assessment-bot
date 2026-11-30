@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_command(CHAT, OWNER, '/sessioncheck example.com')
     check('معتمد: إرسال sessioncheck', disps == [('sessioncheck', 'example.com')], disps)
     check('التوصيلات كاملة', 'sessioncheck' in B.TOOL_NAMES and 'sessioncheck' in B.MODE_CARD
-          and B.MODE_SECTION.get('sessioncheck') == 'watch' and B.TIMEOUTS.get('sessioncheck') == 1800
+          and B.MODE_SECTION.get('sessioncheck') == 'watch' and B.TIMEOUTS.get('sessioncheck') == 2700
           and '/sessioncheck <دومين>' in B.HELP)
 
 wf = open(os.path.join(ROOT, '.github/workflows/scan.yml'), encoding='utf-8').read()

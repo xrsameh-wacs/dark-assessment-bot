@@ -23,7 +23,6 @@
    "match": [
     "anti-csrf",
     "absence of anti-csrf",
-    "csrf token",
     "cross-site request forgery",
     "cross site request forgery"
    ],
@@ -159,7 +158,9 @@
    "id": "cookie-samesite",
    "impact": "تنفيذ طلبات باسم المستخدم من غير علمه على أي إجراء بيغيّر حالة في الموقع.",
    "match": [
-    "samesite"
+    "without samesite",
+    "no samesite",
+    "samesite missing"
    ],
    "title": "كوكي من غير إعداد SameSite مناسب",
    "what": "الكوكي مش محدد له سلوك SameSite، فالمتصفح ممكن يبعته مع طلبات جاية من مواقع تانية حسب إعداداته الافتراضية.",
@@ -235,9 +236,7 @@
     "tlsv1.1",
     "tls 1.1",
     "sslv3",
-    "sslv2",
-    "sslscan",
-    "heartbleed"
+    "sslv2"
    ],
    "title": "بروتوكولات TLS قديمة لسه شغالة",
    "what": "الموقع لسه بيقبل TLS 1.0 أو 1.1 (أو أقدم)، وهي نسخ قديمة فيها ضعف معروف واتشالت من المتصفحات الحديثة.",
@@ -267,8 +266,14 @@
    "id": "dnssec-off",
    "impact": "توجيه الزوار لنسخة مزيفة من الموقع وسرقة بيانات دخولهم.",
    "match": [
-    "securedns",
-    "dnssec"
+    "dnssec off",
+    "dnssec: off",
+    "dnssec missing",
+    "dnssec disabled",
+    "dnssec: false",
+    "dnssec false",
+    "securedns false",
+    "rdap-whois:securedns"
    ],
    "title": "الـ DNSSEC مش مفعّل",
    "what": "دومينك من غير توقيع DNSSEC، فمفيش تحقق تشفيري إن ردود الـ DNS اللي بتوجه الزوار جاية منك فعلاً.",
@@ -309,10 +314,7 @@
     "backup.sql",
     "wp-config",
     "server-status",
-    "config.php.bak",
-    ".sql",
-    "kiterunner",
-    "api route"
+    "config.php.bak"
    ],
    "title": "مسار حساس ظاهر في نتائج فحص المسارات",
    "what": "الأداة لقت رد على مسار حساس (زي .env أو .git أو نسخة احتياطية) — وده محتاج تمييز مهم قبل أي قلق.",
@@ -325,11 +327,9 @@
    "id": "wp-vuln",
    "impact": "حسب نوع الثغرة: من تعديل محتوى الموقع لرفع ملفات وصولاً لاختراق الموقع بالكامل.",
    "match": [
-    "vuln ",
-    "known vulnerability",
+    "🔴",
     "wordpress plugin vulnerability",
     "wordpress theme vulnerability",
-    "wapiti wordpress",
     "wordpress vulnerability"
    ],
    "title": "ثغرة معروفة وموثقة في مكوّن ووردبريس",
@@ -353,20 +353,7 @@
    "cvss": 5.3,
    "retest": "أعد تشغيل WPScan أو WhatWeb بعد التحديث وقارن رقم الإصدار."
   },
-  {
-   "exploit": "من حيث المبدأ: لو الاستكشاف الذاتي (introspection) مفعّل وأذونات الاستعلامات مش مضبوطة، أي حد يقدر يرسم خريطة البيانات المتاحة ويطلب أكتر من اللي المفروض يظهر له.",
-   "fix": "راجع إن مفيش بيانات حساسة بتطلع من الواجهة، واقفل الـ introspection في بيئات الإنتاج لو الـ GraphQL بتاعك انت مش بتاع منصة.",
-   "id": "graphql-exposure",
-   "impact": "كشف بنية البيانات وربما بيانات زيادة عن المصمم. على متاجر Shopify دي واجهة المتجر القياسية العامة ومقصودة للواجهة الأمامية، فخطرها الفعلي محدود ما دامت البيانات المعروضة عامة أصلاً.",
-   "match": [
-    "graphql"
-   ],
-   "title": "نقطة GraphQL مكشوفة",
-   "what": "الأداة لقت واجهة GraphQL شغالة على الموقع (زي /api/graphql) — ودي واجهة استعلامات مرنة للبيانات.",
-   "cvss": 5.3,
-   "retest": "اطلب نقطة GraphQL من غير تسجيل دخول: لازم introspection يبقى مقفول في الإنتاج أو النقطة محمية."
-  },
-  {
+    {
    "exploit": "من حيث المبدأ: كل خدمة ظاهرة هي باب محتمل؛ المهاجم بيبدأ بمعرفة الخدمة وإصدارها وبعدين يدور على ثغرات معروفة للإصدار ده أو إعدادات ضعيفة فيه.",
    "fix": "اقفل أي بورت مش لازم يبقى عام، وحدّث الخدمات الظاهرة، وحط الخدمات الإدارية وراء VPN أو قائمة عناوين مسموحة.",
    "id": "open-ports",
@@ -391,9 +378,7 @@
     "server version disclosure",
     "x-powered-by",
     "version disclosure",
-    "server header disclosure",
-    "whatweb",
-    "server:"
+    "server header disclosure"
    ],
    "title": "كشف معلومات تقنية (إصدارات/طوابع زمنية)",
    "what": "الردود فيها معلومات تقنية زيادة عن اللزوم: إصدار سيرفر أو لغة، أو طوابع زمنية دقيقة من هيدرز الاستجابة.",
@@ -512,12 +497,11 @@
    "cvss": 5.3,
    "title": "مخطط API (Swagger/OpenAPI) مكشوف علناً",
    "match": [
-    "swagger",
-    "openapi",
     "api schema",
-    "schemathesis",
-    "zap-api",
-    "api-scan"
+    "swagger ui",
+    "swagger.json",
+    "openapi.json",
+    "/swagger"
    ],
    "what": "ملف تعريف الـ API (Swagger/OpenAPI) متاح لأي حد من غير تسجيل دخول، فبيكشف كل النقاط والباراميترات ونماذج البيانات.",
    "exploit": "من حيث المبدأ: المهاجم بيقرأ المخطط كأنه خريطة رسمية للنظام، فيعرف النقاط المخفية والباراميترات اللي ممكن يتلاعب بيها بدل ما يخمّن.",
@@ -530,7 +514,6 @@
    "cvss": 7.4,
    "title": "XSS موثّق بأداة الفحص (Dalfox)",
    "match": [
-    "dalfox",
     "verified xss",
     "[v]"
    ],
@@ -621,7 +604,11 @@
    "cvss": 6.5,
    "retest": "curl -H \"Origin: https://evil.example\" -I https://{domain}/ — لو الـ ACAO رجع بنفس الـ Origin يبقى البند قائم.",
    "match": [
-    "corsy",
+    "origin reflection",
+    "null origin reflection",
+    "subdomain reflection",
+    "third party reflection",
+    "http origin reflection",
     "origin reflected"
    ]
   },
@@ -812,7 +799,7 @@
    "cvss": 3.1,
    "retest": "dig TXT _mta-sts.{domain} وافتح https://{domain}/.well-known/mta-sts.txt للتأكد.",
    "match": [
-    "mta-sts"
+    "mta-sts missing"
    ]
   },
   {
@@ -878,9 +865,15 @@
    "cvss": 5.9,
    "retest": "راجع سطر sslyze المقابل في إعادة الفحص — اختفاؤه معناه الإصلاح تم.",
    "match": [
-    "sslyze",
     "robot attack",
-    "ccs injection"
+    "ccs injection",
+    "heartbleed vulnerable",
+    "openssl ccs",
+    "tls 1.0 supported",
+    "tls 1.1 supported",
+    "ssl 2.0 supported",
+    "ssl 3.0 supported",
+    "tls compression enabled"
    ]
   },
   {
@@ -948,10 +941,10 @@
    "match": [
     "checkov",
     "ckv_",
-    "terra",
+    "terra [",
     "kics",
-    "conftest",
-    "cfng"
+    "conftest [",
+    "cfng ["
    ]
   },
   {
@@ -985,7 +978,7 @@
    "id": "ssh-audit",
    "title": "ضعف في إعدادات SSH",
    "match": [
-    "sshaudit"
+    "sshaudit ["
    ],
    "what": "خادم SSH بيقبل خوارزميات تبادل مفاتيح أو تشفير أو توقيع قديمة أو ضعيفة، أو إعدادات مش آمنة بمعايير التدقيق الحديثة.",
    "exploit": "المهاجم اللي يقدر يعترض الاتصال (رجل في النص) ممكن يجبر الطرفين على خوارزمية أضعف ويفك التشفير أو يزوّر التوقيع.",
@@ -1030,9 +1023,9 @@
    "id": "k8s-posture",
    "title": "إعدادات Kubernetes غير آمنة",
    "match": [
-    "kubescape",
-    "kubeaudit",
-    "polaris"
+    "kubescape [",
+    "kubeaudit [",
+    "polaris ["
    ],
    "what": "مانيفستات Kubernetes فيها إعدادات خطيرة: حاويات بصلاحيات privileged، أو من غير حدود موارد، أو من غير سياق أمان (runAsNonRoot/readOnlyRootFilesystem).",
    "exploit": "لو تطبيق جوّه الحاوية اتخترق، المهاجم ممكن يهرب من الحاوية للمضيف (host) خصوصاً مع privileged أو capabilities واسعة.",
@@ -1045,7 +1038,7 @@
    "id": "gha-security",
    "title": "مخاطر في GitHub Actions",
    "match": [
-    "zizmor"
+    "zizmor ["
    ],
    "what": "ملفات workflows فيها أنماط خطيرة: استخدام أكشنز بوسوم متحركة مش بـ SHA، أو صلاحيات GITHUB_TOKEN واسعة، أو حقن أوامر من مدخلات غير موثوقة (template injection).",
    "exploit": "مهاجم يفتح PR أو issue بعنوان/نص مُعدّ يقدر ينفذ أوامر جوّه الـ runner، أو أكشن مخترق يتحدث تلقائياً ويسحب أسرار الـ CI.",
@@ -1058,8 +1051,7 @@
    "id": "repo-posture",
    "title": "ضعف في وضع أمان المستودع",
    "match": [
-    "scorecard",
-    "score "
+    "score [low]"
    ],
    "what": "مستودع GitHub واخد درجات ضعيفة في فحوصات OpenSSF Scorecard: مفيش حماية فروع، أو اعتماديات مش مثبتة، أو مفيش مراجعة كود إلزامية.",
    "exploit": "مهاجم أو حساب مخترق يقدر يدفع كود مباشرة للفرع الرئيسي أو يعدّل اعتماديات من غير مراجعة.",
@@ -1139,7 +1131,8 @@
    "id": "tech-fingerprint",
    "title": "بصمة نظام/تقنية مكشوفة",
    "match": [
-    "ehole"
+    "ehole",
+    "تقنيات من whatweb"
    ],
    "what": "الموقع بيكشف نظام إدارة المحتوى أو الإطار أو الخادم اللي شغال عليه من ردوده وصفحاته.",
    "exploit": "المهاجم بيستخدم البصمة عشان يركّز على ثغرات النظام ده تحديداً ومساراته الإدارية المعروفة.",
@@ -1180,8 +1173,7 @@
    "id": "reflected-param",
    "title": "انعكاس باراميتر من غير تنقية كافية",
    "match": [
-    "kxss",
-    "unfiltered"
+    "kxss"
    ],
    "what": "باراميتر في الرابط بينعكس في الصفحة وأحرف خطيرة (زي < > \" ') بتعدي من غير ترميز/تنقية كافية حسب kxss.",
    "exploit": "المهاجم يصيغ رابط فيه حمولة سكربت؛ لو الانعكاس جوّه سياق HTML قابل للتنفيذ، يبقى XSS منعكس.",
@@ -1219,6 +1211,22 @@
    "fix": "عطّل introspection في الإنتاج، وفعّل حدود عمق/تعقيد للاستعلامات، وراجع التفويض على مستوى الحقول.",
    "cvss": 4.0,
    "retest": "أعد فحص goctopus/graphw00f وتأكد إن الـ schema مقفول."
+  },
+  {
+   "exploit": "من حيث المبدأ: لو الاستكشاف الذاتي (introspection) مفعّل وأذونات الاستعلامات مش مضبوطة، أي حد يقدر يرسم خريطة البيانات المتاحة ويطلب أكتر من اللي المفروض يظهر له.",
+   "fix": "راجع إن مفيش بيانات حساسة بتطلع من الواجهة، واقفل الـ introspection في بيئات الإنتاج لو الـ GraphQL بتاعك انت مش بتاع منصة.",
+   "id": "graphql-exposure",
+   "impact": "كشف بنية البيانات وربما بيانات زيادة عن المصمم. على متاجر Shopify دي واجهة المتجر القياسية العامة ومقصودة للواجهة الأمامية، فخطرها الفعلي محدود ما دامت البيانات المعروضة عامة أصلاً.",
+   "match": [
+    "/graphql",
+    "graphql endpoint",
+    "introspection enabled",
+    "introspection is enabled"
+   ],
+   "title": "نقطة GraphQL مكشوفة",
+   "what": "الأداة لقت واجهة GraphQL شغالة على الموقع (زي /api/graphql) — ودي واجهة استعلامات مرنة للبيانات.",
+   "cvss": 5.3,
+   "retest": "اطلب نقطة GraphQL من غير تسجيل دخول: لازم introspection يبقى مقفول في الإنتاج أو النقطة محمية."
   },
   {
    "id": "openapi-lint",

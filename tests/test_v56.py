@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_command(CHAT, OWNER, '/jssecrets example.com')
     check('معتمد: إرسال jssecrets', disps == [('jssecrets', 'example.com')], disps)
     check('التوصيلات كاملة', 'jssecrets' in B.TOOL_NAMES and 'jssecrets' in B.MODE_CARD
-          and B.MODE_SECTION.get('jssecrets') == 'watch' and B.TIMEOUTS.get('jssecrets') == 1800
+          and B.MODE_SECTION.get('jssecrets') == 'watch' and B.TIMEOUTS.get('jssecrets') == 2700
           and '/jssecrets <دومين>' in B.HELP)
 
 wf = open(os.path.join(ROOT, '.github/workflows/scan.yml'), encoding='utf-8').read()

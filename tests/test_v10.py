@@ -126,8 +126,8 @@ with tempfile.TemporaryDirectory() as td:
     check('v10: target_label بيختصر القائمة بعددها وبسيب الباقي زي ما هو',
           B.target_label('numbers', FIXTURE_CSV) == 'قائمة أرقام (7 رقم)'
           and B.target_label('zap', 'example.com') == 'example.com')
-    check('v10: مهلة وضع الأرقام ساعة (قايمة + PhoneInfoga بالتوازي)',
-          B.TIMEOUTS.get('numbers') == 3600)
+    check('v10: مهلة وضع الأرقام 4500ث (وظيفة 60د + هامش v74)',
+          B.TIMEOUTS.get('numbers') == 4500)
 
     # ------------------------------------------- الإقرار ثم التشغيل --
     dispatched = []

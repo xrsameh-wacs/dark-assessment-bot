@@ -101,31 +101,31 @@ def main():
           [b['kind'] for b in box] == ['box_title', 'box_line', 'box_line', 'box_bold'],
           [b['kind'] for b in box])
     check('v11 كتل: سطر الخطورة في الصندوق فيه الخمس مستويات بعدّاتها',
-          all(x in box[2]['text'] for x in ('حرجة 0', 'عالية 1', 'متوسطة 10',
-                                            'منخفضة 16', 'معلوماتية 106')),
+          all(x in box[2]['text'] for x in ('حرجة 0', 'عالية 1', 'متوسطة 13',
+                                            'منخفضة 12', 'معلوماتية 106')),
           box[2]['text'])
     check('v11 كتل: الحكم موجود (فيه نتائج خطيرة)',
           'نتائج خطيرة' in box[3]['text'])
     metas = [b for b in blocks if b['kind'] == 'meta']
-    check('v11 كتل: سطر حالة/دليل لكل نتيجة موحدة بالظبط (133)',
-          len(metas) == len(structured) == 133, len(metas))
+    check('v11 كتل: سطر حالة/دليل لكل نتيجة موحدة بالظبط (132)',
+          len(metas) == len(structured) == 132, len(metas))
     labeled = [b for b in blocks if b['kind'] == 'labeled']
     from collections import Counter
     lab_counts = Counter(b['label'] for b in labeled)
-    check('v11 كتل: الشرح الرباعي كامل لـ 22 مجموعة (من غير قصّ)',
-          lab_counts.get('يعني إيه؟') == 22 and lab_counts.get('تتصلح إزاي؟') == 22
-          and lab_counts.get('الهكر ممكن يستغلها إزاي؟') == 22
-          and lab_counts.get('يوصل لإيه منها؟') == 22, dict(lab_counts))
+    check('v11 كتل: الشرح الرباعي كامل لـ 21 مجموعة (من غير قصّ)',
+          lab_counts.get('يعني إيه؟') == 21 and lab_counts.get('تتصلح إزاي؟') == 21
+          and lab_counts.get('الهكر ممكن يستغلها إزاي؟') == 21
+          and lab_counts.get('يوصل لإيه منها؟') == 21, dict(lab_counts))
     bands = [b['text'] for b in blocks if b['kind'] == 'band']
     check('v11 كتل: أشرطة الخطورة مرتبة تنازليًا وبعدد نتائجها',
-          bands == ['نتائج عالية — 1 نتيجة', 'نتائج متوسطة — 10 نتيجة',
-                    'نتائج منخفضة — 16 نتيجة', 'نتائج معلوماتية — 106 نتيجة'], bands)
+          bands == ['نتائج عالية — 1 نتيجة', 'نتائج متوسطة — 14 نتيجة',
+                    'نتائج منخفضة — 11 نتيجة', 'نتائج معلوماتية — 106 نتيجة'], bands)
     secs = [b['text'] for b in blocks if b['kind'] == 'section']
     check('v11 كتل: الأقسام الختامية من report_ar موجودة (بنية تحتية + أدوات)',
           'الاستطلاع والبنية التحتية' in secs and 'حالة الأدوات' in secs, secs)
     alltitles = [b['text'] for b in blocks if b['kind'] == 'title']
-    check('v11 كتل: عناوين النتائج (مجموعات + مفردة) = 120 على العينة',
-          len(alltitles) == 120, len(alltitles))
+    check('v11 كتل: عناوين النتائج (مجموعات + مفردة) = 119 على العينة',
+          len(alltitles) == 119, len(alltitles))
 
     # كتل وضع الأرقام
     nrecs = json.load(open(os.path.join(SAMPLES, 'numbers.json'), encoding='utf-8'))

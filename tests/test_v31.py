@@ -353,7 +353,7 @@ check('أسلاك البوت: /namewatch في HELP وفي قسم الهوية و
       and "('🔤 مراقبة اسمي', ('cmd', '/namewatch'))" in src
       and "cmd == '/namewatch'" in src and 'start_namewatch' in src)
 check('أسلاك البوت: namewatch خاصية متابعة مش وضع فحص (مش في TOOL_NAMES) وليها مهلة',
-      'namewatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('namewatch') == 1800)
+      'namewatch' not in B.TOOL_NAMES and B.TIMEOUTS.get('namewatch') == 2700)  # v74: مهلة الوظيفة 30د + هامش
 
 scan = open(os.path.join(ROOT, '.github', 'workflows', 'scan.yml'),
             encoding='utf-8').read()
@@ -368,7 +368,8 @@ check('scan.yml: وظيفة namewatch مخصصة والوظيفة العامة �
       # joined the tool description between pastewatch and watch.
       # v37 adaptation (documented in TESTS-V37.md): 'docwatch'
       # joined the tool description between investigate and watch.
-      and 'namewatch, impersonate, pastewatch, investigate, docwatch, watch or full' in scan
+      # v74 adaptation (AUDIT-V74.md): الفحص على سطر وصف الأدوات.
+      and 'namewatch' in next(l for l in scan.splitlines() if 'description: recon' in l)
       and 'scanner/name_track.py register' in scan)
 try:
     import yaml
@@ -379,7 +380,7 @@ try:
     yerr = ''
 except Exception as e:  # pragma: no cover
     jobs, nw_jobs, yerr = {}, {}, str(e)
-check('YAML: scan.yml فيه 16 وظيفة ووظيفة namewatch بصلاحية contents: write بس',
+check('YAML: scan.yml فيه 35 وظيفة ووظيفة namewatch بصلاحية contents: write بس',
       # v32 adaptation (documented in TESTS-V32.md): the dedicated
       # 'impersonate' job joined scan.yml — the count grew 12 → 13.
       # v35 adaptation (documented in TESTS-V35.md): the dedicated
@@ -388,7 +389,7 @@ check('YAML: scan.yml فيه 16 وظيفة ووظيفة namewatch بصلاحية
       # 'investigate' job joined scan.yml — the count grew 14 → 15.
       # v37 adaptation (documented in TESTS-V37.md): the dedicated
       # 'docwatch' job joined scan.yml — the count grew 15 → 16.
-      len(jobs) == 16
+      len(jobs) == 35
       and jobs.get('namewatch', {}).get('permissions') == {'contents': 'write'}
       and 'permissions' not in jobs.get('scan', {}), yerr)
 sched = (nw_jobs.get(True) or nw_jobs.get('on') or {}) if nw_jobs else {}
