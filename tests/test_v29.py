@@ -121,9 +121,9 @@ check('خطة: مفعّل بيرجع المسجل مرتب، والسقف 5 حت
                 'c.com']}}) == ['a.com', 'b.com', 'c.com', 'd.com', 'e.com'])
 
 # ================================================= توقيع المشغّل ==
-EXP = hmac.new(b'k', b'full|example.com|555|1700000000',
+EXP = hmac.new(b'k', b'full|example.com|555|1700000000|standard',
                hashlib.sha256).hexdigest()
-check('التوقيع: sign بيطابق HMAC-SHA256 اليدوي على "tool|domain|chat|ts"',
+check('التوقيع: sign بيطابق HMAC-SHA256 اليدوي على "tool|domain|chat|ts|profile" (عقد v79 الخماسي لوضع full)',
       NR.sign('k', 'full', 'example.com', 555, '1700000000') == EXP)
 path, payload = NR.build_dispatch('owner/repo', 'example.com', 555, 'k',
                                   1700000000)
@@ -132,7 +132,15 @@ check('حمولة الإرسال: مسار scan.yml dispatches وref=main وال
       and payload['ref'] == 'main'
       and payload['inputs'] == {'tool': 'full', 'domain': 'example.com',
                                 'chat': '555', 'ts': '1700000000',
-                                'sig': EXP})
+                                'sig': EXP, 'profile': 'standard',
+                                # v80: بوابة Wapiti النشطة — off دايمًا
+                                'wapiti_active': 'off',
+                                # v80: نطاقات فرعية معتمدة — المشغّل أبيكس بس
+                                'hosts': '',
+                                # v80.1: توقيع سلامة المدخلات الحساسة
+                                # بنفس عقد البوت (hosts فاضية + off)
+                                'sig2': NR.sign2('k', 'full', 'example.com',
+                                                 555, '1700000000')})
 
 # ============================================ تطابق التوقيع مع البوت ==
 with tempfile.TemporaryDirectory() as td:
@@ -165,7 +173,7 @@ with tempfile.TemporaryDirectory() as td:
           bot_inputs)
     check('تطابق التوقيع: sig بتساوي HMAC اليدوي بمفتاح SCAN_KEY بتاع الاختبار',
           bot_inputs.get('sig') == hmac.new(
-              b'test-scan-key-29', b'full|example.com|555|1700000000',
+              b'test-scan-key-29', b'full|example.com|555|1700000000|standard',
               hashlib.sha256).hexdigest())
 
 # ================================================= جولة المشغّل ==

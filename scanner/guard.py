@@ -7,10 +7,41 @@ guard.py — حماية SSRF / DNS-Rebinding لمنصة تقييم الأمان.
 (يراًجع) لعنوان IP خاص أو محلي أو محجوز — أو بيتحول بكده أثناء إعادة
 التوجيه — بيترفض قبل ما أي أداة فحص تشتغل عليه.
 
+v80 — الحماية على مستوى الاتصال مش إعادة فحص بس: التحقق المزدوج
+لوحده TOCTOU (الدومين ممكن يتحل لعنوان تاني وقت الاتصال الفعلي).
+عشان كده الـ workflow بياخد العناوين المتحقق منها من هنا
+(`guard.py --pin <domain>`) وبيثبّتها فعليًا:
+  - /etc/hosts على عنوان الـ IP المتحقق منه → كل أدوات الهوست
+    (curl/nikto/wapiti/nmap/ffuf...) بتتصل بالعنوان المثبّت.
+  - غلاف docker بيحقن --add-host بنفس التثبيت في كل حاوية فحص.
+  - webexpose.py بيتصل بالـ IP المثبّت مباشرة وبيحافظ على
+    Host/SNI الأصليين (نفس فكرة curl --resolve).
+اللي مش بيتغطى بالتثبيت وبيتقال بصراحة: الأدوات اللي بتحلّ DNS
+بنفسها لاكتشاف النطاقات الفرعية (شغل جرد سلبي)، واتصالات
+النطاقات الفرعية المكتشفة — دي بيحميها مرشح النطاق (scope.py:
+تحقق من كل هوست وقت الترشيح) والتثبيت الكامل للأبيكس المعتمد.
+
 الاستخدام من الـ workflow:
     python3 guard.py example.com        -> exit 0 لو آمن، 1 لو محظور
+    python3 guard.py --pin example.com  -> العناوين المتحقق منها (سطر لكل عنوان)
+    python3 guard.py --pin-all <file>   -> خطة تثبيت كل الهوستات في الملف
+    python3 guard.py --classify <ip>    -> تصنيف عنوان واحد
 الدوال قابلة للاختبار بحقن resolver/fetcher بديلين (الاختبارات في
-tests/test_v2.py بتستخدم مزيّفات — مفيش شبكة حقيقية في الاختبار).
+tests/test_v2.py وtests/test_v80.py بتستخدم مزيّفات — مفيش شبكة
+حقيقية في الاختبار غير خادم محلي على 127.0.0.1).
+
+v80.1 — التثبيت بقى لكل الهوستات المعتمدة مش الأبيكس بس
+(--pin-all): كل هوست معتمد بيتحل (A وAAAA) وكل عنوان بيتصنف،
+وأي هوست عنده أي عنوان محظور بيترفض بالكامل (مش بيتثبّت
+جزئيًا)، والمقبول بيتبنى له سطور تثبيت (/etc/hosts + docker
+--add-host) من العناوين المتحقق منها نفسها — الاتصال بيروح
+للعنوان المثبّت مش لإعادة تحليل وقت الاتصال. حدود صادقة:
+الأدوات اللي بتتكلم DNS خام لمحلّل من اختيارها (dnsx/
+shuffledns — طبيعة شغلها الجردي) ممكن تحل بره التثبيت؛
+تخفيفها هو ترشيح النطاق قبل ما توصلها + تثبيت الحاويات،
+وضبط خروج الشبكة (egress) على مستوى الـ runner اتقيّم واترفض
+في الإصدار ده لأنه بيكسر مصادر الجرد السلبية وتنزيلات الأدوات
+— موثق كقيد غير مُتحقق منه في تقرير الإصدار.
 """
 import ipaddress
 import socket
@@ -20,18 +51,74 @@ import urllib.request
 
 LOCAL_NAMES = {'localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'}
 
+# نقاط البيانات السحابية (cloud metadata) — محظورة بالاسم والعنوان
+# حتى لو شكلها «عام»: 169.254.169.254 (AWS/Azure/GCP)، و169.254.170.2
+# (ECS task metadata)، وfd00:ec2::254 (AWS على IPv6).
+METADATA_IPS = {'169.254.169.254', '169.254.170.2', 'fd00:ec2::254'}
+METADATA_HOSTS = {'metadata.google.internal', 'metadata.google',
+                  'instance-data', 'instance-data.local'}
+
+
+def classify_ip(ip_text):
+    """تصنيف عنوان IP واحد — يرجع (محظور؟, فئة, سبب بالمصري).
+
+    الفئات المحظورة: invalid / metadata / loopback / private /
+    link_local / reserved / multicast / unspecified / site_local /
+    ula (fc00::/7) / embedded-* (عناوين IPv6 مغروس فيها IPv4 —
+    ‏::ffff:a.b.c.d و6to4 ‏2002::/16 وTeredo — بتتصنف حسب الـ
+    IPv4 المغروس، فالعنوان اللي شكله IPv6 عام ومغروسه خاص
+    بيتحظر). العامة بس هي اللي ترجع (False, 'public', '')."""
+    t = (ip_text or '').strip()
+    try:
+        ip = ipaddress.ip_address(t)
+    except ValueError:
+        return True, 'invalid', 'صيغة عنوان غير مفهومة'
+    if str(ip) in METADATA_IPS:
+        return True, 'metadata', 'نقطة بيانات سحابية (metadata) محظورة دايمًا'
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            # ::ffff:a.b.c.d بيتصنف بحكم الـ IPv4 اللي جواه بالكامل
+            # (نفس سلوك الإصدارات اللي فاتت: الفك أولاً وبعدين الحكم)
+            bad, cls, why = classify_ip(str(ip.ipv4_mapped))
+            if bad:
+                return True, 'embedded-' + cls, \
+                    'IPv6 مغروس فيه IPv4 غير عام (%s): %s' % (ip.ipv4_mapped, why)
+            return False, 'public', ''
+        inner = None
+        if ip.sixtofour is not None:
+            inner = ip.sixtofour
+        elif ip.teredo is not None:
+            inner = ip.teredo[1]
+        if inner is not None:
+            bad, cls, why = classify_ip(str(inner))
+            if bad:
+                return True, 'embedded-' + cls, \
+                    'IPv6 مغروس فيه IPv4 غير عام (%s): %s' % (inner, why)
+    if ip.is_loopback:
+        return True, 'loopback', 'عنوان استرجاعي (loopback)'
+    if ip.is_link_local:
+        return True, 'link_local', 'عنوان رابط محلي (link-local)'
+    if ip.is_multicast:
+        return True, 'multicast', 'عنوان بث متعدد (multicast)'
+    if ip.is_unspecified:
+        return True, 'unspecified', 'عنوان غير محدد (unspecified)'
+    if getattr(ip, 'is_site_local', False):
+        return True, 'site_local', 'عنوان موقع محلي (site-local)'
+    if isinstance(ip, ipaddress.IPv6Address) \
+            and ip in ipaddress.ip_network('fc00::/7'):
+        return True, 'ula', 'عنوان IPv6 محلي فريد (ULA fc00::/7)'
+    if ip.is_private:
+        return True, 'private', 'عنوان خاص (private)'
+    if ip.is_reserved:
+        return True, 'reserved', 'عنوان محجوز (reserved)'
+    return False, 'public', ''
+
 
 def is_blocked_ip(ip_text):
-    """True لو الـ IP خاص/محلي/محجوز/رابط محلي/غير محدد/بث متعدد/توثيقي."""
-    try:
-        ip = ipaddress.ip_address(ip_text)
-    except ValueError:
-        return True  # صيغة مش مفهومة = محظور احتياطياً
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return bool(ip.is_private or ip.is_loopback or ip.is_link_local
-                or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-                or getattr(ip, "is_site_local", False))
+    """True لو الـ IP خاص/محلي/محجوز/رابط محلي/غير محدد/بث متعدد/توثيقي
+    أو نقطة metadata أو IPv6 مغروس فيه IPv4 غير عام. (نفس عقد
+    الإصدارات اللي فاتت، مبني على classify_ip من v80.)"""
+    return classify_ip(ip_text)[0]
 
 
 def default_resolver(host):
@@ -58,6 +145,8 @@ def validate_resolution(host, resolver=None):
     h = (host or '').strip().lower().rstrip('.')
     if not h:
         return False, [], 'دومين فاضي'
+    if h in METADATA_HOSTS:
+        return False, [], 'اسم نقطة بيانات سحابية (metadata) ممنوع'
     if h in LOCAL_NAMES or h.endswith('.localhost') or h.endswith('.local') or h.endswith('.internal'):
         return False, [], 'اسم محلي (localhost/شبكة داخلية) ممنوع'
     try:
@@ -146,9 +235,108 @@ def check_redirect_chain(url, resolver=None, fetcher=None):
     return True, '', final
 
 
+def pinned_ips(host, resolver=None):
+    """العناوين المثبّتة لهدف: تحقق مزدوج كامل (validate_target)
+    وبيرجع قائمة الـ IPs العامة المتحقق منها بس (فاضية لو الهدف
+    محظور). دي القائمة اللي الـ workflow بيثبّتها على مستوى
+    الاتصال بدل ما كل أداة تعيد التحليل بنفسها وقت الاتصال."""
+    ok, ips, _why = validate_target(host, resolver)
+    return list(ips) if ok else []
+
+
+def curl_resolve_args(host, ips, ports=(443, 80)):
+    """وسائط curl --resolve لتثبيت الاتصال على العناوين المتحقق
+    منها — الاتصال بيروح للـ IP المثبّت والاسم الأصلي بيتحافظ
+    عليه في Host وSNI، فمفيش إعادة تحليل DNS وقت الاتصال."""
+    args = []
+    for p in ports:
+        for ip in ips:
+            args += ['--resolve', '%s:%d:%s' % (host, p, ip)]
+    return args
+
+
+def hosts_file_lines(host, ips):
+    """سطر /etc/hosts لتثبيت الهوست على أول عنوان متحقق منه —
+    بيغطي كل أدوات الهوست اللي بتستخدم محلل النظام."""
+    return ['%s %s' % (ips[0], host)] if ips else []
+
+
+def docker_add_host_args(host, ips):
+    """وسائط docker --add-host لنفس التثبيت جوه حاويات الفحص."""
+    return ['--add-host', '%s:%s' % (host, ips[0])] if ips else []
+
+
+def validate_hosts(hosts, resolver=None):
+    """تحقق مزدوج (validate_target) لكل هوست في القائمة —
+    v80.1: التثبيت بقى لكل الهوستات المعتمدة مش الأبيكس بس.
+    يرجع (accepted, rejected): accepted خريطة هوست -> قائمة
+    عناوينه العامة المتحقق منها (A وAAAA معًا من محلل النظام)،
+    وrejected خريطة هوست -> سبب الرفض بالمصري. أي هوست عنده
+    أي عنوان محظور بيترفض بالكامل — مفيش تثبيت جزئي لهوست
+    نصه نضيف ونصه خطر."""
+    accepted, rejected = {}, {}
+    for raw in hosts or []:
+        h = (raw or '').strip().lower().rstrip('.')
+        if not h or h in accepted or h in rejected:
+            continue
+        ok, ips, why = validate_target(h, resolver)
+        if ok:
+            accepted[h] = list(ips)
+        else:
+            rejected[h] = why
+    return accepted, rejected
+
+
+def pin_plan(hosts, resolver=None):
+    """خطة التثبيت الكاملة لهوستات معتمدة: يرجع
+    (accepted, rejected, hosts_lines, add_host_args) —
+    hosts_lines سطر «ip host» لكل عنوان متحقق منه لكل هوست
+    مقبول (تتزرع في /etc/hosts)، وadd_host_args وسائط
+    --add-host لكل (هوست, عنوان) بنفس البيانات (لحاويات
+    الفحص). الخطة بتتبنى من التحليل المتحقق منه نفسه، فأي
+    اتصال بيستخدمها بيروح للعنوان المثبّت حتى لو DNS اتغير
+    بعد التحقق (إعادة ربط لاحقة)."""
+    accepted, rejected = validate_hosts(hosts, resolver)
+    lines, args = [], []
+    for h in sorted(accepted):
+        for ip in accepted[h]:
+            lines.append('%s %s' % (ip, h))
+            args += ['--add-host', '%s:%s' % (h, ip)]
+    return accepted, rejected, lines, args
+
+
 def main(argv):
+    if len(argv) >= 3 and argv[1] == '--pin':
+        ips = pinned_ips(argv[2].strip())
+        if not ips:
+            print('محظور: مفيش عناوين عامة متحقق منها للهدف')
+            return 1
+        for ip in ips:
+            print(ip)
+        return 0
+    if len(argv) >= 3 and argv[1] == '--pin-all':
+        # v80.1: خطة تثبيت كل الهوستات المعتمدة في ملف (سطر لكل
+        # هوست): سطور «ip host» للمقبول على stdout، و«REJECTED
+        # host — reason» للمرفوض على stderr. الخروج 1 بس لو
+        # مفيش ولا هوست اتقبل (القائمة كلها مرفوضة/فاضية).
+        try:
+            hosts = [l.strip() for l in open(argv[2], encoding='utf-8')]
+        except Exception as e:
+            print('تعذّر قراءة ملف الهوستات: %s' % e, file=sys.stderr)
+            return 1
+        _acc, rejected, lines, _args = pin_plan(hosts)
+        for line in lines:
+            print(line)
+        for h in sorted(rejected):
+            print('REJECTED %s — %s' % (h, rejected[h]), file=sys.stderr)
+        return 0 if lines else 1
+    if len(argv) >= 3 and argv[1] == '--classify':
+        bad, cls, why = classify_ip(argv[2])
+        print('%s %s %s' % ('BLOCKED' if bad else 'PUBLIC', cls, why))
+        return 1 if bad else 0
     if len(argv) < 2:
-        print('الاستخدام: guard.py <domain>')
+        print('الاستخدام: guard.py <domain> | --pin <domain> | '
+              '--pin-all <hosts-file> | --classify <ip>')
         return 2
     host = argv[1].strip()
     ok, ips, why = validate_target(host)

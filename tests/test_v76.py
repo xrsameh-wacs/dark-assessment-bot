@@ -7,9 +7,10 @@
    بالمداخل المؤكدة المعروفة، أعلام الكوكيز بتتفحص من **الاسم
    بس** (قيمة الكوكي ممنوعة من الظهور في أي سطر)، وكشف إصدارات
    Server/X-Powered-By، ورد نضيف = سطر حالة بيتصفى.
-ب) فحص التعرض (webexposure): سطور EXPOSED (صيغة الـ workflow —
-   حالة+حجم بس) بتتشرح env-file/git-exposure وتتأكد (وجود موثّق
-   بالرد نفسه)، وswagger بيتشرح api-schema-public اشتباه.
+ب) فحص التعرض (webexposure): سطور EXPOSED (حالة+حجم بس)
+   بتتشرح env-file/git-exposure، وswagger بيتشرح
+   api-schema-public اشتباه. (v80: env/git بقوا «محتملة» مش
+   «مؤكدة» — الحالة والحجم إشارة أولية مش إثبات وجود.)
 ج) Nuclei بمجموعات القوالب الكاملة: سطور بصيغة nuclei الحقيقية
    من مجموعات cves/exposures/technologies/ssl/dns — الحرجة
    بتتأكد والبصمات معلومات/اشتباه.
@@ -94,9 +95,9 @@ by_id = {f.get('explainer_id'): f for f in st}
 check('ب: .env و.git بيتشرحوا بشرحهم المخصص قبل sensitive-paths العام',
       'env-file-exposure' in by_id and 'git-exposure' in by_id,
       str(sorted(k for k in by_id if k)))
-check('ب: وجود .env/.git الموثّق بالرد بيتأكد',
-      by_id['env-file-exposure']['status'] == 'Confirmed'
-      and by_id['git-exposure']['status'] == 'Confirmed')
+check('ب: وجود .env/.git بقى إشارة أولية «محتملة» (v80 — الحالة والحجم مش إثبات)',
+      by_id['env-file-exposure']['status'] == 'Potential'
+      and by_id['git-exposure']['status'] == 'Potential')
 check('ب: swagger بيتشرح api-schema-public ويفضل اشتباه',
       by_id.get('api-schema-public', {}).get('status') == 'Potential')
 
@@ -140,8 +141,12 @@ check('هـ: مرحلتا webexposure وheaderaudit معرّفتين وبيشت�
       'CMD_WEBEXPOSE=' in run_block and 'CMD_HEADERAUDIT=' in run_block
       and 'run_tool webexposure 300' in run_block
       and 'run_tool headeraudit 300' in run_block)
-check('هـ: فحص التعرض بالحالة والحجم بس — مفيش تنزيل محتوى',
-      'EXPOSED $p' in run_block and '-o /dev/null' in run_block.split('CMD_WEBEXPOSE=')[1].split('\n')[0])
+check('هـ: فحص التعرض بقى webexpose.py (v80: HEAD أولاً + تثبيت IP + سقف بايتات)',
+      'python3 ../scanner/webexpose.py --domain "$DOMAIN" --pin "$PIN_IP"' in run_block)
+wesrc = open(os.path.join(ROOT, 'scanner', 'webexpose.py'), encoding='utf-8').read()
+check('هـ: webexpose.py: HEAD هي الطريقة الأولى وفيه سقف بايتات للـ GET الاحتياطي',
+      "'HEAD'" in wesrc and 'MAX_GET_BYTES' in wesrc
+      and 'resp.read(MAX_GET_BYTES + 1)' in wesrc)
 check('هـ: القسمان الجداد في قائمة الدمج',
       'webexposure headeraudit cmseek' in run_block)
 check('هـ: ffuf واعي بالتقنية (امتدادات PHP) وكلمات ووردبريس شرطية',

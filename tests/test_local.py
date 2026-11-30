@@ -55,7 +55,7 @@ def main():
     wf = yaml.safe_load(wf_text)
     check('YAML parse للـ workflow', isinstance(wf, dict))
     inputs = wf[True]['workflow_dispatch']['inputs'] if True in wf else wf['on']['workflow_dispatch']['inputs']
-    check('inputs الـ workflow: tool/domain/chat/ts/sig', set(inputs) == {'tool', 'domain', 'chat', 'ts', 'sig'}, sorted(inputs))
+    check('inputs الـ workflow: tool/domain/chat/ts/sig/profile/wapiti_active/hosts/sig2 (عقود v79+v80+v80.1 — نسخة الشجرة متزامنة مع المحضّرة)', set(inputs) == {'tool', 'domain', 'chat', 'ts', 'sig', 'profile', 'wapiti_active', 'hosts', 'sig2'}, sorted(inputs))
     for pat, label in [
         ('ghcr.io/testssl/testssl.sh:3.2', 'صورة testssl الحالية'),
         ('--enumerate vp,vt,cb,dbe', 'WPScan enumerate الدفاعي بس'),

@@ -2296,7 +2296,7 @@ GRABBERS = {
     'sslscan': ('🔐 رأي تاني في TLS (sslscan):', grab_sslscan),
     'httpx': ('🌍 خدمات الويب الحية (httpx):', grab_httpx),
     'gowitness': ('📸 لقطات شاشة للخدمات الحية (gowitness):', grab_gowitness),
-    'webexposure': ('🗝️ ملفات/واجهات حساسة مكشوفة (فحص وجود بالحالة بس):', _grab_prefixed('EXPOSED')),
+    'webexposure': ('🗝️ إشارات أولية لملفات/واجهات حساسة (حالة وحجم بس — محتاجة تحقق يدوي):', _grab_prefixed('EXPOSED')),
     'headeraudit': ('🧾 تدقيق الترويسات والكوكيز:', grab_headeraudit),
     'exposurecheck': ('🧭 نطاقات متدلية وتعرّض سحابي (فحص التعرّض مدمج):', grab_exposurecheck),
     'versioncve': ('🧬 مطابقة إصدارات مكتشفة بثغرات معروفة (NVD):', _grab_prefixed('VERSCVE')),
@@ -2453,8 +2453,8 @@ CONFIG_CONFIRMED_IDS = {
     'tls-old', 'cert-expiry', 'dnssec-off', 'mixed-content', 'sri-missing',
     'csrf-missing', 'cors-wildcard', 'directory-listing', 'wp-outdated',
     'cross-domain-js', 'info-disclosure',
-    # v76: وجود موثّق برد الخادم نفسه + حجم مختلف عن خط الأساس
-    'env-file-exposure', 'git-exposure', 'referrer-policy-missing',
+    # v76: referrer-policy واقعة ملاحظة مباشرة من الترويسات
+    'referrer-policy-missing',
     # v77: وقائع DNS/حالة موثّقة من محرك فحص التعرّض نفسه
     'dangling-cname', 'cloud-listing-public',
     # v3: وقائع قابلة للملاحظة المباشرة أو موثقة برد الخادم نفسه
@@ -2470,6 +2470,11 @@ CONFIG_CONFIRMED_IDS = {
 POTENTIAL_IDS = {
     'pii-disclosure', 'xss-suspect', 'sql-injection-suspect',
     'sensitive-paths', 'graphql-exposure', 'api-schema-public',
+    # v80: بنود تعرّض الملفات (EXPOSED) إشارات أولية بالحالة
+    # والحجم بس — HTTP 200 بحجم مختلف مش إثبات وجود ملف مكشوف
+    # (ممكن يكون catch-all بمتغيرات حجم)، فاتنقلت من «مؤكدة»
+    # (قرار v76) لـ «محتملة» ومحتاجة تحقق يدوي دايمًا.
+    'env-file-exposure', 'git-exposure',
     # v3: أنماط/تسجيلات محتاجة تحقق يدوي قبل اعتبارها خطر فعلي
     'js-secret-pattern', 'typosquat-registered',
     # v4: اشتباهات مبنية على نمط/انعكاس — محتاجة تحقق يدوي
@@ -2924,6 +2929,17 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         r.append('حالة SSL/TLS:')
         r += tls or ['لم يُفحص — مفيش نتائج TLS مسجلة في التشغيلة دي.']
 
+    # ---- امتداد v80: نطاق الفحص (المعتمد والمستبعد وأسباب الاستبعاد) ----
+    scope_lines = [l.strip() for l in sections.get('scope', '').splitlines()
+                   if l.strip().startswith('SCOPE ')]
+    if scope_lines:
+        r.append('')
+        r.append('=== نطاق الفحص: إيه اللي اتفحص وإيه اللي اتستبعد وليه ===')
+        r.append('الفحص النشط بيشتغل على الدومين المعتمد والنطاقات الفرعية المعتمدة '
+                 'صراحة بس — الاكتشاف لوحده مش اعتماد.')
+        for l in scope_lines[:60]:
+            r.append('• ' + l[len('SCOPE '):][:180])
+
     # ---- امتداد: حالة الأدوات (بيانات §17/§18 من صيغة v5) ----
     r.append('')
     r.append('=== حالة الأدوات ===')
@@ -2943,7 +2959,8 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
                                            sections.get('testssl', ''), re.I):
         r.append('• testssl — FAILED — صورة Docker مكانتش متاحة في التشغيلة دي (اتكشف من مخرجاته).')
     r.append('الفحص كشف وتقييم غير مدمر: مفيش تنفيذ استغلال، مفيش استخراج بيانات، '
-             'اكتشاف المحتوى بيقتصر على الحالة والحجم من غير تنزيل محتوى ملفات حساسة.')
+             'واكتشاف المحتوى بيقتصر على الحالة والحجم — جسم أي ملف حساس مش بيتخزّن '
+             'ولا بييجي في التقرير، وبنود التعرّض إشارات أولية محتاجة تحقق يدوي.')
     r.append('روابط الزحف والأرشيف معروضة بحد أقصى في الرسائل، والقوائم الكاملة في التقرير الفني الخام.')
 
     # ---- الخاتمة: ملحوظة البوت القديم بالنص ----
