@@ -1256,6 +1256,55 @@ def convert_massdns(path, out_path):
     return _wlines(out_path, L[:60])
 
 
+def convert_exposurecheck(path, out_path):
+    """مخرجات exposure_check.py (v48) بصيغتها الحقيقية: عناوين
+    «🚨 نطاق فرعي متدلّي: <name>» و«🚨 حاوية <S3|GCS|Azure> عامة
+    القائمة: <name>» جوه status.txt المشروح. المحوّل بيطلع سطور
+    DANGLING/CLOUDLIST القانونية بس (العناوين الموثّقة من المحرك
+    نفسه) — جسم الشرح العربي بيتحوّل لشرح summarize الموحد،
+    والملاحظات الـ ℹ️ مش نتائج فبتتساب."""
+    L = []
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except Exception:
+        lines = []
+    for l in lines:
+        ls = l.strip()
+        m = re.match(r'^🚨 نطاق فرعي متدلّي: (\S+)$', ls)
+        if m:
+            L.append('DANGLING %s — CNAME لخدمة خارجية مهجورة والهدف مش بيحل في DNS' % m.group(1))
+            continue
+        m = re.match(r'^🚨 حاوية (S3|GCS|Azure) عامة القائمة: (\S+)$', ls)
+        if m:
+            L.append('CLOUDLIST %s %s — قائمة الحاوية عامة لأي حد' % (m.group(1), m.group(2)))
+    if not L:
+        L.append('EXPOSURECHECK مفيش نطاقات متدلية ولا حاويات عامة')
+    return _wlines(out_path, L[:30])
+
+
+def convert_crtsh(path, out_path):
+    """crt.sh JSON (صيغة موثقة): قائمة شهادات فيها name_value و
+    common_name — بنستخرج الأسماء الفريدة بس (من غير wildcard) عشان
+    تتدمج في subs.txt مع باقي مصادر الاستطلاع (v75). المخرجات أسماء
+    خام سطر بسطر — أي فشل/فراغ = ملف فاضي، والـ workflow بيكمل
+    بباقي المصادر عادي."""
+    names = set()
+    try:
+        data = json.load(open(path, encoding='utf-8', errors='replace'))
+    except Exception:
+        data = None
+    if isinstance(data, list):
+        for row in data:
+            if not isinstance(row, dict):
+                continue
+            for field in ('name_value', 'common_name'):
+                for name in str(row.get(field) or '').split('\n'):
+                    n = name.strip().lower().lstrip('*.')
+                    if n and '.' in n and ' ' not in n:
+                        names.add(n)
+    return _wlines(out_path, sorted(names)[:2000])
+
+
 def convert_sherlock(path, out_path):
     """Sherlock stdout: سطور '[+] <Site>: <url>' للحسابات الموجودة."""
     return _osint_lines(path, out_path, 'sherlock',
@@ -1477,6 +1526,8 @@ CONVERTERS = {
     'zdns': convert_zdns,
     'asnmap': convert_asnmap,
     'massdns': convert_massdns,
+    'crtsh': convert_crtsh,
+    'exposurecheck': convert_exposurecheck,
     'sherlock': convert_sherlock,
     'maigret': convert_maigret,
     'phoneinfoga': convert_phoneinfoga,
@@ -1764,6 +1815,54 @@ def grab_httpx(body):
     if ls:
         res.append('عدد الخدمات الحية اللي ردت: %d' % len(ls))
         res += [x[:140] for x in ls]
+    return res
+
+
+def grab_gowitness(body):
+    """gowitness: الـ workflow بيولّد سطور «SHOT <file>» من مجلد
+    اللقطات اللي الأداة حفظتها فعليًا (الأداة نفسها بتكتب PNG وقاعدة
+    SQLite بس — مفيش تقرير نصي). اللقطات دليل بصري في حزمة التقرير
+    (مجلد screenshots/ جوه الـ artifact)، مش نتيجة ثغرة."""
+    shots = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if ls.startswith('SHOT ') and ls[5:].strip():
+            shots.append(ls[5:].strip())
+    if not shots:
+        return []
+    res = ['عدد اللقطات المحفوظة في حزمة التقرير (مجلد screenshots/): %d' % len(shots)]
+    res += ['📸 لقطة شاشة محفوظة: %s' % s[:120] for s in shots[:30]]
+    return res
+
+
+def grab_exposurecheck(body):
+    """سطور DANGLING/CLOUDLIST من محوّل فحص التعرّض المدمج."""
+    res = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if ls.startswith('DANGLING ') or ls.startswith('CLOUDLIST '):
+            res.append(ls[:170])
+    return res
+
+
+def grab_internetdb(body):
+    """سطور INTERNETDB (جرد) وIDBVULN (إشارات ثغرات خارجية)."""
+    res = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if ls.startswith('INTERNETDB ') or ls.startswith('IDBVULN '):
+            res.append(ls[:170])
+    return res
+
+
+def grab_headeraudit(body):
+    """تدقيق الترويسات/الكوكيز (header_audit.py): سطور HEADER و
+    COOKIE — أسماء كوكيز بس، القيم ما بتتكتبش أصلًا في المصدر."""
+    res = []
+    for l in body.splitlines():
+        ls = l.strip()
+        if ls.startswith('HEADER ') or ls.startswith('COOKIE '):
+            res.append(ls[:170])
     return res
 
 
@@ -2196,6 +2295,12 @@ GRABBERS = {
     'testssl': ('🔐 ملاحظات TLS/SSL (testssl):', grab_testssl),
     'sslscan': ('🔐 رأي تاني في TLS (sslscan):', grab_sslscan),
     'httpx': ('🌍 خدمات الويب الحية (httpx):', grab_httpx),
+    'gowitness': ('📸 لقطات شاشة للخدمات الحية (gowitness):', grab_gowitness),
+    'webexposure': ('🗝️ ملفات/واجهات حساسة مكشوفة (فحص وجود بالحالة بس):', _grab_prefixed('EXPOSED')),
+    'headeraudit': ('🧾 تدقيق الترويسات والكوكيز:', grab_headeraudit),
+    'exposurecheck': ('🧭 نطاقات متدلية وتعرّض سحابي (فحص التعرّض مدمج):', grab_exposurecheck),
+    'versioncve': ('🧬 مطابقة إصدارات مكتشفة بثغرات معروفة (NVD):', _grab_prefixed('VERSCVE')),
+    'internetdb': ('🌐 إثراء InternetDB (منافذ وثغرات معروفة عن العناوين):', grab_internetdb),
     'wpscan': ('🛡️ نتائج WPScan (ووردبريس):', grab_wpscan),
     'semgrep': ('🧬 نتائج Semgrep (تحليل كود ثابت):', _grab_prefixed('SEMGREP')),
     'gitleaks': ('🔑 نتائج Gitleaks (أسرار في الكود — أسماء قواعد بس):', _grab_prefixed('GITLEAKS', drop_total=True)),
@@ -2348,6 +2453,10 @@ CONFIG_CONFIRMED_IDS = {
     'tls-old', 'cert-expiry', 'dnssec-off', 'mixed-content', 'sri-missing',
     'csrf-missing', 'cors-wildcard', 'directory-listing', 'wp-outdated',
     'cross-domain-js', 'info-disclosure',
+    # v76: وجود موثّق برد الخادم نفسه + حجم مختلف عن خط الأساس
+    'env-file-exposure', 'git-exposure', 'referrer-policy-missing',
+    # v77: وقائع DNS/حالة موثّقة من محرك فحص التعرّض نفسه
+    'dangling-cname', 'cloud-listing-public',
     # v3: وقائع قابلة للملاحظة المباشرة أو موثقة برد الخادم نفسه
     'dns-zone-transfer', 'cors-reflection', 'crlf-injection', 'graphql-audit',
     's3-public', 'cloud-open', 'cloud-exists', 'cms-detected', 'dns-records',
@@ -2365,6 +2474,9 @@ POTENTIAL_IDS = {
     'js-secret-pattern', 'typosquat-registered',
     # v4: اشتباهات مبنية على نمط/انعكاس — محتاجة تحقق يدوي
     'request-smuggling', 'reflected-param', 'openapi-lint',
+    # v78: مطابقات وصف NVD واستنتاج بصمات InternetDB — إشارات
+    # أولوية محتاجة تحقق يدوي، مش إثبات تأثر فعلي أبدًا
+    'version-cve-match', 'internetdb-vuln',
 }
 CONTENT_TOOLS = {'ffuf', 'ferox', 'gobuster', 'dirsearch', 'kiterunner', 'dirhunt'}
 # أدوات أنماط/فحص ساكن/جرد داخل CODE_TOOLS: نتيجتها مطابقة نمط أو
@@ -2494,6 +2606,9 @@ _STATUS_MARKERS = (
     'MAILSEC MTA-STS valid', 'MAILSEC DNSSEC on', 'MAILSEC MX hosts',
     # معلومات شهادة وبروتوكولات حديثة: مكانها أقسام التقرير الخام
     'SSLYZE cert ', 'SSLYZE بروتوكولات حديثة مدعومة',
+    # سطر جرد InternetDB (v78): سياق إثراء بيانه في قسم التقرير
+    # الخام — مش نتيجة؛ سطور IDBVULN بس هي اللي بتتحول نتائج
+    'INTERNETDB ',
     'sslscan: Subject', 'sslscan: Issuer',
     # سطر تجميع Scorecard مش فحصًا ضعيفًا بعينه
     'SCORE aggregate',

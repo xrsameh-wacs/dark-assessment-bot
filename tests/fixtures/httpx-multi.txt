@@ -1,0 +1,4 @@
+https://example.com [200] [Example Domain] [HSTS,HTTP3] [text/html]
+https://www.example.com [200] [Example Domain] [HSTS] [text/html]
+https://api.example.com [403] [403 Forbidden] [Cloudflare] [text/html]
+https://dev.example.com [401] [401 Authorization Required] [BasicAuth,Nginx:1.24.0] [text/html]

@@ -1,0 +1,17 @@
+== subfinder ==
+www.example.com
+api.example.com
+dev.example.com
+== crtsh ==
+www.example.com
+api.example.com
+mail.example.com
+== dnsx ==
+www.example.com [93.184.216.34]
+api.example.com [93.184.216.35]
+== naabu ==
+example.com:443
+example.com:80
+www.example.com:443
+api.example.com:8443
+dev.example.com:22

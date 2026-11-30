@@ -1,0 +1,4 @@
+https://example.com [200] [Example Domain] [nginx/1.20.0] [jQuery,PHP/7.4.3]
+http://example.com [301] [nginx/1.20.0]
+CMSEEK WordPress 6.4.2 https://example.com
+22/tcp open ssh OpenSSH_8.2p1 Ubuntu-4ubuntu0.5
