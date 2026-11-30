@@ -1,0 +1,7 @@
+[CVE-2021-44228] [http] [critical] https://example.com/app/login ["127.0.0.1"]
+[git-config] [http] [medium] https://example.com/.git/config
+[swagger-api] [http] [info] https://example.com/swagger.json
+[exposed-panels] [http] [medium] https://example.com/admin/
+[tech-detect] [http] [info] https://example.com ["nginx"]
+[tls-version] [ssl] [info] example.com:443 ["tls13"]
+[dnssec-missing] [dns] [info] example.com ["missing"]

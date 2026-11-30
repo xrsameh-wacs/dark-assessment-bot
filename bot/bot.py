@@ -1002,7 +1002,29 @@ def missing_config():
     return miss
 
 
-def dispatch(tool, domain, chat_id, user_id):
+SCAN_PROFILES = {'سريع': 'fast', 'قياسي': 'standard', 'عميق': 'deep'}
+PROFILE_AR = {'fast': 'سريع', 'standard': 'قياسي', 'deep': 'عميق'}
+
+
+def split_profile_arg(args):
+    """بيفصل كلمة بروفايل الفحص الشامل (سريع/قياسي/عميق أو
+    fast/standard/deep) من وسائط /fullscan — بيرجع (profile,
+    باقي الوسائط). الافتراضي قياسي، وكلمة البروفايل ممكن تيجي
+    قبل الدومين أو بعده."""
+    prof = 'standard'
+    rest = []
+    for a in args or []:
+        low = (a or '').strip().lower()
+        if a in SCAN_PROFILES:
+            prof = SCAN_PROFILES[a]
+        elif low in PROFILE_AR:
+            prof = low
+        else:
+            rest.append(a)
+    return prof, rest
+
+
+def dispatch(tool, domain, chat_id, user_id, profile=None):
     """تشغيل الـ workflow بطلب موقّع. يرجع (job_id, خطأ أو None)."""
     miss = missing_config()
     if miss:
@@ -1010,10 +1032,21 @@ def dispatch(tool, domain, chat_id, user_id):
     ts = str(int(time.time()))
     sig = hmac.new(SCAN_KEY.encode(), ('%s|%s|%s|%s' % (tool, domain, chat_id, ts)).encode(),
                    hashlib.sha256).hexdigest()
+    inputs = {'tool': tool, 'domain': domain,
+              'chat': str(chat_id), 'ts': ts, 'sig': sig}
+    if tool == 'full':
+        # v79: البروفايل جزء من التوقيع نفسه في وضع الشامل بس —
+        # الـ workflow بيعيد حسابه بنفس الصيغة، فمفيش بروفايل
+        # يتبدل في الطريق. باقي الأوضاع توقيعها زي ما هو بالحرف.
+        prof = profile if profile in PROFILE_AR else 'standard'
+        sig = hmac.new(SCAN_KEY.encode(),
+                       ('%s|%s|%s|%s|%s' % (tool, domain, chat_id, ts, prof)).encode(),
+                       hashlib.sha256).hexdigest()
+        inputs['sig'] = sig
+        inputs['profile'] = prof
     jid = new_job(user_id, chat_id, tool, domain)
     res = gh('POST', '/repos/%s/actions/workflows/scan.yml/dispatches' % GH_REPO,
-             {'ref': 'main', 'inputs': {'tool': tool, 'domain': domain,
-                                         'chat': str(chat_id), 'ts': ts, 'sig': sig}}, raw=True)
+             {'ref': 'main', 'inputs': inputs}, raw=True)
     if res is None:
         set_job(jid, status='failed')
         return jid, 'الطلب ما وصلش لـ GitHub — راجع التوكن واسم الريبو (GH_REPO) وحاول تاني.'
@@ -12549,6 +12582,56 @@ def _diff_scan_findings(files):
     return [f for f in fl if isinstance(f, dict)]
 
 
+def build_auto_diff_message(target, d):
+    """رسالة الفرق التلقائي بعد فحص شامل (v78) — أو None لو مفيش
+    فرق يستاهل رسالة (نفس النتائج بالظبط). الدالة النقية بتاعة
+    الاختبارات: بتاخد ناتج compute_scan_diff وترجع النص."""
+    if not d['new'] and not d['resolved'] and not d['changed']:
+        return None
+    lines = ['🔀 الفرق التلقائي عن آخر فحص شامل لـ %s:' % target,
+             diff_verdict_line(d), '']
+    lines += build_diff_lines(d)
+    lines.append('')
+    lines.append('وثابت من غير تغيير: %d نتيجة.' % d['unchanged'])
+    return '\n'.join(lines)
+
+
+_auto_diff_sent = set()
+
+
+def maybe_auto_diff(job, rid):
+    """v78: بعد ما فحص شامل (full) يخلص، قارنه تلقائيًا بآخر فحص
+    شامل مكتمل لنفس الدومين وبعت الفرق لو فيه فرق حقيقي. بتشتغل
+    من sweep_job عند انتقال الحالة لـ done بس، وكلها جوه try
+    صامت — أي فشل (مفيش تاريخ/الملفات انتهت/الشبكة وقعت) يعني
+    ببساطة مفيش رسالة فرق، وممنوع تعطّل مسار إكمال الشغلانة."""
+    try:
+        jid, user_id, chat_id, kind, target, status, created, _r = job
+        if kind != 'full' or jid in _auto_diff_sent:
+            return
+        prev = None
+        for row in list_jobs(user_id, 30):
+            if (row[0] != jid and row[3] == 'full' and row[4] == target
+                    and row[5] == 'done'):
+                prev = row
+                break
+        if prev is None:
+            return
+        prid = prev[7] or resolve_run(prev)
+        if not prid or prid == rid:
+            return
+        new_f = _diff_scan_findings(run_files(rid))
+        old_f = _diff_scan_findings(run_files(prid))
+        if new_f is None or old_f is None:
+            return
+        msg = build_auto_diff_message(target, compute_scan_diff(old_f, new_f))
+        if msg:
+            _auto_diff_sent.add(jid)
+            send(chat_id, msg)
+    except Exception:
+        pass
+
+
 _history_recovered_at = 0
 
 # أوضاع اعتمادها في approvals «مفتاح وضع» ثابت مش دومين
@@ -13300,8 +13383,9 @@ def check_verification(cb, chat_id, user_id, vid):
                       % (vid, v[9] or '؟', v[8], v[5], v[6], v[4]))
 
 
-def start_scan(chat_id, user_id, tool, domain):
-    """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل."""
+def start_scan(chat_id, user_id, tool, domain, profile=None):
+    """نقطة الدخول الموحدة: اعتماد الأول، حارس SSRF، وبعدين تشغيل.
+    profile (v79) بيخص الفحص الشامل بس وبيعدي للتوقيع/الإرسال."""
     if tool not in TOOL_NAMES:
         send(chat_id, 'أداة مش معروفة. الأدوات: ' + ', '.join(TOOL_NAMES))
         return
@@ -13359,14 +13443,16 @@ def start_scan(chat_id, user_id, tool, domain):
         send(chat_id, ('الدومين %s مش معتمد لسه.\n'
                        'الفحص بيتم على مواقعك بس. لو ده موقعك فعلاً وموافق على فحصه، '
                        'دوس تأكيد الملكية وهيتشغل الفحص على طول.' % domain), kb_att)
-        sessions[user_id] = {'tool': tool, 'domain': domain, 'await': 'attest'}
+        sessions[user_id] = {'tool': tool, 'domain': domain, 'await': 'attest',
+                             'profile': profile or 'standard'}
         return
-    jid, err = dispatch(tool, domain, chat_id, user_id)
+    jid, err = dispatch(tool, domain, chat_id, user_id, profile=profile)
     if err:
         send(chat_id, '⚠️ ' + err)
     else:
-        send(chat_id, ('🚀 اتشغل الفحص رقم %d: %s على %s\n'
-                       'النتائج هتوصلك هنا أول ما تخلص، بالتقرير العربي وشرح كل نتيجة.' % (jid, TOOL_NAMES[tool], domain)),
+        prof_line = ('\nالبروفايل: %s' % PROFILE_AR[profile if profile in PROFILE_AR else 'standard']) if tool == 'full' else ''
+        send(chat_id, ('🚀 اتشغل الفحص رقم %d: %s على %s%s\n'
+                       'النتائج هتوصلك هنا أول ما تخلص، بالتقرير العربي وشرح كل نتيجة.' % (jid, TOOL_NAMES[tool], domain, prof_line)),
              result_kb(tool, domain))
         send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت بعد التشغيل
 
@@ -13382,6 +13468,9 @@ def sweep_job(job):
         if st == 'completed':
             status = 'done' if concl in ('success', 'skipped') else 'failed'
             set_job(jid, status=status)
+            if status == 'done':
+                # v78: فرق تلقائي للفحص الشامل عن فحصه السابق
+                maybe_auto_diff(job, rid)
             return (jid, user_id, chat_id, kind, target, status, created, rid)
         if status == 'timeout':
             return job
@@ -15014,14 +15103,15 @@ def handle_command(chat_id, user_id, text):
             sessions[user_id] = {}
             send(chat_id, 'اختار أداة الفحص:', tools_kb())
     elif cmd == '/fullscan':
-        if len(args) >= 1:
-            d = clean_domain(args[0])
+        prof, rest = split_profile_arg(args)
+        if len(rest) >= 1:
+            d = clean_domain(rest[0])
             if not d:
                 send(chat_id, 'الدومين ده مش سليم — اكتبه بصيغة example.com.')
             else:
-                start_scan(chat_id, user_id, 'full', d)
+                start_scan(chat_id, user_id, 'full', d, profile=prof)
         else:
-            send(chat_id, 'استخدمها كده: /fullscan example.com')
+            send(chat_id, 'استخدمها كده: /fullscan example.com — ولو عايز بروفايل: /fullscan example.com سريع (أو قياسي/عميق)')
     elif cmd == '/approve':
         if len(args) >= 1:
             d = clean_domain(args[0])
@@ -16315,7 +16405,8 @@ def handle_callback(cb):
             # v61: الإقرار هنا لوضع بحث الكود كله (المفتاح 'codesearch')، والهدف في الجلسة
             start_codesearch_scan(chat_id, user_id, sess.get('domain') or '')
         elif tool:
-            start_scan(chat_id, user_id, tool, domain)
+            start_scan(chat_id, user_id, tool, domain,
+                       profile=sess.get('profile'))
         else:
             send(chat_id, '✅ اتعتمد الدومين %s. تقدر تبدأ فحص بـ /scan' % domain, main_menu_kb())
         return

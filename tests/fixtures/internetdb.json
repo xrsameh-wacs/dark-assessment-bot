@@ -1,0 +1,1 @@
+{"cpes":["cpe:/a:igor_sysoev:nginx:1.20.0"],"hostnames":["example.com"],"ip":"93.184.216.34","ports":[80,443],"tags":[],"vulns":["CVE-2021-23017"]}

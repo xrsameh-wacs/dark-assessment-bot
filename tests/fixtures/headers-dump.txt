@@ -1,0 +1,13 @@
+## URL https://example.com/
+HTTP/2 200
+date: Sun, 30 Nov 2026 10:00:00 GMT
+content-type: text/html; charset=UTF-8
+server: nginx/1.18.0 (Ubuntu)
+x-powered-by: PHP/7.4.3
+set-cookie: sessionid=abc123def456; Path=/; Expires=Wed, 31 Dec 2026 00:00:00 GMT
+set-cookie: prefs=dark; Path=/; Secure; HttpOnly; SameSite=Lax
+## URL http://example.com/
+HTTP/1.1 301 Moved Permanently
+date: Sun, 30 Nov 2026 10:00:01 GMT
+location: https://example.com/
+server: nginx/1.18.0 (Ubuntu)
