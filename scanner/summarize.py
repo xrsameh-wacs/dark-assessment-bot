@@ -4808,6 +4808,2418 @@ def main_investigate(domain, rep, manifest):
     return 0
 
 
+# ------------------------------------------------ «البحث الخارق» (v58) --
+# وضع /xsearch: خيط واحد بيتصنّف وبيتفتح عليه محرّكات المصادر
+# المناسبة + تفرّع لعمق 2 (scanner/xsearch.py بيجمع كل ده في
+# xs.json). هنا بيتبني الملف الموحّد: أقسام (بطاقة هوية /
+# حسابات / روابط وعلاقات / خط زمني / علامات خطر / حالة
+# المصادر) في summary.txt متصفح + findings + report_ar +
+# explained + PDF — والخريطة (graph.json + graph.png لو
+# اترسمت) بتتبعت من خطوة الإرسال في الـ workflow.
+
+def load_xsearch():
+    """قراءة xs.json من مجلد التشغيلة — None لو غايب/فاسد."""
+    try:
+        with open('xs.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+_XS_ENGINE_AR = {'maigret': 'Maigret (حسابات بنفس الاسم)',
+                 'holehe': 'holehe (تسجيل الإيميل في مواقع)',
+                 'leaks': 'التسريبات (XposedOrNot)',
+                 'numbers': 'حقائق الرقم (phonenumbers)',
+                 'phoneinfoga': 'PhoneInfoga (بصمة الرقم)',
+                 'domain': 'RDAP + DNS',
+                 'crtsh': 'crt.sh (شهادات/دومينات فرعية)',
+                 'wayback': 'أرشيف الإنترنت (Wayback)',
+                 'ip': 'إثراء الـ IP',
+                 'gdelt': 'GDELT (ذِكر في الأخبار)',
+                 'github': 'بحث مستخدمي GitHub',
+                 'ddg': 'DuckDuckGo (نتائج ويب)'}
+_XS_STATUS_AR = {'ok': '✅ رد وفيه نتائج', 'empty': '✅ رد — فاضي',
+                 'error': '❌ مردش', 'unavailable': '⏭️ مش متاح'}
+
+
+def build_xsearch_sections(d):
+    """أقسام الملف الموحّد من بيانات xs.json الفعلية بس.
+    بيرجع قائمة {'title','lines'} بترتيب الأهمية المعتمد."""
+    seed = d.get('seed') or {}
+    skind = seed.get('kind') or ''
+    svalue = seed.get('value') or ''
+    nodes = d.get('nodes') or []
+    edges = d.get('edges') or []
+    results = d.get('results') or {}
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'domain': 'دومين',
+               'ip': 'عنوان IP', 'name': 'اسم'}.get(skind, skind)
+    accounts = []
+    seen_url = set()
+    timeline = []
+    flags = []
+    src_lines = []
+    n_ok = 0
+    n_all = 0
+    for n in nodes:
+        for r in results.get(n['id']) or []:
+            n_all += 1
+            if r.get('status') in ('ok', 'empty'):
+                n_ok += 1
+            for a in r.get('accounts') or []:
+                if a.get('url') and a['url'] not in seen_url:
+                    seen_url.add(a['url'])
+                    accounts.append((a, n))
+            timeline += r.get('timeline') or []
+            flags += r.get('flags') or []
+            src_lines.append('• %s على «%s»: %s'
+                             % (_XS_ENGINE_AR.get(r.get('engine'),
+                                                  r.get('engine')),
+                                n['value'],
+                                _XS_STATUS_AR.get(r.get('status'),
+                                                  r.get('status'))))
+    sections = []
+    sections.append({'title': '🪪 بطاقة الهوية', 'lines': [
+        'الخيط الأساسي: %s (%s)' % (svalue, kind_ar),
+        'العُقد المكتشفة (بذرة + تفرّعات): %d | العلاقات: %d'
+        % (len(nodes), len(edges)),
+        'الحسابات العلنية الظاهرة: %d' % len(accounts),
+        'المصادر اللي ردت: %d من %d تشغيلة محرّك' % (n_ok, n_all),
+        'أعمق مستوى تفرّع وصلناله: %d من 2'
+        % max([n['depth'] for n in nodes] or [0]),
+    ]})
+    acc_lines = []
+    for a, n in accounts[:30]:
+        acc_lines.append('• %s: %s (اتلاقى من خيط «%s»)'
+                         % (a.get('site') or '؟', a.get('url') or '',
+                            n['value']))
+    if len(accounts) > 30:
+        acc_lines.append('… وكمان %d حساب في التقرير الكامل.'
+                         % (len(accounts) - 30))
+    if not acc_lines:
+        acc_lines.append('مفيش حسابات علنية ظاهرة في المصادر '
+                         'اللي ردت — الغياب مش ضمان عدم الوجود.')
+    sections.append({'title': '👤 الحسابات العلنية', 'lines': acc_lines})
+    rel_lines = []
+    by_id = {n['id']: n for n in nodes}
+    for e in edges[:30]:
+        a = by_id.get(e.get('from'), {})
+        b = by_id.get(e.get('to'), {})
+        rel_lines.append('• %s —[%s]→ %s'
+                         % (a.get('value', e.get('from')),
+                            e.get('via') or 'تفرّع',
+                            b.get('value', e.get('to'))))
+    if len(edges) > 30:
+        rel_lines.append('… وكمان %d علاقة في ملف الخريطة.'
+                         % (len(edges) - 30))
+    if not d.get('graph_png'):
+        rel_lines.append('ℹ️ صورة الخريطة مش متاحة في التشغيلة '
+                         'دي (matplotlib مش موجودة) — دي خريطة '
+                         'نصية منظمة بدلها، ومفيش صورة اتدّعت.')
+    if not rel_lines:
+        rel_lines.append('مفيش علاقات متفرّعة — الخيط واقف '
+                         'لوحده في المصادر اللي ردت.')
+    sections.append({'title': '🔗 الروابط والعلاقات', 'lines': rel_lines})
+    tl = sorted(timeline, key=lambda x: x.get('date') or '')
+    tl_lines = ['• %s — %s' % (t.get('date') or '؟', t.get('text') or '')
+                for t in tl[:25]]
+    if not tl_lines:
+        tl_lines.append('مفيش أحداث مؤرخة طلعت من المصادر اللي ردت.')
+    sections.append({'title': '🕐 الخط الزمني', 'lines': tl_lines})
+    flag_lines = list(flags[:15])
+    bad_src = [l for l in src_lines if '❌' in l or '⏭️' in l]
+    if bad_src:
+        flag_lines.append('⚠️ %d تشغيلة مصدر مردتش/مش متاحة — '
+                          'الملف ده ناقص بصراحة في الحتت دي.'
+                          % len(bad_src))
+    if not flag_lines:
+        flag_lines.append('مفيش علامات خطر صريحة طلعت من '
+                          'المصادر اللي ردت — ده مش ضمان أمان.')
+    sections.append({'title': '🚩 علامات الخطر', 'lines': flag_lines})
+    sections.append({'title': '🛠️ حالة المصادر والتفرّع',
+                     'lines': src_lines + [
+                         'سجل التفرّع: %d حدث (التفاصيل في xs.json).'
+                         % len(d.get('pivot_log') or [])]})
+    return sections
+
+
+def build_xsearch_findings(sections):
+    """سطور findings.txt: كل قسم عنوان + سطوره (تصفح البوت)."""
+    out = []
+    for s in sections:
+        out.append(s['title'])
+        out += s['lines']
+        out.append('')
+    while out and out[-1] == '':
+        out.pop()
+    return out
+
+
+def build_xsearch_report_ar(d, sections, manifest):
+    """التقرير العربي الكامل للبحث الخارق."""
+    seed = d.get('seed') or {}
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'domain': 'دومين',
+               'ip': 'عنوان IP', 'name': 'اسم'}.get(
+                   seed.get('kind'), seed.get('kind'))
+    r = ['تقرير البحث الخارق — من خيط واحد (%s: %s)'
+         % (kind_ar, seed.get('value') or '')]
+    r.append('بحث علني موحّد: الخيط اتصنّف تلقائيًا، واتفتحت '
+             'عليه محرّكات المصادر المجانية المناسبة لنوعه، '
+             'واتفرّع على المعرّفات الجديدة لحد عمق 2 بسقوف '
+             'صارمة — كل اللي تحت ده من مصادر ردت فعليًا بس.')
+    for s in sections:
+        r.append('')
+        r.append('=== %s ===' % s['title'])
+        r += s['lines']
+    r.append('')
+    r.append('=== سجل التفرّع ===')
+    log = d.get('pivot_log') or []
+    if log:
+        for e in log[:60]:
+            if e.get('event') == 'pivot':
+                r.append('• %s —[%s]→ %s (عمق %s)'
+                         % (e.get('from'), e.get('via'),
+                            e.get('to'), e.get('depth')))
+            else:
+                r.append('• %s' % (e.get('note') or e.get('event')))
+    else:
+        r.append('مفيش تفرّعات — مفيش معرّفات جديدة سليمة '
+                 'طلعت من نتائج البذرة.')
+    r.append('')
+    r.append('=== حدود البحث وملحوظات ===')
+    r.append('• البيانات علنية ومصادر مجانية بس — مفيش قيم '
+             'مسرّبة ولا محتوى خاص أبدًا: أسماء اختراقات '
+             'وأنواع بيانات وروابط وحقائق علنية بس.')
+    r.append('• تشابه الأسماء وارد دايمًا: حساب بنفس الاسم '
+             'مش إثبات إنه بتاع صاحب الخيط — الملف بيوري '
+             '«اللي باين علنًا» مش «حقائق مؤكدة عن شخص».')
+    r.append('• غياب نتيجة من مصدر مش ضمان عدم الوجود — '
+             'وكل مصدر مردش مكتوب كده في قسم حالة المصادر.')
+    bad = [e for e in (manifest or [])
+           if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    if bad:
+        r.append('')
+        r.append('=== حالة الأدوات ===')
+        for e in bad:
+            r.append('• %s — %s%s'
+                     % (e.get('tool'), e.get('status'),
+                        (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    r.append('')
+    r.append('ملحوظة: البحث ده دفاعي — الغرض إنك تشوف اللي '
+             'باين عنك/عن هدفك المشروع من خيط واحد، وتقفل '
+             'الحلقات الأضعف الأول.')
+    return '\n'.join(r)
+
+
+def build_xsearch_explained(d, sections):
+    """صفحات «الشرح بالمصري»: ترويسة + وحدة لكل قسم."""
+    seed = d.get('seed') or {}
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'domain': 'دومين',
+               'ip': 'عنوان IP', 'name': 'اسم'}.get(
+                   seed.get('kind'), seed.get('kind'))
+    when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    header = '\n'.join([
+        '🔍 البحث الخارق — ملف موحّد من خيط واحد',
+        '🎯 الخيط: %s (%s)' % (seed.get('value') or '', kind_ar),
+        '🛠️ الوضع: xsearch',
+        '🕐 التاريخ: %s' % when,
+        'الخيط اتصنّف واتفتحت عليه المصادر المناسبة واتفرّع '
+        'على اللي طلع منها — الأقسام دي هي الصورة الكاملة '
+        'من المصادر اللي ردت بس.',
+    ])
+    units = [header]
+    for s in sections:
+        units.append('\n'.join([s['title']] + s['lines']))
+    return _paginate_units(units)
+
+
+def build_xsearch_pdf_blocks(d, sections, report_ar_text, when=None):
+    """كتل PDF البحث الخارق: غلاف + ملخص، والجسم من report_ar."""
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    seed = d.get('seed') or {}
+    kind_ar = {'email': 'إيميل', 'phone': 'رقم هاتف',
+               'username': 'اسم مستخدم', 'domain': 'دومين',
+               'ip': 'عنوان IP', 'name': 'اسم'}.get(
+                   seed.get('kind'), seed.get('kind'))
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير البحث الخارق'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الخيط: %s (%s)'
+                                  % (seed.get('value') or '', kind_ar)},
+        {'kind': 'cover', 'text': 'وضع الفحص: xsearch'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص الملف'},
+        {'kind': 'box_line', 'text': 'عُقد: %d | علاقات: %d | '
+                                     'خريطة مصوّرة: %s'
+         % (len(d.get('nodes') or []), len(d.get('edges') or []),
+            'أيوه' if d.get('graph_png') else 'لأ (خريطة نصية)')},
+        {'kind': 'box_bold', 'text':
+         'الحكم: ده اللي باين علنًا من خيط واحد — التفاصيل '
+         'والحدود تحت.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+# ------------------------------------------------------------ v59 --
+# وضع «بحث اللصقات» (pastesearch): بحث فوري في فهارس اللصقات
+# العامة عن مصطلح المالك — بيانات وصفية وروابط بس، محتوى
+# اللصقات مش بيظهر في أي مخرج أبدًا.
+
+_PS_SOURCE_AR = {'psbdmp': 'psbdmp (فهرس لصقات Pastebin)',
+                 'pastebin': 'Pastebin (عبر DuckDuckGo)',
+                 'gist': 'GitHub Gists (عبر DuckDuckGo)',
+                 'github-code': 'GitHub Code Search'}
+_PS_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش',
+                 'unconfigured': '⏭️ مش مفعّل'}
+
+
+def load_pastesearch():
+    """قراءة pastes-search.json من مجلد التشغيلة — None لو غايب/فاسد."""
+    try:
+        with open('pastes-search.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_pastesearch_sections(d):
+    """أقسام نتيجة بحث اللصقات من البيانات الفعلية بس."""
+    results = d.get('results') or []
+    variants = d.get('variants') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'المتغيرات اللي اتبحثت (%d): %s'
+            % (len(variants),
+               ' | '.join('%s: %s' % (v.get('label'), v.get('query'))
+                          for v in variants)),
+            'النتائج: %d نتيجة فريدة (من %d قبل السقف)'
+            % (len(results), d.get('results_total', len(results)))]
+    if d.get('watched_as'):
+        card.append('حالة المراقبة: المصطلح ده متسجل أصلًا في '
+                    'رادار اللصقات (v35) باسم «%s» — التنبيهات '
+                    'الأسبوعية شغالة عليه.' % d['watched_as'])
+    else:
+        card.append('حالة المراقبة: المصطلح ده مش متسجل في '
+                    'رادار اللصقات (v35) — لو عايز متابعة '
+                    'أسبوعية فعّلها بـ /pastewatch.')
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s | %s | %s'
+                         % (r.get('date') or 'من غير تاريخ',
+                            _PS_SOURCE_AR.get(r.get('source'),
+                                              r.get('source')),
+                            r.get('title') or 'لصقة من غير عنوان في الفهرس'))
+        res_lines.append('  %s (المتغير المطابق: %s)'
+                         % (r.get('url') or '', r.get('variant') or '؟'))
+    if not res_lines:
+        res_lines.append('مفيش لصقات ظاهرة بالمصطلح ده في '
+                         'المصادر اللي ردت — الغياب مش ضمان '
+                         'عدم الوجود في حتة تانية.')
+    sections.append({'title': '📋 اللصقات اللي لقيناها', 'lines': res_lines})
+    src_lines = []
+    for key in ('psbdmp', 'ddgpaste', 'ddggist', 'github'):
+        info = sources.get(key) or {}
+        label = {'psbdmp': 'psbdmp', 'ddgpaste': 'Pastebin عبر DuckDuckGo',
+                 'ddggist': 'Gists عبر DuckDuckGo',
+                 'github': 'GitHub Code Search'}.get(key, key)
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _PS_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ عن المحتوى', 'lines': [
+        'البوت جاب البيانات الوصفية والروابط بس — محتوى أي '
+        'لصقة مش بيتجاب ولا بيظهر هنا أبدًا.',
+        'المحتوى اللي ورا الروابط دي ممكن يكون بيانات مسرّبة '
+        'أو كلام فاضي — فتح أي رابط قرارك انت ومسؤوليتك، '
+        'وظهور مصطلحك في لصقة مش إثبات غلط.']})
+    return sections
+
+
+def build_pastesearch_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_pastesearch_report_ar(d, sections, manifest):
+    lines = ['تقرير بحث اللصقات — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''),
+             '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_pastesearch_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_pastesearch_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير بحث اللصقات'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: pastesearch'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d | متغيرات اتبحثت: %d'
+         % (len(d.get('results') or []), len(d.get('variants') or []))},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات وصفية وروابط بس — محتوى اللصقات مش '
+         'بيظهر في أي مخرج.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_pastesearch(domain, rep, manifest):
+    """وضع «بحث اللصقات» (v59): نفس ملفات المخرجات المعتادة
+    من pastes-search.json اللي paste_search.py جمعه."""
+    d = load_pastesearch()
+    if d is None:
+        d = {'term': (domain or '')[2:] if (domain or '').startswith('q:') else domain,
+             'kind_ar': '؟', 'variants': [], 'results': [],
+             'results_total': 0, 'sources': {}, 'watched_as': None,
+             'error': 'بيانات البحث (pastes-search.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_pastesearch_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_pastesearch_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: pastesearch | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '📋 بحث اللصقات: %d نتيجة فريدة عن «%s» — البيانات '
+         'الوصفية والروابط تحت، ومحتوى اللصقات مش بيظهر أبدًا.'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'pastesearch',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or []),
+                   'variants': len(d.get('variants') or [])},
+        'watched_as': d.get('watched_as'),
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_pastesearch_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_pastesearch_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_pastesearch_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-pastesearch-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v61 --
+# وضع «بحث الكود» (codesearch): صيّاد أسرار الكود العام —
+# بيانات وصفية + نوع نمط + قيمة مقنّعة بس، القيم الفعلية
+# مش بتتجاب أبدًا.
+
+_CS_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش',
+                 'unconfigured': '⏭️ مش مفعّل',
+                 'ratelimit': '⏸️ حد المعدل وصل'}
+
+
+def load_codesearch():
+    try:
+        with open('codesearch.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_codesearch_sections(d):
+    results = d.get('results') or []
+    variants = d.get('variants') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'المتغيرات اللي اتبحثت (%d): %s'
+            % (len(variants),
+               ' | '.join('%s: %s' % (v.get('label'), v.get('query'))
+                          for v in variants)),
+            'الأسئلة: %d (أنماط أسرار على المتغير الأول + ذِكر '
+            'عام على المتغيرات) — مسقوفة عشان حد معدل GitHub.'
+            % len(d.get('queries') or []),
+            'النتائج: %d نتيجة فريدة (من %d قبل السقف)'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s — %s' % (r.get('title') or '؟',
+                                        r.get('url') or ''))
+        line = '  نوع النمط: %s' % (r.get('pattern_ar') or '؟')
+        if r.get('masked'):
+            line += ' | القيمة: %s (موجودة في الملف — مش بتتجاب ولا بتتطبع)' % r['masked']
+        line += ' | المصدر: %s | المتغير: %s' % (
+            {'github-code': 'GitHub Code Search',
+             'gist': 'GitHub Gist (عبر DuckDuckGo)'}.get(r.get('source'),
+                                                         r.get('source')),
+            r.get('variant') or '؟')
+        res_lines.append(line)
+    if not res_lines:
+        res_lines.append('مفيش نتائج ظاهرة بالمصطلح ده في '
+                         'المصادر اللي ردت — الغياب مش ضمان '
+                         'عدم الوجود.')
+    sections.append({'title': '🚩 نتائج الكود العام', 'lines': res_lines})
+    src_lines = []
+    for key, label in (('github', 'GitHub Code Search'),
+                       ('ddggist', 'Gists عبر DuckDuckGo')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _CS_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'النتائج دي من فهرس GitHub العام: وجود ملف فيه نمط '
+        'مش معناه إن القيمة اللي فيه حقيقية أو شغالة — ممكن '
+        'تكون مثال تعليمي أو قيمة وهمية. التحقق من ملفك '
+        'قرارك ومسؤوليتك من صفحة الريبو نفسها.',
+        'القيم الفعلية مش بتتجاب ولا بتظهر هنا أبدًا — '
+        'المعروض هو نوع النمط وقناعه بس.']})
+    return sections
+
+
+def build_codesearch_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_codesearch_report_ar(d, sections, manifest):
+    lines = ['تقرير بحث الكود العام — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_codesearch_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_codesearch_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير بحث الكود العام'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: codesearch'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d | بأنماط أسرار: %d'
+         % (len(d.get('results') or []),
+            len([r for r in d.get('results') or [] if r.get('pattern')]))},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات وصفية وأنواع أنماط بس — القيم الفعلية '
+         'مش بتتجاب أبدًا.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_codesearch(domain, rep, manifest):
+    """وضع «بحث الكود» (v61): نفس ملفات المخرجات المعتادة
+    من codesearch.json اللي code_search.py جمعه."""
+    d = load_codesearch()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('cs:') else domain,
+             'kind_ar': '؟', 'variants': [], 'queries': [],
+             'results': [], 'results_total': 0, 'sources': {},
+             'error': 'بيانات البحث (codesearch.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_codesearch_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_codesearch_findings(sections)
+    n_pat = len([r for r in d.get('results') or [] if r.get('pattern')])
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: codesearch | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '💻 بحث الكود العام: %d نتيجة فريدة عن «%s» (%d منها '
+         'بأنماط أسرار محتملة) — القيم مقنّعة ومش بتتجاب أبدًا.'
+         % (len(d.get('results') or []), d.get('term') or '', n_pat)]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'codesearch',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or []),
+                   'pattern_hits': n_pat},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_codesearch_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_codesearch_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_codesearch_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-codesearch-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v62 --
+# وضع «رادار تيليجرام» (tgradar): ذكر المصطلح في القنوات
+# العامة من فهارس البحث العامة — قناة + رابط + مقتطف معاينة
+# بس، والتواريخ فاضية بصراحة (المعاينة مفيهاش تاريخ موثوق).
+
+_TG_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+
+
+def load_tgradar():
+    try:
+        with open('tgradar.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_tgradar_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    chans = sorted({r.get('channel') for r in results if r.get('channel')})
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d نتيجة فريدة (من %d قبل السقف)'
+            % (len(results), d.get('results_total', len(results))),
+            'القنوات اللي ظهر فيها: %s'
+            % (', '.join('@' + c for c in chans) if chans else '—')]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• @%s — %s' % (r.get('channel') or '؟',
+                                         r.get('url') or ''))
+        snip = r.get('snippet') or r.get('title') or ''
+        if snip:
+            res_lines.append('  مقتطف المعاينة العامة: %s' % snip)
+        res_lines.append('  المصدر: %s | التاريخ: مش متاح في '
+                         'المعاينة العامة (مش بنخترعه)'
+                         % {'ddg': 'DuckDuckGo', 'bing': 'Bing'}.get(
+                             r.get('source'), r.get('source')))
+    if not res_lines:
+        res_lines.append('مفيش ذكر ظاهر بالمصطلح ده في القنوات '
+                         'العامة المفهرسة عند المصادر اللي ردت.')
+    sections.append({'title': '💬 الذِكر في القنوات العامة',
+                     'lines': res_lines})
+    src_lines = []
+    for key, label in (('ddg', 'DuckDuckGo Lite (site:t.me)'),
+                       ('bing', 'Bing العام (site:t.me)')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _TG_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'النتائج دي من معاينات القنوات العامة المفهرسة في '
+        'محركات البحث — القنوات الخاصة والمجموعات المغلقة مش '
+        'بتظهر هنا، وغياب نتيجة مش معناه غياب الذكر.',
+        'تاريخ الرسالة مش بيظهر في المعاينة العامة بشكل '
+        'موثوق، فسيبناه فاضي بدل ما نخترع تاريخ.']})
+    return sections
+
+
+def build_tgradar_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_tgradar_report_ar(d, sections, manifest):
+    lines = ['تقرير رادار تيليجرام العام — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_tgradar_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_tgradar_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير رادار تيليجرام العام'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: tgradar'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: ذكر عام مفهرس بس — قناة ورابط ومقتطف معاينة، '
+         'ومفيش تواريخ مخترعة.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_tgradar(domain, rep, manifest):
+    """وضع «رادار تيليجرام» (v62): نفس ملفات المخرجات
+    المعتادة من tgradar.json اللي tg_radar.py جمعه."""
+    d = load_tgradar()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('tg:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (tgradar.json) مش متاحة في '
+                      'التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_tgradar_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_tgradar_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: tgradar | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '💬 رادار تيليجرام: %d نتيجة عن «%s» في القنوات العامة '
+         'المفهرسة (قناة + رابط + مقتطف معاينة بس).'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'tgradar',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_tgradar_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_tgradar_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_tgradar_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-tgradar-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v63 --
+# وضع «صيّاد المحذوفات» (deletedhunt): لقطات Wayback لهدف
+# المالك مقابل حالته الحية — محذوف = لقطة حية سابقة + حالة
+# 404/410 دلوقتي، وغير المؤكد بيتصنف «مش مؤكد» بصراحة.
+
+_DH_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+
+
+def load_deletedhunt():
+    try:
+        with open('deletedhunt.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def _dh_check_line(c):
+    return ('• %s\n  لقطات مؤرشفة: %d | أول لقطة: %s | آخر '
+            'لقطة: %s | آخر ظهور حي: %s | الحالة الحية: %s'
+            % (c.get('url') or '؟', c.get('snapshots') or 0,
+               c.get('first_seen') or '—', c.get('last_seen') or '—',
+               c.get('last_live') or '—',
+               c.get('current_status') if c.get('current_status')
+               is not None else 'مش مؤكدة'))
+
+
+def build_deletedhunt_sections(d):
+    deleted = d.get('deleted') or []
+    alive = d.get('alive') or []
+    unknown = d.get('unknown') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['الهدف: %s (%s)' % (d.get('target') or '',
+                                d.get('kind_ar') or '؟'),
+            'روابط مؤرشفة فريدة في الفهرس: %d'
+            % (d.get('archived_urls_total') or 0),
+            'اللي اتفحص حيًا: %d (محذوف %d / لسه حي %d / مش '
+            'مؤكد %d)' % (len(deleted) + len(alive) + len(unknown),
+                          len(deleted), len(alive), len(unknown)),
+            'لقطات archive.today: %d رابط'
+            % len(d.get('archive_today_links') or [])]
+    sections.append({'title': '🎯 بطاقة الهدف', 'lines': card})
+    dlines = [_dh_check_line(c) for c in deleted]
+    if not dlines:
+        dlines.append('مفيش محتوى مؤرشف اتأكد حذفه في الروابط '
+                      'اللي اتفحصت حيًا.')
+    sections.append({'title': '🗑️ مؤرشف ومش موجود دلوقتي',
+                     'lines': dlines})
+    alines = [_dh_check_line(c) for c in alive]
+    if unknown:
+        alines.append('— مش مؤكد (الحالة الحية مردتش بشكل '
+                      'قاطع):')
+        alines += [_dh_check_line(c) for c in unknown]
+    if not alines:
+        alines.append('—')
+    sections.append({'title': '📸 مؤرشف ولسه حي / مش مؤكد',
+                     'lines': alines})
+    src_lines = []
+    for key, label in (('wayback', 'فهرس Wayback CDX'),
+                       ('live', 'الفحص الحي'),
+                       ('archivetoday', 'archive.today')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _DH_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    for link in (d.get('archive_today_links') or [])[:10]:
+        src_lines.append('  لقطة archive.today: %s' % link)
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        '«محذوف» هنا معناها: الرابط كان حي ومؤرشف بلقطة 200، '
+        'وحالته الحية وقت الفحص 404/410. الحذف ممكن يكون '
+        'مقصود منك أو نقل لمسار جديد — التقرير بيوصف الحالة '
+        'مش النية.',
+        'الفحص الحي مسقوف بعدد روابط (الأحدث لقطة الأول) — '
+        'روابط مؤرشفة أقدم ممكن تكون محذوفة ومش ظاهرة هنا.',
+        'مفيش أي محتوى مؤرشف بيتنزل — بيانات اللقطات '
+        'الوصفية بس.']})
+    return sections
+
+
+def build_deletedhunt_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_deletedhunt_report_ar(d, sections, manifest):
+    lines = ['تقرير صيّاد المحذوفات — %s' % (d.get('target') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_deletedhunt_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_deletedhunt_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير صيّاد المحذوفات'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الهدف: %s (%s)'
+                                  % (d.get('target') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: deletedhunt'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص الصيد'},
+        {'kind': 'box_line', 'text': 'مؤرشف ومحذوف: %d | مؤرشف '
+         'ولسه حي: %d' % (len(d.get('deleted') or []),
+                           len(d.get('alive') or []))},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات لقطات وصفية بس — مفيش محتوى مؤرشف '
+         'بيتنزل.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_deletedhunt(domain, rep, manifest):
+    """وضع «صيّاد المحذوفات» (v63): نفس ملفات المخرجات
+    المعتادة من deletedhunt.json اللي deleted_hunt.py جمعه."""
+    d = load_deletedhunt()
+    if d is None:
+        d = {'target': (domain or '')[3:] if (domain or '').startswith('dh:') else domain,
+             'kind_ar': '؟', 'deleted': [], 'alive': [], 'unknown': [],
+             'archived_urls_total': 0, 'archive_today_links': [],
+             'sources': {},
+             'error': 'بيانات الصيد (deletedhunt.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_deletedhunt_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_deletedhunt_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: deletedhunt | الهدف: %s' % (d.get('target') or ''),
+         '🗑️ صيّاد المحذوفات: %d رابط مؤرشف ومش موجود دلوقتي '
+         'عن «%s» (من %d رابط مؤرشف فريد).'
+         % (len(d.get('deleted') or []), d.get('target') or '',
+            d.get('archived_urls_total') or 0)]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'deletedhunt',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'target': d.get('target'), 'kind': d.get('kind'),
+        'counts': {'deleted': len(d.get('deleted') or []),
+                   'alive': len(d.get('alive') or []),
+                   'unknown': len(d.get('unknown') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_deletedhunt_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_deletedhunt_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_deletedhunt_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-deletedhunt-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v64 --
+# وضع «رادار الذكر الاجتماعي» (socialradar): ذكر المصطلح في
+# Reddit وHacker News وبحث الويب العام — عنوان ومجتمع
+# وتاريخ ورابط ومقتطف فهرس بس، مرتب بالتاريخ تنازليًا.
+
+_SR_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+_SR_SRC_AR = {'reddit': 'Reddit', 'hn': 'Hacker News',
+              'ddg': 'بحث ويب (DuckDuckGo)'}
+
+
+def load_socialradar():
+    try:
+        with open('socialradar.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_socialradar_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d نتيجة فريدة (من %d قبل السقف)، '
+            'مرتبة بالتاريخ تنازليًا'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• [%s] %s — %s'
+                         % (_SR_SRC_AR.get(r.get('source'),
+                                            r.get('source')),
+                            r.get('date') or 'من غير تاريخ',
+                            r.get('title') or '؟'))
+        res_lines.append('  المجتمع: %s | %s'
+                         % (r.get('community') or '—', r.get('url') or ''))
+        if r.get('snippet'):
+            res_lines.append('  مقتطف: %s' % r['snippet'])
+    if not res_lines:
+        res_lines.append('مفيش ذكر ظاهر بالمصطلح ده في المصادر '
+                         'اللي ردت.')
+    sections.append({'title': '📣 الذِكر الاجتماعي', 'lines': res_lines})
+    src_lines = []
+    for key, label in (('reddit', 'Reddit (بحث JSON العام)'),
+                       ('hn', 'Hacker News (Algolia)'),
+                       ('ddg', 'DuckDuckGo (ويب/منتديات)')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _SR_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'دي نتائج فهارس البحث العامة للمنصات دي — الذكر في '
+        'مجتمعات خاصة أو محذوف مش بيظهر، والمقتطفات من بيانات '
+        'الفهرس العامة بس.',
+        'نتائج بحث الويب العام ممكن تكون من غير تاريخ موثوق '
+        'فبتظهر «من غير تاريخ» وبتيجي في الآخر بصراحة.']})
+    return sections
+
+
+def build_socialradar_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_socialradar_report_ar(d, sections, manifest):
+    lines = ['تقرير رادار الذكر الاجتماعي — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_socialradar_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_socialradar_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير رادار الذكر الاجتماعي'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: socialradar'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: ذكر عام مفهرس بس — عناوين وروابط ومقتطفات '
+         'فهرس، مرتبة بالتاريخ.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_socialradar(domain, rep, manifest):
+    """وضع «رادار الذكر الاجتماعي» (v64): نفس ملفات
+    المخرجات المعتادة من socialradar.json."""
+    d = load_socialradar()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('sr:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (socialradar.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_socialradar_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_socialradar_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: socialradar | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '📣 رادار الذكر الاجتماعي: %d نتيجة عن «%s» في Reddit '
+         'وHacker News وبحث الويب العام.'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'socialradar',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_socialradar_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_socialradar_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_socialradar_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-socialradar-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v65 --
+# وضع «صيّاد الفهارس المفتوحة» (openhunt): ملفات وفهارس
+# مفتوحة عامة مرتبطة بمصطلح المالك — اسم وحجم ورابط فهرس
+# بس، ومفيش أي محتوى ملفات بيتنزل أبدًا.
+
+_OH_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+_OH_SRC_AR = {'filepursuit': 'FilePursuit',
+              'ddg': 'فهارس مفتوحة (DuckDuckGo intitle)'}
+
+
+def load_openhunt():
+    try:
+        with open('openhunt.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_openhunt_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d نتيجة فريدة (من %d قبل السقف)'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s' % (r.get('name') or '؟'))
+        res_lines.append('  الحجم: %s | المصدر: %s'
+                         % (r.get('size') or 'مش معروض في الفهرس',
+                            _OH_SRC_AR.get(r.get('source'),
+                                           r.get('source'))))
+        res_lines.append('  صفحة الفهرس: %s' % (r.get('url') or ''))
+        res_lines.append('  الفهرس الأب: %s' % (r.get('parent') or ''))
+    if not res_lines:
+        res_lines.append('مفيش ملفات/فهارس ظاهرة بالمصطلح ده '
+                         'في المصادر اللي ردت.')
+    sections.append({'title': '📂 ملفات وفهارس مفتوحة',
+                     'lines': res_lines})
+    src_lines = []
+    for key, label in (('filepursuit', 'FilePursuit'),
+                       ('ddg', 'DuckDuckGo (intitle:"index of")')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _OH_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'دي بيانات فهارس عامة وصفية بس — مفيش أي ملف '
+        'بيتنزل ولا بيتحلل هنا. فتح أي فهرس/ملف قرارك '
+        'ومسؤوليتك، وملفات من مصادر مجهولة ممكن تكون ضارة.',
+        'الحجم بيظهر بس لو الفهرس عارضه — غير كده بيبقى '
+        '«مش معروض» بصراحة بدل التخمين.']})
+    return sections
+
+
+def build_openhunt_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_openhunt_report_ar(d, sections, manifest):
+    lines = ['تقرير صيّاد الفهارس المفتوحة — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_openhunt_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_openhunt_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير صيّاد الفهارس المفتوحة'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: openhunt'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات فهارس وصفية بس — مفيش أي محتوى ملفات '
+         'بيتنزل.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_openhunt(domain, rep, manifest):
+    """وضع «صيّاد الفهارس المفتوحة» (v65): نفس ملفات
+    المخرجات المعتادة من openhunt.json."""
+    d = load_openhunt()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('oh:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (openhunt.json) مش متاحة في '
+                      'التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_openhunt_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_openhunt_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: openhunt | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '📂 صيّاد الفهارس المفتوحة: %d نتيجة عن «%s» (اسم '
+         'وحجم ورابط فهرس بس — مفيش تنزيل محتوى).'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'openhunt',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_openhunt_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_openhunt_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_openhunt_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-openhunt-%s\n' % ts12)
+    return 0
+
+
+
+# ------------------------------------------------------------ v66 --
+# وضع «البحث الذكي الشامل» (deepask): عرض خطة البوت
+# المنفّذة + الإجابة المركّبة بالمصادر اللي deep_ask.py
+# بناها من نتائج الأدوات الحقيقية.
+
+_DA_STATUS_AR = {'ok': '✅ نجح', 'error': '❌ فشل',
+                 'skipped': '⏭️ اتخطى (المهلة)'}
+_DA_TOOL_AR = {'xsearch': 'البحث الخارق', 'pastesearch': 'بحث اللصقات',
+               'codesearch': 'بحث الكود', 'tgradar': 'رادار تيليجرام',
+               'deletedhunt': 'صيّاد المحذوفات',
+               'socialradar': 'رادار الذكر الاجتماعي',
+               'openhunt': 'صيّاد الفهارس المفتوحة'}
+
+
+def load_deepask():
+    try:
+        with open('deepask.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_deepask_sections(d):
+    calls = d.get('calls') or []
+    sections = []
+    card = ['الطلب: %s' % (d.get('request') or ''),
+            'الاستدعاءات المنفّذة: %d (ناجحة %d)'
+            % (len(calls),
+               len([c for c in calls if c.get('status') == 'ok']))]
+    for c in calls:
+        card.append('• %s ← %s: %s (%d نتيجة)'
+                    % (_DA_TOOL_AR.get(c.get('tool'), c.get('tool')),
+                       c.get('target') or '',
+                       _DA_STATUS_AR.get(c.get('status'),
+                                         c.get('status')),
+                       c.get('count') or 0))
+    sections.append({'title': '🧠 الطلب والخطة المنفّذة',
+                     'lines': card})
+    ans = (d.get('answer_ar') or '').strip()
+    sections.append({'title': '✅ الإجابة المركّبة بالمصادر',
+                     'lines': ans.split('\n') if ans else
+                     ['الإجابة المركّبة مش متاحة في التشغيلة دي.']})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'التركيب ده جمع مخرجات أدوات البحث الحقيقية بس '
+        '(المخطط هو مرحلة Groq ناحية البوت) — مفيش معلومة '
+        'من بره نتائج الأدوات، وكل ادعاء مربوط باستدعائه.',
+        'تفاصيل كل أداة كاملة في تقريرها لو شغّلتها '
+        'لوحدها بأمرها المباشر.']})
+    return sections
+
+
+def build_deepask_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_deepask_report_ar(d, sections, manifest):
+    lines = ['تقرير البحث الذكي الشامل', 'اتعمل: %s'
+             % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_deepask_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_deepask_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير البحث الذكي الشامل'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الطلب: %s'
+                                  % (d.get('request') or '')[:80]},
+        {'kind': 'cover', 'text': 'وضع الفحص: deepask'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص التنفيذ'},
+        {'kind': 'box_line', 'text': 'استدعاءات: %d | ناجحة: %d'
+         % (len(d.get('calls') or []),
+            len([c for c in d.get('calls') or []
+                 if c.get('status') == 'ok']))},
+        {'kind': 'box_bold', 'text':
+         'الحكم: إجابة مركّبة من نتائج الأدوات الحقيقية بس، '
+         'وكل ادعاء مربوط بمصدره.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_deepask(domain, rep, manifest):
+    """وضع «البحث الذكي الشامل» (v66): نفس ملفات المخرجات
+    المعتادة من deepask.json اللي deep_ask.py بناه."""
+    d = load_deepask()
+    if d is None:
+        d = {'request': '', 'calls': [], 'answer_ar': '',
+             'error': 'بيانات البحث الشامل (deepask.json) مش '
+                      'متاحة في التشغيلة دي — المنفّذ فشل أو '
+                      'ملفه مفقود، فالنتيجة دي بتتصرح بده بدل '
+                      'ما تخترع إجابة.'}
+    sections = build_deepask_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_deepask_findings(sections)
+    ok_n = len([c for c in d.get('calls') or []
+                if c.get('status') == 'ok'])
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: deepask | الهدف: طلب بحث شامل',
+         '🧠 البحث الذكي الشامل: اتنفذت الخطة (%d استدعاء، '
+         '%d ناجح) والإجابة المركّبة بالمصادر جاهزة.'
+         % (len(d.get('calls') or []), ok_n)]
+    if manifest:
+        mok = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (mok, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'deepask',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'request': d.get('request'),
+        'counts': {'calls': len(d.get('calls') or []), 'ok': ok_n},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_deepask_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_deepask_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_deepask_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-deepask-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v67 --
+# وضع «رادار الويب المظلم» (darkradar): ذكر مصطلح المالك
+# في فهارس onion العامة — عنوان خدمة + رابط onion + وصف
+# فهرس بس، ومفيش أي خدمة onion بتتفتح أبدًا.
+
+_DR_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+
+
+def load_darkradar():
+    try:
+        with open('darkradar.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_darkradar_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d خدمة فريدة (من %d قبل السقف)'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s' % (r.get('title') or '؟'))
+        res_lines.append('  رابط onion (من الفهرس): %s'
+                         % (r.get('onion') or ''))
+        if r.get('description'):
+            res_lines.append('  وصف الفهرس: %s' % r['description'])
+        res_lines.append('  المصدر: %s'
+                         % {'ahmia': 'Ahmia',
+                            'onionland': 'OnionLand'}.get(
+                                r.get('source'), r.get('source')))
+    if not res_lines:
+        res_lines.append('مفيش خدمات ظاهرة بالمصطلح ده في '
+                         'الفهارس اللي ردت.')
+    sections.append({'title': '🧅 خدمات onion ذاكرة المصطلح',
+                     'lines': res_lines})
+    src_lines = []
+    for key, label in (('ahmia', 'Ahmia (ahmia.fi)'),
+                       ('onionland', 'OnionLand Search')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _DR_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'دي بيانات فهارس عامة على الويب العادي بس — مفيش '
+        'أي خدمة onion اتفتحت أو اتجاب محتواها، والروابط '
+        'معروضة كنص من الفهرس.',
+        'وجود خدمة ذاكرة مصطلحك في فهرس مش حكم عليها — '
+        'ممكن تكون مراية أو منتدى أو محتوى ضار؛ التعامل '
+        'مع أي رابط onion قرارك ومسؤوليتك وبعيد عن البوت.']})
+    return sections
+
+
+def build_darkradar_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_darkradar_report_ar(d, sections, manifest):
+    lines = ['تقرير رادار الويب المظلم — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_darkradar_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_darkradar_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير رادار الويب المظلم'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: darkradar'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'خدمات فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات فهارس وصفية بس — مفيش أي خدمة onion '
+         'اتفتحت.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_darkradar(domain, rep, manifest):
+    """وضع «رادار الويب المظلم» (v67): نفس ملفات المخرجات
+    المعتادة من darkradar.json."""
+    d = load_darkradar()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('dr:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (darkradar.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_darkradar_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_darkradar_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: darkradar | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '🧅 رادار الويب المظلم: %d خدمة onion ذاكرة «%s» في '
+         'الفهارس العامة (بيانات فهرس بس — مفيش خدمة اتفتحت).'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'darkradar',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_darkradar_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_darkradar_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_darkradar_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-darkradar-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v68 --
+# وضع «صيّاد الأصول بالدوركس» (dorkhunt): حزم استعلامات
+# متقدمة مقصورة بـ site: على دومين المالك المعتمد بـ
+# /approve بس — النتائج مجمعة بالحزم.
+
+_DK_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش/حجب'}
+
+
+def load_dorkhunt():
+    try:
+        with open('dorkhunt.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_dorkhunt_sections(d):
+    packs = d.get('packs') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['الدومين المعتمد: %s' % (d.get('domain') or ''),
+            'إجمالي النتائج جوه النطاق: %d'
+            % (d.get('total') or 0),
+            'نتائج بره النطاق اتفلترت: %d (المحركات بترجع '
+            'أحيانًا بره site: رغم القصر)'
+            % (d.get('off_domain_filtered') or 0),
+            'الاستعلامات المنفّذة: %d — كلها بـ site:%s حصرًا'
+            % (len(d.get('queries') or []), d.get('domain') or '')]
+    sections.append({'title': '🎯 بطاقة الصيد', 'lines': card})
+    for p in packs:
+        lines = []
+        for r in p.get('results') or []:
+            lines.append('• %s' % (r.get('title') or '؟'))
+            lines.append('  %s' % (r.get('url') or ''))
+            if r.get('snippet'):
+                lines.append('  مقتطف المحرك: %s' % r['snippet'])
+            lines.append('  المحرك: %s | الاستعلام: %s'
+                         % (r.get('source'), r.get('query') or ''))
+        if not lines:
+            lines.append('مفيش نتائج في الحزمة دي من المحركات '
+                         'اللي ردت.')
+        sections.append({'title': '📦 %s' % p.get('pack_ar'),
+                         'lines': lines})
+    src_lines = []
+    for key, label in (('ddg', 'DuckDuckGo Lite'),
+                       ('bing', 'Bing العام')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _DK_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'الدوركس دي اتنفذت على دومينك المعتمد بـ/approve '
+        'بس وبقصر site: — ممنوع تشغيلها على دومينات الغير '
+        'والبوابة ناحية البوت.',
+        'النتائج عناوين وروابط ومقتطفات محركات البحث بس — '
+        'مفيش أي محتوى اتنزل، ووجود ملف في النتائج مش حكم '
+        'على حساسيته: راجع أصولك وقرر.']})
+    return sections
+
+
+def build_dorkhunt_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_dorkhunt_report_ar(d, sections, manifest):
+    lines = ['تقرير صيّاد الأصول بالدوركس — %s' % (d.get('domain') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_dorkhunt_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_dorkhunt_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير صيّاد الأصول بالدوركس'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'الدومين: %s' % (d.get('domain') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: dorkhunt'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص الصيد'},
+        {'kind': 'box_line', 'text': 'نتائج جوه النطاق: %d'
+         % (d.get('total') or 0)},
+        {'kind': 'box_bold', 'text':
+         'الحكم: عناوين وروابط ومقتطفات محركات بس — مفيش '
+         'محتوى اتنزل.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_dorkhunt(domain, rep, manifest):
+    """وضع «صيّاد الأصول بالدوركس» (v68): نفس ملفات
+    المخرجات المعتادة من dorkhunt.json."""
+    d = load_dorkhunt()
+    if d is None:
+        d = {'domain': (domain or '')[3:] if (domain or '').startswith('dk:') else domain,
+             'packs': [], 'queries': [], 'total': 0,
+             'off_domain_filtered': 0, 'sources': {},
+             'error': 'بيانات الصيد (dorkhunt.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_dorkhunt_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_dorkhunt_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: dorkhunt | الهدف: دومين: %s' % (d.get('domain') or ''),
+         '🎯 صيّاد الدوركس: %d نتيجة جوه نطاق «%s» من حزم '
+         'الدوركس المعتمدة (عناوين وروابط ومقتطفات بس).'
+         % (d.get('total') or 0, d.get('domain') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'dorkhunt',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'target_domain': d.get('domain'),
+        'counts': {'total': d.get('total') or 0},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_dorkhunt_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_dorkhunt_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_dorkhunt_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-dorkhunt-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v69 --
+# وضع «بحث الأرشيفات والمكتبات» (archivehunt): عناصر
+# archive.org وOpen Library المرتبطة بالمصطلح — عنوان
+# ونوع وتاريخ ورابط أرشيف بس، بيانات وصفية بلا تنزيل.
+
+_AH_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+_AH_SRC_AR = {'ia': 'archive.org', 'ia_texts': 'archive.org نصوص',
+              'openlibrary': 'Open Library'}
+
+
+def load_archivehunt():
+    try:
+        with open('archivehunt.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_archivehunt_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d عنصر فريد (من %d قبل السقف)، مرتبة '
+            'بالتاريخ تنازليًا'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s' % (r.get('title') or '؟'))
+        res_lines.append('  النوع: %s | التاريخ: %s | المصدر: %s'
+                         % (r.get('type') or '—',
+                            r.get('date') or 'مش مذكور',
+                            _AH_SRC_AR.get(r.get('source'),
+                                           r.get('source'))))
+        res_lines.append('  رابط الأرشيف: %s' % (r.get('url') or ''))
+    if not res_lines:
+        res_lines.append('مفيش عناصر ظاهرة بالمصطلح ده في '
+                         'المصادر اللي ردت.')
+    sections.append({'title': '📚 عناصر الأرشيف والمكتبات',
+                     'lines': res_lines})
+    src_lines = []
+    for key, label in (('ia', 'archive.org (كل الوسائط)'),
+                       ('ia_texts', 'archive.org (نصوص وكتب)'),
+                       ('openlibrary', 'Open Library')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _AH_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'دي بيانات فهارس وصفية بس — مفيش أي محتوى أرشيفي '
+        'بيتنزل هنا، والروابط لصفحات العناصر في الأرشيف.',
+        'تاريخ العنصر هو تاريخه المسجل في الفهرس (نشر/أرشفة) '
+        'وهو اللي اترتبت بيه النتائج.']})
+    return sections
+
+
+def build_archivehunt_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_archivehunt_report_ar(d, sections, manifest):
+    lines = ['تقرير بحث الأرشيفات والمكتبات — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_archivehunt_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_archivehunt_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير بحث الأرشيفات والمكتبات'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: archivehunt'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات فهارس وصفية بس — مفيش أي محتوى '
+         'أرشيفي بيتنزل.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_archivehunt(domain, rep, manifest):
+    """وضع «بحث الأرشيفات والمكتبات» (v69): نفس ملفات
+    المخرجات المعتادة من archivehunt.json."""
+    d = load_archivehunt()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('ah:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (archivehunt.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_archivehunt_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_archivehunt_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: archivehunt | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '📚 بحث الأرشيفات: %d عنصر عن «%s» في archive.org '
+         'وOpen Library (بيانات وصفية بس).'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'archivehunt',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_archivehunt_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_archivehunt_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_archivehunt_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-archivehunt-%s\n' % ts12)
+    return 0
+
+
+# ------------------------------------------------------------ v70 --
+# وضع «رادار التورنت وشبكات المشاركة» (torrentradar):
+# عناصر فهارس التورنت العامة المرتبطة بالمصطلح — اسم
+# وحجم ومشاركون وتاريخ ورابط صفحة فهرس بس. ممنوع magnet
+# أو تنزيل منعًا باتًا.
+
+_TR_STATUS_AR = {'ok': '✅ رد', 'error': '❌ مردش'}
+_TR_SRC_AR = {'apibay': 'apibay (TPB)', 'yts': 'YTS',
+              'ddg1337x': '1337x عبر DDG'}
+
+
+def load_torrentradar():
+    try:
+        with open('torrentradar.json', encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def build_torrentradar_sections(d):
+    results = d.get('results') or []
+    sources = d.get('sources') or {}
+    sections = []
+    card = ['المصطلح: %s (%s)' % (d.get('term') or '',
+                                  d.get('kind_ar') or '؟'),
+            'النتائج: %d عنصر فريد (من %d قبل السقف)، مرتبة '
+            'بعدد المشاركين (seeders) تنازليًا'
+            % (len(results), d.get('results_total', len(results)))]
+    sections.append({'title': '🔎 بطاقة البحث', 'lines': card})
+    res_lines = []
+    for r in results:
+        res_lines.append('• %s' % (r.get('name') or '؟'))
+        seeds = r.get('seeders')
+        res_lines.append('  الحجم: %s | المشاركون: %s | التاريخ: '
+                         '%s | الفهرس: %s'
+                         % (r.get('size') or 'مش مذكور',
+                            seeds if seeds is not None else 'مش مذكور',
+                            r.get('date') or 'مش مذكور',
+                            _TR_SRC_AR.get(r.get('source'),
+                                           r.get('source'))))
+        res_lines.append('  صفحة الفهرس: %s' % (r.get('url') or ''))
+    if not res_lines:
+        res_lines.append('مفيش عناصر ظاهرة بالمصطلح ده في '
+                         'الفهارس اللي ردت.')
+    sections.append({'title': '🧲 عناصر فهارس التورنت والمشاركة',
+                     'lines': res_lines})
+    src_lines = []
+    for key, label in (('apibay', 'apibay (فهرس TPB العام)'),
+                       ('yts', 'YTS API (محتوى مرئي)'),
+                       ('ddg1337x', '1337x عبر DuckDuckGo')):
+        info = sources.get(key) or {}
+        src_lines.append('• %s: %s — %s'
+                         % (label,
+                            _TR_STATUS_AR.get(info.get('status'),
+                                              info.get('status')),
+                            info.get('note') or ''))
+    sections.append({'title': '🛠️ حالة المصادر', 'lines': src_lines})
+    sections.append({'title': '⚠️ حدود صادقة', 'lines': [
+        'دي بيانات فهارس وصفية بس: اسم وحجم وعدد مشاركين '
+        'وتاريخ ورابط صفحة الفهرس — مفيش أي تنزيل، ومفيش '
+        'روابط magnet أو ملفات torrent في أي مخرج، بالتصميم.',
+        'ظهور محتواك في فهرس مشاركة معناه إنه بيتوزع بره '
+        'سيطرتك — القرار في التعامل معاه (إبلاغ/شكوى '
+        'حقوق) قرارك انت.']})
+    return sections
+
+
+def build_torrentradar_findings(sections):
+    out = []
+    for sec in sections:
+        out.append('=== %s ===' % sec['title'])
+        out += sec['lines']
+        out.append('')
+    return out
+
+
+def build_torrentradar_report_ar(d, sections, manifest):
+    lines = ['تقرير رادار التورنت والمشاركة — %s' % (d.get('term') or ''),
+             'اتعمل: %s' % (d.get('generated_at') or ''), '']
+    for sec in sections:
+        lines.append('=== %s ===' % sec['title'])
+        lines += sec['lines']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def build_torrentradar_explained(d, sections):
+    units = []
+    for sec in sections:
+        units.append('%s\n%s' % (sec['title'], '\n'.join(sec['lines'])))
+    return _paginate_units(units)
+
+
+def build_torrentradar_pdf_blocks(d, sections, report_ar_text, when=None):
+    if when is None:
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
+    blocks = [
+        {'kind': 'banner', 'text': 'تقرير رادار التورنت والمشاركة'},
+        {'kind': 'cover', 'text': PDF_BOT_LINE},
+        {'kind': 'cover', 'text': 'المصطلح: %s (%s)'
+                                  % (d.get('term') or '',
+                                     d.get('kind_ar') or '')},
+        {'kind': 'cover', 'text': 'وضع الفحص: torrentradar'},
+        {'kind': 'cover', 'text': 'التاريخ: %s' % when},
+        {'kind': 'space', 'h': 2},
+        {'kind': 'box_title', 'text': 'ملخص البحث'},
+        {'kind': 'box_line', 'text': 'نتائج فريدة: %d'
+         % len(d.get('results') or [])},
+        {'kind': 'box_bold', 'text':
+         'الحكم: بيانات فهارس وصفية بس — مفيش تنزيل ولا '
+         'روابط magnet في أي مخرج.'},
+        {'kind': 'space', 'h': 3},
+    ]
+    idx = report_ar_text.find('=== ')
+    if idx >= 0:
+        blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    return blocks
+
+
+def main_torrentradar(domain, rep, manifest):
+    """وضع «رادار التورنت والمشاركة» (v70): نفس ملفات
+    المخرجات المعتادة من torrentradar.json."""
+    d = load_torrentradar()
+    if d is None:
+        d = {'term': (domain or '')[3:] if (domain or '').startswith('tr:') else domain,
+             'kind_ar': '؟', 'results': [], 'results_total': 0,
+             'sources': {},
+             'error': 'بيانات البحث (torrentradar.json) مش متاحة '
+                      'في التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالنتيجة دي بتتصرح بده بدل ما '
+                      'تخترع نتائج.'}
+    sections = build_torrentradar_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_torrentradar_findings(sections)
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: torrentradar | الهدف: مصطلح: %s' % (d.get('term') or ''),
+         '🧲 رادار التورنت: %d عنصر عن «%s» في فهارس التورنت '
+         'العامة (بيانات وصفية بس — مفيش تنزيل ولا magnet).'
+         % (len(d.get('results') or []), d.get('term') or '')]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'torrentradar',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'term': d.get('term'), 'kind': d.get('kind'),
+        'counts': {'results': len(d.get('results') or [])},
+    }, ensure_ascii=False, indent=1))
+    ar_text = build_torrentradar_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(ar_text)
+    pages_txt = build_torrentradar_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_torrentradar_pdf_blocks(d, sections, ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-torrentradar-%s\n' % ts12)
+    return 0
+
+
+def main_xsearch(domain, rep, manifest):
+    """وضع «البحث الخارق» (v58): بيكتب نفس ملفات المخرجات
+    المعتادة من xs.json اللي xsearch.py جمعه."""
+    d = load_xsearch()
+    if d is None:
+        d = {'seed': {}, 'nodes': [], 'edges': [], 'results': {},
+             'pivot_log': [], 'graph_png': False,
+             'error': 'بيانات البحث (xs.json) مش متاحة في '
+                      'التشغيلة دي — محرّك الجمع فشل أو ملفه '
+                      'مفقود، فالملف ده بيصرّح بده بدل ما '
+                      'يخترع نتائج.'}
+    seed = d.get('seed') or {}
+    sections = build_xsearch_sections(d)
+    if d.get('error'):
+        sections.insert(0, {'title': '⚠️ حالة التشغيلة',
+                            'lines': [d['error']]})
+    findings = build_xsearch_findings(sections)
+    nodes = d.get('nodes') or []
+    accounts_n = len({a.get('url') for n in nodes
+                      for r in (d.get('results') or {}).get(n['id']) or []
+                      for a in (r.get('accounts') or []) if a.get('url')})
+    s = ['خلص الفحص يا سامح ✅',
+         'الأداة: xsearch | الهدف: خيط %s: %s'
+         % ({'email': 'إيميل', 'phone': 'رقم هاتف',
+             'username': 'اسم مستخدم', 'domain': 'دومين',
+             'ip': 'عنوان IP', 'name': 'اسم'}.get(seed.get('kind'),
+                                                  seed.get('kind')),
+            seed.get('value') or domain),
+         '🔍 البحث الخارق: %d عُقدة اتكشفت من الخيط ده '
+         '(%d حساب علني ظاهر) — الملف الموحّد تحت، والخريطة '
+         'والملفات جايين وراه.' % (len(nodes), accounts_n)]
+    if manifest:
+        ok_n = len([e for e in manifest if e.get('status') == 'SUCCESS'])
+        bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
+        skip_n = len([e for e in manifest
+                      if e.get('status') in ('SKIPPED', 'MISSING')])
+        s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | '
+                 '⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)'
+                 % (ok_n, bad_n, skip_n))
+    total_lines = len(findings)
+    pages = max(1, (total_lines + 9) // 10)
+    page1 = list(findings[:10])
+    s += page1
+    while page1 and len('\n'.join(s)) > 3800:
+        s.pop()
+        page1.pop()
+    if total_lines > 10:
+        s.append('📄 صفحة 1 من %d — الملف الكامل %d سطر'
+                 % (pages, total_lines))
+    else:
+        s.append('التقرير الكامل في الملف اللي جاي.')
+    txt = '\n'.join(s)
+    if len(txt) > 4000:
+        txt = txt[:3950].rsplit('\n', 1)[0] + '\n…والباقي في الملف الكامل اللي جاي بعده.'
+    open('summary.txt', 'w', encoding='utf-8').write(txt)
+    open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + '\n')
+    open('findings.json', 'w', encoding='utf-8').write(json.dumps({
+        'domain': domain, 'tool': 'xsearch',
+        'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'seed': seed,
+        'counts': {'nodes': len(nodes),
+                   'edges': len(d.get('edges') or []),
+                   'accounts': accounts_n},
+        'graph': {'nodes': nodes, 'edges': d.get('edges') or [],
+                  'png': bool(d.get('graph_png'))},
+    }, ensure_ascii=False, indent=1))
+    xs_ar_text = build_xsearch_report_ar(d, sections, manifest)
+    open('report_ar.txt', 'w', encoding='utf-8').write(xs_ar_text)
+    pages_txt = build_xsearch_explained(d, sections)
+    open('explained.txt', 'w', encoding='utf-8').write(
+        ('\n' + EXPLAINED_SEP + '\n').join(pages_txt) + '\n')
+    _write_pdf(build_xsearch_pdf_blocks(d, sections, xs_ar_text))
+    gh_env = os.environ.get('GITHUB_ENV')
+    if gh_env:
+        ts12 = time.strftime('%Y%m%d%H%M', time.gmtime())
+        with open(gh_env, 'a', encoding='utf-8') as f:
+            f.write('FIND_PAGES=%d\n' % pages)
+            f.write('ART_NAME=audit-xsearch-%s-N%d\n' % (ts12, len(nodes)))
+    if not os.path.exists('report.html'):
+        import html as _h
+        open('report.html', 'w', encoding='utf-8').write(
+            '<html><body><pre>%s</pre></body></html>' % _h.escape(rep))
+    return 0
+
+
 def main():
     global BASELINE
     tool = os.environ.get('TOOL', '')
@@ -4846,6 +7258,46 @@ def main():
         # السلسلة خطوة بخطوة من مخرجات نفس المجمّعات (تسريبات/أرقام/
         # هوية/ذِكر/لصقات) لبذرة واحدة.
         return main_investigate(domain, rep, manifest)
+    if tool == 'xsearch':
+        # v58: وضع «البحث الخارق» ليه منشئ مخرجات خاص — بيبني
+        # الملف الموحّد (هوية/حسابات/علاقات/خط زمني/أعلام) من
+        # xs.json اللي محرّك xsearch.py جمعه (محرّكات + تفرّع).
+        return main_xsearch(domain, rep, manifest)
+    if tool == 'pastesearch':
+        # v59: وضع «بحث اللصقات» ليه منشئ مخرجات خاص — بيبني
+        # النتيجة (بطاقة بحث/لصقات/حالة مصادر) من
+        # pastes-search.json اللي paste_search.py جمعه.
+        return main_pastesearch(domain, rep, manifest)
+    if tool == 'torrentradar':
+        # v70: وضع «رادار التورنت والمشاركة» ليه منشئ مخرجات خاص من torrentradar.json.
+        return main_torrentradar(domain, rep, manifest)
+    if tool == 'archivehunt':
+        # v69: وضع «بحث الأرشيفات والمكتبات» ليه منشئ مخرجات خاص من archivehunt.json.
+        return main_archivehunt(domain, rep, manifest)
+    if tool == 'dorkhunt':
+        # v68: وضع «صيّاد الأصول بالدوركس» ليه منشئ مخرجات خاص من dorkhunt.json.
+        return main_dorkhunt(domain, rep, manifest)
+    if tool == 'darkradar':
+        # v67: وضع «رادار الويب المظلم» ليه منشئ مخرجات خاص من darkradar.json.
+        return main_darkradar(domain, rep, manifest)
+    if tool == 'deepask':
+        # v66: وضع «البحث الذكي الشامل» ليه منشئ مخرجات خاص من deepask.json.
+        return main_deepask(domain, rep, manifest)
+    if tool == 'openhunt':
+        # v65: وضع «صيّاد الفهارس المفتوحة» ليه منشئ مخرجات خاص من openhunt.json.
+        return main_openhunt(domain, rep, manifest)
+    if tool == 'socialradar':
+        # v64: وضع «رادار الذكر الاجتماعي» ليه منشئ مخرجات خاص من socialradar.json.
+        return main_socialradar(domain, rep, manifest)
+    if tool == 'deletedhunt':
+        # v63: وضع «صيّاد المحذوفات» ليه منشئ مخرجات خاص من deletedhunt.json.
+        return main_deletedhunt(domain, rep, manifest)
+    if tool == 'tgradar':
+        # v62: وضع «رادار تيليجرام» ليه منشئ مخرجات خاص من tgradar.json.
+        return main_tgradar(domain, rep, manifest)
+    if tool == 'codesearch':
+        # v61: وضع «بحث الكود» ليه منشئ مخرجات خاص من codesearch.json.
+        return main_codesearch(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
     # v47: ذكاء قابلية الاستغلال — إثراء KEV/EPSS للنتائج اللي

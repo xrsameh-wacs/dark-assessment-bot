@@ -76,6 +76,30 @@ with tempfile.TemporaryDirectory() as td:
     B.start_expiry_scan = lambda c, u, tgt: started.append(('expiry', 'expiry', tgt))
     # v20: مسجّل لوضع مراقبة الدومينات الشبيهة (تكييف موثّق في TESTS-V20.md)
     B.start_lookalike_scan = lambda c, u, tgt: started.append(('lookalike', 'lookalike', tgt))
+    # v58: مسجّل لوضع البحث الخارق (تكييف موثّق في TESTS-V58.md)
+    B.start_xsearch_scan = lambda c, u, tgt: started.append(('xsearch', 'xsearch', tgt))
+    # v59: مسجّل لوضع بحث اللصقات (تكييف موثّق في TESTS-V59.md)
+    B.start_pastesearch_scan = lambda c, u, tgt: started.append(('pastesearch', 'pastesearch', tgt))
+    # v61: مسجّل لوضع بحث الكود (تكييف موثّق في TESTS-V61.md)
+    B.start_codesearch_scan = lambda c, u, tgt: started.append(('codesearch', 'codesearch', tgt))
+    # v62: مسجّل لوضع رادار تيليجرام (تكييف موثّق في TESTS-V62.md)
+    B.start_tgradar_scan = lambda c, u, tgt: started.append(('tgradar', 'tgradar', tgt))
+    # v63: مسجّل لوضع صيّاد المحذوفات (تكييف موثّق في TESTS-V63.md)
+    B.start_deletedhunt_scan = lambda c, u, tgt: started.append(('deletedhunt', 'deletedhunt', tgt))
+    # v64: مسجّل لوضع رادار الذكر الاجتماعي (تكييف موثّق في TESTS-V64.md)
+    B.start_socialradar_scan = lambda c, u, tgt: started.append(('socialradar', 'socialradar', tgt))
+    # v65: مسجّل لوضع صيّاد الفهارس المفتوحة (تكييف موثّق في TESTS-V65.md)
+    B.start_openhunt_scan = lambda c, u, tgt: started.append(('openhunt', 'openhunt', tgt))
+    # v66: مسجّل لوضع البحث الذكي الشامل (تكييف موثّق في TESTS-V66.md)
+    B.start_deepask_scan = lambda c, u, tgt: started.append(('deepask', 'deepask', tgt))
+    # v67: مسجّل لوضع رادار الويب المظلم (تكييف موثّق في TESTS-V67.md)
+    B.start_darkradar_scan = lambda c, u, tgt: started.append(('darkradar', 'darkradar', tgt))
+    # v68: مسجّل لوضع صيّاد الأصول بالدوركس (تكييف موثّق في TESTS-V68.md)
+    B.start_dorkhunt_scan = lambda c, u, tgt: started.append(('dorkhunt', 'dorkhunt', tgt))
+    # v69: مسجّل لوضع بحث الأرشيفات والمكتبات (تكييف موثّق في TESTS-V69.md)
+    B.start_archivehunt_scan = lambda c, u, tgt: started.append(('archivehunt', 'archivehunt', tgt))
+    # v70: مسجّل لوضع رادار التورنت والمشاركة (تكييف موثّق في TESTS-V70.md)
+    B.start_torrentradar_scan = lambda c, u, tgt: started.append(('torrentradar', 'torrentradar', tgt))
 
     def reset():
         sent.clear(); edited.clear(); answered.clear(); started.clear()
@@ -98,10 +122,13 @@ with tempfile.TemporaryDirectory() as td:
     check('عدد الأقسام 12 زي البوت التاني', len(B.SECTIONS) == 12, len(B.SECTIONS))
     mk = B.menu_kb()
     rows = mk['inline_keyboard']
-    check('القائمة الرئيسية: صف لكل قسم وزر واحد في الصف',
-          len(rows) == 12 and all(len(r) == 1 for r in rows))
-    check('كولباكات القائمة بصيغة s:قسم',
-          [r[0]['callback_data'] for r in rows] == ['s:' + s for s, _ in B.SECTIONS])
+    # v60: القائمة الرئيسية بقت أقسام التنقّل الهرمي الثمانية
+    # (nv:c:) بقرار إعادة التنظيم — الأقسام الـ12 القديمة لسه
+    # موجودة وبتتوصل من روابط البطاقات (توثيق TESTS-V60.md)
+    check('القائمة الرئيسية: صف لكل قسم تنقّل وزر واحد في الصف',
+          len(rows) == 8 and all(len(r) == 1 for r in rows))
+    check('كولباكات القائمة بصيغة nv:c:قسم-تنقل',
+          [r[0]['callback_data'] for r in rows] == ['nv:c:' + k for k, _t, _i in B.NAV_CATS])
     check('main_menu_kb بترجع نفس القائمة الجديدة', B.main_menu_kb() == mk)
     for sid, _label in B.SECTIONS:
         check('القسم %s ليه نص وعناصر' % sid, sid in B.SEC_TEXT and sid in B.SEC_ACT)
@@ -170,6 +197,22 @@ with tempfile.TemporaryDirectory() as td:
                      # v14: إدخال البصمة بصيغته القانونية نفسها — التصنيف
                      # بيرجّعها زي ما هي (تكييف موثّق في TESTS-V14.md)
                      'u:selfuser,e:owner@example.com,p:+201012345678' if m == 'selfreport'
+                     # v58: إدخال البحث الخارق بصيغته القانونية نفسها —
+                     # المصنّف بيرجّعها زي ما هي (تكييف موثّق في TESTS-V58.md)
+                     else 'xs:d:example.com' if m == 'xsearch'
+                     # v59: إدخال بحث اللصقات بصيغته القانونية نفسها —
+                     # المصنّف بيرجّعها زي ما هي (تكييف موثّق في TESTS-V59.md)
+                     else 'q:example.com' if m == 'pastesearch'
+                     else 'cs:example.com' if m == 'codesearch'
+                     else 'tg:example.com' if m == 'tgradar'
+                     else 'dh:example.com' if m == 'deletedhunt'
+                     else 'sr:example.com' if m == 'socialradar'
+                     else 'oh:example.com' if m == 'openhunt'
+                     else 'da:eyJyZXEiOiAidGVzdCIsICJjYWxscyI6IFt7InRvb2wiOiAicGFzdGVzZWFyY2giLCAidGFyZ2V0IjogInE6ZXhhbXBsZS5jb20ifV19' if m == 'deepask'
+                     else 'dr:example.com' if m == 'darkradar'
+                     else 'dk:example.com' if m == 'dorkhunt'
+                     else 'ah:example.com' if m == 'archivehunt'
+                     else 'tr:example.com' if m == 'torrentradar'
                      else 'example.com')
     for mode in sorted(B.TOOL_NAMES):
         reset()
@@ -189,7 +232,19 @@ with tempfile.TemporaryDirectory() as td:
                 'leaks' if mode == 'leaks' else
                 'selfreport' if mode == 'selfreport' else
                 'expiry' if mode == 'expiry' else
-                'lookalike' if mode == 'lookalike' else 'scan')
+                'lookalike' if mode == 'lookalike' else
+                'xsearch' if mode == 'xsearch' else
+                'pastesearch' if mode == 'pastesearch' else
+                'codesearch' if mode == 'codesearch' else
+                'tgradar' if mode == 'tgradar' else
+                'deletedhunt' if mode == 'deletedhunt' else
+                'socialradar' if mode == 'socialradar' else
+                'openhunt' if mode == 'openhunt' else
+                'deepask' if mode == 'deepask' else
+                'darkradar' if mode == 'darkradar' else
+                'dorkhunt' if mode == 'dorkhunt' else
+                'archivehunt' if mode == 'archivehunt' else
+                'torrentradar' if mode == 'torrentradar' else 'scan')
         ok_go = started == [(want, mode, inputs[mode])] and OWNER not in B.sessions
         check('تدفق كامل: %s (بطاقة←تشغيل←إدخال←تأكيد←بدء)' % mode,
               ok_card and ok_prompt and ok_conf and ok_go,
@@ -226,11 +281,13 @@ with tempfile.TemporaryDirectory() as td:
     check('زر الرئيسية بيرجع للترحيب والقائمة وينضّف الجلسة',
           edited[-1][2] == B.WELCOME and edited[-1][3] == B.menu_kb() and OWNER not in B.sessions)
     reset()
-    B.handle_message(CHAT, OWNER, '🌐 فحص الويب والتطبيقات')
-    check('زر لوحة المفاتيح اللي تحت بيفتح قسمه',
-          bool(sent) and sent[-1][1] == B.SEC_TEXT['web'])
-    check('لوحة المفاتيح فيها الـ 12 قسم', len(B.KB_LABELS) == 12
-          and sum(len(r) for r in B.KB['keyboard']) == 12)
+    # v60: أزرار اللوحة اللي تحت بقت أقسام التنقّل الثمانية —
+    # الضغطة بتفتح القائمة الهرمية للقسم (توثيق TESTS-V60.md)
+    B.handle_message(CHAT, OWNER, '🔍 فحوصات المواقع')
+    check('زر لوحة المفاتيح اللي تحت بيفتح قسم التنقّل بتاعه',
+          bool(sent) and sent[-1][1] == B.nav_cat_text('web'))
+    check('لوحة المفاتيح فيها الـ 8 أقسام تنقّل', len(B.KB_LABELS) == 8
+          and sum(len(r) for r in B.KB['keyboard']) == 8)
 
     # ------------------------------------------- تدفقات قديمة وأزرار نتائج --
     reset()
@@ -257,7 +314,7 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_command(CHAT, OWNER, '/start')
     # v6: /start بقى بيبعت الترحيب + القائمة inline وبعده رسالة بتركّب لوحة
     # الأقسام اللي تحت الكيبورد (KB) — زي البوت التاني. التأكيد اتظبط على كده.
-    check('/start بيعرض الترحيب + قائمة الـ 12 قسم وبيركّب لوحة الأقسام اللي تحت',
+    check('/start بيعرض الترحيب + قائمة أقسام التنقّل (v60) وبيركّب لوحة الأقسام اللي تحت',
           any(s[1] == B.WELCOME and s[2] == B.menu_kb() for s in sent)
           and bool(sent) and sent[-1][2] == B.KB)
     reset()
