@@ -12483,10 +12483,89 @@ def _diff_scan_findings(files):
     return [f for f in fl if isinstance(f, dict)]
 
 
+_history_recovered = False
+
+
+def recover_history(user_id):
+    """استرجاع سجل الشغلانات من تشغيلات GitHub (إصلاح v72).
+
+    المشكلة الجذرية: قاعدة البوت (bot.db) على قرص Render المؤقت،
+    فأي نشر أو إعادة تشغيل بيمسح جدول الشغلانات كله — و/diff
+    و/whatif و/map يردوا «مفيش فحص مكتمل» حتى لو المالك عامل
+    فحوص ناجحة قبل كده (اتشافت حية 2026-11-30 بعد إصلاح v71:
+    الربط اتصلح، بس السجل نفسه كان ممسوح بالنشر). التشغيلات
+    ونتائجها محفوظة عند GitHub (٩٠ يوم)، فبنعيد بناء السجل منها:
+    لكل تشغيلة scan.yml مكتملة مش مسجلة عندنا، بنقرا findings.json
+    بتاعها (الدومين + الأداة) وبنسجل شغلانة done بـ run_id جاهز.
+    فحص موقع مسترجع بيرجع معاه اعتماد دومينه (التشغيلة نفسها دليل
+    إن الاعتماد حصل قبل الفحص). بتشتغل مرة واحدة لكل عملية،
+    للمالك بس، وأي فشل فيها صامت — الاستعلام الأصلي يكمل عادي."""
+    global _history_recovered
+    if _history_recovered or user_id != OWNER_ID:
+        return 0
+    _history_recovered = True
+    try:
+        data = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs'
+                  '?event=workflow_dispatch&per_page=100' % GH_REPO)
+        if not data:
+            return 0
+
+        def _cts(run):
+            try:
+                return datetime.strptime(
+                    run['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(
+                    tzinfo=timezone.utc).timestamp()
+            except Exception:
+                return 0
+
+        runs = [r for r in data.get('workflow_runs', [])
+                if r.get('status') == 'completed']
+        runs.sort(key=_cts)
+        with _db_lock:
+            conn = db()
+            known = {r[0] for r in conn.execute(
+                'SELECT run_id FROM jobs WHERE run_id IS NOT NULL'
+            ).fetchall()}
+            conn.close()
+        inserted = 0
+        for run in runs:
+            rid = run.get('id')
+            if not rid or rid in known or inserted >= 30:
+                continue
+            files = run_files(rid)
+            fj = (files or {}).get('findings_json')
+            if not isinstance(fj, dict):
+                continue
+            domain = fj.get('domain')
+            tool = fj.get('tool')
+            if not domain or tool not in TOOL_NAMES:
+                continue
+            created = int(_cts(run)) or int(time.time())
+            with _db_lock:
+                conn = db()
+                conn.execute(
+                    'INSERT INTO jobs(user_id,chat_id,kind,target,status,'
+                    'created,run_id) VALUES(?,?,?,?,?,?,?)',
+                    (user_id, user_id, tool, domain, 'done', created, rid))
+                if tool not in DIFF_EXCLUDED_KINDS:
+                    conn.execute(
+                        'INSERT OR IGNORE INTO approvals VALUES(?,?,?,?)',
+                        (domain, user_id, 'attestation', created))
+                conn.commit()
+                conn.close()
+            known.add(rid)
+            inserted += 1
+        return inserted
+    except Exception as exc:
+        print('recover_history: %s' % exc, file=sys.stderr)
+        return 0
+
+
 def _diff_eligible(user_id, domain=None):
     """شغلانات فحص موقع مكتملة (بعد التحديث من GitHub)، الأحدث أولًا —
     اختياريًا لدومين معيّن. الأوضاع المستبعدة (أرقام/تسريبات/بصمة/
     هوية/كود) مش فحوصات مواقع ومش بتتدخل في المقارنة."""
+    recover_history(user_id)
     rows = [sweep_job(j) for j in list_jobs(user_id, 30)]
     elig = [j for j in rows
             if j[5] == 'done' and j[3] in TOOL_NAMES
