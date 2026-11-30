@@ -1074,21 +1074,42 @@ def run_execreport(chat_id, user_id):
 
 
 def resolve_run(job):
-    """محاولة معرفة run_id بتاع تشغيلة الشغلانة من قائمة تشغيلات الـ workflow."""
+    """محاولة معرفة run_id بتاع تشغيلة الشغلانة من قائمة تشغيلات الـ workflow.
+
+    إصلاح v71: القايمة كانت آخر ١٥ تشغيلة بس وأول تطابق من الأحدث —
+    مع كتر الأدوات اللي بتشغّل scan.yml، تشغيلة فحص الموقع كانت
+    بتقع بره القايمة أو بتتطابق مع تشغيلة أداة تانية أحدث، فالشغلانة
+    تفضل «dispatched» للأبد و/diff و/whatif و/map يقولوا «مفيش فحص
+    مكتمل». دلوقتي: آخر ١٠٠ تشغيلة، وبنختار أقرب تشغيلة لوقت إنشاء
+    الشغلانة جوه نافذة [الإنشاء −١٢٠ث، الإنشاء +٩٠٠ث]، وبنتخطى أي
+    تشغيلة مسجلة أصلًا على شغلانة تانية."""
     if job[7]:
         return job[7]
-    data = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs?event=workflow_dispatch&per_page=15' % GH_REPO)
+    data = gh('GET', '/repos/%s/actions/workflows/scan.yml/runs?event=workflow_dispatch&per_page=100' % GH_REPO)
     if not data:
         return None
+    claimed = set()
+    with _db_lock:
+        conn = db()
+        claimed = {r[0] for r in conn.execute(
+            'SELECT run_id FROM jobs WHERE run_id IS NOT NULL AND id != ?',
+            (job[0],)).fetchall()}
+        conn.close()
+    best = None
     for run in data.get('workflow_runs', []):
+        if run.get('id') in claimed:
+            continue
         try:
             created = datetime.strptime(run['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
         except Exception:
             continue
-        if created >= job[6] - 120:
-            set_job(job[0], run_id=run['id'])
-            return run['id']
-    return None
+        if job[6] - 120 <= created <= job[6] + 900:
+            if best is None or created < best[0]:
+                best = (created, run['id'])
+    if best is None:
+        return None
+    set_job(job[0], run_id=best[1])
+    return best[1]
 
 
 def run_status(run_id):
@@ -13076,7 +13097,7 @@ def start_scan(chat_id, user_id, tool, domain):
 def sweep_job(job):
     """تحديث حالة شغلانة من GitHub لو عدى وقت كفاية أو اتعرف run_id."""
     jid, user_id, chat_id, kind, target, status, created, run_id = job
-    if status != 'dispatched':
+    if status not in ('dispatched', 'timeout'):
         return job
     rid = resolve_run(job)
     if rid:
@@ -13085,8 +13106,10 @@ def sweep_job(job):
             status = 'done' if concl in ('success', 'skipped') else 'failed'
             set_job(jid, status=status)
             return (jid, user_id, chat_id, kind, target, status, created, rid)
+        if status == 'timeout':
+            return job
     timeout = TIMEOUTS.get(kind, DEFAULT_TIMEOUT)
-    if time.time() - created > timeout:
+    if status == 'dispatched' and time.time() - created > timeout:
         set_job(jid, status='timeout')
         return (jid, user_id, chat_id, kind, target, 'timeout', created, rid)
     return job
