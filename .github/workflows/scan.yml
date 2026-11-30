@@ -21,6 +21,18 @@ on:
         description: fullscan profile (v79) — fast, standard or deep; only used when tool=full
         required: false
         default: 'standard'
+      wapiti_active:
+        description: v80 — Wapiti ACTIVE attack-modules gate (off by default; the bot always sends off; on is an explicit owner-only manual opt-in in the GitHub UI, never sent by the bot)
+        required: false
+        default: 'off'
+      hosts:
+        description: v80 — extra subdomains the owner explicitly approved for this apex (comma-separated, from the bot approval table); empty = apex only; discovered subdomains are NOT scanned unless listed here
+        required: false
+        default: ''
+      sig2:
+        description: v80.1 — independent integrity signature (HMAC-SHA256 with SCAN_KEY) over the sensitive inputs hosts + wapiti_active, bound to tool/domain/chat/ts (and profile for full); verified in a dedicated step before any tool runs; required whenever hosts is non-empty or wapiti_active=on
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -34,7 +46,10 @@ jobs:
       CHAT: ${{ inputs.chat }}
       TS: ${{ inputs.ts }}
       SIG: ${{ inputs.sig }}
+      SIG2: ${{ inputs.sig2 }}
       PROFILE: ${{ inputs.profile }}
+      WAPITI_ACTIVE: ${{ inputs.wapiti_active }}
+      APPROVED_HOSTS: ${{ inputs.hosts }}
       SCAN_KEY: ${{ secrets.SCAN_KEY }}
       WPSCAN_API_TOKEN: ${{ secrets.WPSCAN_API_TOKEN }}
       TG: ${{ secrets.TELEGRAM_TOKEN }}
@@ -74,11 +89,60 @@ jobs:
           echo "signed request from the owner bot for ${DOMAIN}"
           # حماية SSRF/Rebinding: تحليل مزدوج + تتبع إعادة التوجيه — أي هدف غير عام بيترفض
           if ! python3 scanner/guard.py "$DOMAIN"; then say "رفضت الفحص لـ ${DOMAIN}: الدومين بيحل لعنوان غير عام أو بيحوّل لشبكة داخلية (حماية SSRF)."; exit 1; fi
+          # v80: العناوين المتحقق منها بتتكتب لملف التثبيت — خطوة التشغيل بتثبّتها على مستوى الاتصال
+          if ! python3 scanner/guard.py --pin "$DOMAIN" > guard-pin.txt; then say "رفضت الفحص لـ ${DOMAIN}: تعذّر تثبيت عناوين الهدف المتحقق منها (حماية SSRF)."; exit 1; fi
+          # v80: قائمة الهوستات المعتمدة للفحص — الأبيكس + النطاقات الفرعية اللي المالك اعتمدها
+          # صراحة بس (مدخل hosts). كل مدخل بيتنضف هنا: لازم يكون نطاق فرعي حقيقي من الأبيكس
+          # وبصيغة دومين سليمة، وغير كده بيترفض بصوت عالي في اللوج مش بيعدي صامت.
+          { echo "$DOMAIN"; if [ -n "$APPROVED_HOSTS" ]; then printf '%s\n' "$APPROVED_HOSTS" | tr ',' '\n' | while read -r h; do h=$(printf '%s' "$h" | tr 'A-Z' 'a-z' | tr -d ' '); case "$h" in ''|"$DOMAIN") ;; *."$DOMAIN") if printf '%s' "$h" | grep -qE '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'; then echo "$h"; else echo "scope: اتجاهل هوست معتمد بصيغة غير سليمة: $h" >&2; fi;; *) echo "scope: اتجاهل هوست معتمد غير صالح أو خارج النطاق: $h" >&2;; esac; done; fi; } | sort -u > approved-hosts.txt
+          # v80.1: تثبيت كل الهوستات المعتمدة مش الأبيكس بس — كل هوست بيتحل (A وAAAA)
+          # وكل عنوان بيتصنف بـ guard.py، وأي هوست عنده أي عنوان محظور بيترفض بالكامل
+          # وبيتشال من قائمة المعتمدين (الأسباب في guard-rejected.txt وبتتسجل في المانيفست
+          # في خطوة التشغيل). سطور التثبيت (guard-pins.txt) بتتبنى من العناوين المتحقق
+          # منها نفسها، فالاتصال الفعلي بيروح للعنوان المثبّت مش لإعادة تحليل لاحقة.
+          if ! python3 scanner/guard.py --pin-all approved-hosts.txt > guard-pins.txt 2> guard-rejected.txt; then say "رفضت الفحص لـ ${DOMAIN}: كل الهوستات المعتمدة اترفضت في تثبيت العناوين (حماية SSRF)."; exit 1; fi
+          grep -q " ${DOMAIN}$" guard-pins.txt || { say "رفضت الفحص لـ ${DOMAIN}: الدومين نفسه اترفض في تثبيت العناوين (حماية SSRF)."; exit 1; }
+          awk '{print $2}' guard-pins.txt | sort -u > approved-hosts-pinned.txt && mv approved-hosts-pinned.txt approved-hosts.txt
+          if [ -s guard-rejected.txt ]; then echo "guard pin-all: هوستات معتمدة اترفضت في التثبيت واتشالت من النطاق:"; cat guard-rejected.txt; fi
+      - name: Verify sensitive inputs integrity (sig2, v80.1)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p out
+          mentry() { printf '%s\n' "$1" >> out/tools-manifest.jsonl; }
+          sec_abort() { mentry "{\"tool\":\"security\",\"version\":\"\",\"status\":\"SECURITY-ABORT\",\"reason\":\"$1\",\"seconds\":0}"; say "⛔ رفضت الفحص لـ ${DOMAIN}: $1"; exit 1; }
+          # تطبيع hosts لنفس الصيغة القانونية بتاعة البوت (canonical_hosts):
+          # صغير، من غير فراغات/نقطة أخيرة، من غير تكرار، مرتب، بفواصل
+          HOSTS_CANON=$(printf '%s' "$APPROVED_HOSTS" | tr ',' '\n' | sed -e 's/^ *//' -e 's/ *$//' -e 's/\.$//' | tr 'A-Z' 'a-z' | grep -v '^$' | sort -u | paste -sd, - || true)
+          WAPITI_NORM=off; if [ "$WAPITI_ACTIVE" = "on" ]; then WAPITI_NORM=on; fi
+          if [ -z "$SIG2" ]; then
+            # قاعدة الانتقال الموثقة (v80.1): من غير sig2 المسار القديم مسموح بس لو
+            # مفيش أي مدخلات حساسة أصلًا (hosts فاضية وwapiti مقفول) — وساعتها مرشح
+            # النطاق بيشتغل على الأبيكس بس. أي مدخل حساس من غير sig2 = إيقاف أمني.
+            if [ -n "$HOSTS_CANON" ] || [ "$WAPITI_NORM" = "on" ]; then sec_abort "مدخلات حساسة (hosts أو wapiti_active) وصلت من غير توقيع سلامة sig2 — مرفوضة (قاعدة انتقال v80.1)"; fi
+            echo "legacy dispatch without sensitive inputs: sig2 not required (apex-only scope)"
+          else
+            # علامة تصريح المالك للوضع النشط: رقم المحادثة الموقّع في التوقيع الأساسي —
+            # بتتدخل في الصيغة القانونية بس لما wapiti_active=on، فقلب المدخل لـ on
+            # من غير توقيع المالك بيكسر sig2 وبيترفض وبيتسجل ACTIVE-REJECTED.
+            AUTH=""; if [ "$WAPITI_NORM" = "on" ]; then AUTH="$CHAT"; fi
+            CANON="sig2|${TOOL}|${DOMAIN}|${CHAT}|${TS}"
+            if [ "$TOOL" = "full" ]; then CANON="${CANON}|${PROFILE}"; fi
+            CANON="${CANON}|${HOSTS_CANON}|${WAPITI_NORM}|${AUTH}"
+            EXP2=$(printf '%s' "$CANON" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+            if [ -z "$SCAN_KEY" ] || [ "$EXP2" != "$SIG2" ]; then
+              if [ "$WAPITI_NORM" = "on" ]; then mentry "{\"tool\":\"wapiti-mode\",\"version\":\"\",\"status\":\"ACTIVE-REJECTED\",\"reason\":\"محاولة تفعيل وحدات Wapiti النشطة من غير تصريح مالك سليم جوه sig2 — اترفضت واتوقفت\",\"seconds\":0}"; fi
+              sec_abort "توقيع سلامة المدخلات الحساسة (sig2) مش سليم — احتمال تعديل في hosts أو wapiti_active بعد التوقيع"
+            fi
+            if [ "$WAPITI_NORM" = "on" ]; then echo "wapiti active mode authorized: sig2 carries the owner marker"; fi
+            echo "sig2 verified: sensitive inputs (hosts/wapiti_active) match the bot signature"
+          fi
       - name: Run orchestrated scan (assessment only, non-destructive)
         run: |
           mkdir -p out; cd out
           say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
           MANIFEST=tools-manifest.jsonl; : > "$MANIFEST"
+          case "$WAPITI_ACTIVE" in on) ;; *) WAPITI_ACTIVE=off;; esac
+          if [ "$WAPITI_ACTIVE" = "on" ]; then jq -nc '{tool:"wapiti-mode",version:"",status:"ACTIVE-ENABLED",reason:"المالك فعّل وحدات Wapiti النشطة صراحة (WAPITI_ACTIVE=on) — البوت بيبعت off دايمًا فالتفعيل ده يدوي من واجهة GitHub",seconds:0}' >> "$MANIFEST"; fi
           mkdir -p "$HOME/.tools-bin" "$HOME/nuclei-templates" "$HOME/.cache/trivy"; export PATH="$HOME/.tools-bin:$PATH"
           mtool() { local v=""; [ -f "ver-$1.txt" ] && v=$(head -1 "ver-$1.txt"); jq -nc --arg t "$1" --arg v "$v" --arg s "$2" --arg r "${3:-}" --argjson d "${4:-0}" '{tool:$t,version:$v,status:$s,reason:$r,seconds:$d}' >> "$MANIFEST"; }
           skip_tool() { jq -nc --arg t "$1" --arg r "$2" '{tool:$t,version:"",status:"SKIPPED",reason:$r,seconds:0}' >> "$MANIFEST"; }
@@ -93,6 +157,22 @@ jobs:
           }
           # إعادة تحقق SSRF مرة تانية قبل التشغيل فعلياً (ضد Rebinding بين التحقق والفحص)
           python3 ../scanner/guard.py "$DOMAIN" >/dev/null || { say "رفضت الفحص لـ ${DOMAIN} عند إعادة التحقق (SSRF)."; exit 1; }
+          # v80: تثبيت الاتصال على الـ IP المتحقق منه (حماية على مستوى الاتصال، مش إعادة فحص بس):
+          # سطر /etc/hosts بيغطي أدوات الهوست (curl/nikto/wapiti/nmap/ffuf...)، وغلاف docker
+          # بيحقن --add-host بنفس التثبيت في كل حاوية فحص، وwebexpose.py بيتصل بالـ IP
+          # المثبّت مباشرة. فشل التثبيت بيتسجل في المانيفست مش بيتدفن.
+          PIN_IP=$(head -1 ../guard-pin.txt 2>/dev/null || true); export PIN_IP
+          if [ -n "$PIN_IP" ]; then
+            if echo "$PIN_IP $DOMAIN" | sudo tee -a /etc/hosts >/dev/null; then mtool guard-pin SUCCESS "اتثبّت $DOMAIN على $PIN_IP (/etc/hosts + docker --add-host)"; else mtool guard-pin FAILED "تثبيت /etc/hosts فشل — أدوات الهوست على التحقق المزدوج بس"; fi
+          else mtool guard-pin FAILED "ملف guard-pin.txt فاضي أو مش موجود — مفيش تثبيت اتصال"; fi
+          # v80.1: تثبيت كل الهوستات المعتمدة (guard-pins.txt من خطوة التحقق) في
+          # /etc/hosts — مش الأبيكس بس — وفشلها بيتسجل في المانيفست مش بيتدفن.
+          if [ -s ../guard-pins.txt ]; then
+            if sudo tee -a /etc/hosts < ../guard-pins.txt >/dev/null; then mtool guard-pin-all SUCCESS "اتثبّت $(wc -l < ../guard-pins.txt) عنوان لكل الهوستات المعتمدة (/etc/hosts)"; else mtool guard-pin-all FAILED "تثبيت عناوين الهوستات المعتمدة في /etc/hosts فشل — التغطية على تثبيت الأبيكس والتحقق المزدوج بس"; fi
+          else mtool guard-pin-all FAILED "ملف guard-pins.txt فاضي أو مش موجود — مفيش تثبيت للهوستات المعتمدة"; fi
+          if [ -s ../guard-rejected.txt ]; then while IFS= read -r rl; do [ -n "$rl" ] && mtool guard-pin-host SKIPPED "$rl"; done < ../guard-rejected.txt; fi
+          docker() { if [ "$1" = "run" ]; then shift; local extra=""; if [ -f ../guard-pins.txt ]; then while read -r pip phost; do [ -n "$pip" ] || continue; if [ "$phost" = "$DOMAIN" ] && [ "$pip" = "$PIN_IP" ]; then continue; fi; extra="$extra --add-host $phost:$pip"; done < ../guard-pins.txt; fi; if [ -n "$PIN_IP" ]; then command docker run --add-host "$DOMAIN:$PIN_IP" $extra "$@"; elif [ -n "$extra" ]; then command docker run $extra "$@"; else command docker run "$@"; fi; else command docker "$@"; fi; }
+          export -f docker
           # ---------- أوامر الأدوات (كل أداة بتكتب sec-<tool>.txt) ----------
           CMD_RECON='
             { echo "== subfinder =="; docker run --rm projectdiscovery/subfinder:latest -d "$DOMAIN" -silent 2>/dev/null | tee subs.txt
@@ -101,6 +181,8 @@ jobs:
               echo "== crtsh =="; curl -s --max-time 120 "https://crt.sh/?q=%25.$DOMAIN&output=json" -o crtsh.json 2>/dev/null; python3 ../scanner/summarize.py --convert crtsh crtsh.json subs-crtsh.txt >/dev/null 2>&1 || true; cat subs-crtsh.txt >> subs.txt 2>/dev/null || true; echo "$DOMAIN" >> subs.txt
               echo "== amass (passive) =="; docker run --rm owaspamass/amass:v4.2.0 enum -passive -d "$DOMAIN" -silent 2>/dev/null | tee -a subs.txt >/dev/null || true
               sort -u subs.txt -o subs.txt 2>/dev/null || true
+              cp subs.txt subs-discovered.txt 2>/dev/null || touch subs-discovered.txt
+              python3 ../scanner/scope.py --domain "$DOMAIN" --approved ../approved-hosts.txt --input subs-discovered.txt --out subs.txt --section sec-scope.txt --manifest tools-manifest.jsonl 2>scope-err.txt || { echo "$DOMAIN" > subs.txt; printf '%s\n' '{"tool":"scope","version":"","status":"FAILED","reason":"مرشح النطاق فشل — الرجوع للأبيكس بس (fail-closed)","seconds":0}' >> tools-manifest.jsonl; }
               echo "== dnsx =="; docker run --rm -i projectdiscovery/dnsx:latest -silent -a -resp < subs.txt 2>/dev/null || true
               echo "== naabu =="; cat subs.txt 2>/dev/null | docker run --rm -i projectdiscovery/naabu:latest -top-ports 100 -silent 2>/dev/null || true
               echo "== tlsx =="; echo "$DOMAIN" | docker run --rm -i projectdiscovery/tlsx:latest -silent -san -cn -so -tls-version 2>/dev/null || true
@@ -121,8 +203,15 @@ jobs:
           CMD_NUCLEI='TDIRS=""; for d in http/cves http/vulnerabilities http/exposures http/misconfiguration http/technologies http/exposed-panels ssl dns network; do [ -d "$HOME/nuclei-templates/$d" ] && TDIRS="$TDIRS,/root/nuclei-templates/$d"; done; TARG=""; [ -n "$TDIRS" ] && TARG="-t ${TDIRS#,}"; docker run --rm -v "$PWD":/out -v "$HOME/nuclei-templates":/root/nuclei-templates projectdiscovery/nuclei:latest -u "https://$DOMAIN" $TARG -severity info,low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce,dast,token-spray -rl 150 -c 25 -timeout 10 -o /out/sec-nuclei.txt >/dev/null 2>&1 || true; docker run --rm projectdiscovery/nuclei:latest -version 2>/dev/null | head -1 > ver-nuclei.txt'
           CMD_ZAP='chmod 777 .; docker run --rm -v "$PWD":/zap/wrk:rw -u root ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "https://$DOMAIN" -r report.html -w zap.md -I >/dev/null 2>&1 || true; cp zap.md sec-zap.txt 2>/dev/null || true; echo "zaproxy stable (baseline)" > ver-zap.txt'
           CMD_NIKTO='sudo apt-get install -y nikto >/dev/null 2>&1; nikto -h "https://$DOMAIN" -Tuning 123b -maxtime 600s -nointeractive -output sec-nikto.txt >/dev/null 2>&1 || true; nikto -Version 2>/dev/null | head -1 > ver-nikto.txt'
-          # Wapiti: وحدات كشف بس — مستبعد صراحة: brute_login_form (تخمين دخول) و buster (تخمين ملفات) و *_enum الخاصة بالمستخدمين
-          CMD_WAPITI='pip install -q wapiti3 >/dev/null 2>&1; wapiti -u "https://$DOMAIN/" --scope domain -m backup,blindsql,cms,cookieflags,crlf,csp,csrf,exec,file,htaccess,http_headers,https_redirect,log4shell,methods,nikto,permanentxss,redirect,shellshock,spring4shell,sql,ssl,ssrf,takeover,timesql,upload,wappalyzer,xss,xxe -f json -o wapiti.json >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wapiti wapiti.json sec-wapiti.txt || true; wapiti --version 2>/dev/null | head -1 > ver-wapiti.txt'
+          # Wapiti (v80 — تدقيق كل وحدة على حدة): الوضع الافتراضي = وحدات كشف سلبية بس
+          # (backup/cms/cookieflags/csp/csrf/http_headers/https_redirect/methods/nikto/ssl/takeover/wappalyzer —
+          #  قراءة ترويسات وكوكيز وبصمات ووجود ملفات معروفة؛ مفيش حقن حمولات ولا رفع ملفات ولا تنفيذ أوامر).
+          # الوحدات النشطة (blindsql/crlf/exec/file/htaccess/log4shell/permanentxss/redirect/shellshock/
+          # spring4shell/sql/ssrf/timesql/upload/xss/xxe) موجودة في CMD_WAPITI_ACTIVE بس وبوابتها
+          # WAPITI_ACTIVE=on الصريحة (الافتراضي off والبوت بيبعت off دايمًا — التفعيل يدوي من المالك بس).
+          # ومستبعد نهائيًا من الوضعين: brute_login_form (تخمين دخول) و buster (تخمين ملفات) و *_enum الخاصة بالمستخدمين.
+          CMD_WAPITI='pip install -q wapiti3 >/dev/null 2>&1; wapiti -u "https://$DOMAIN/" --scope domain -m backup,cms,cookieflags,csp,csrf,http_headers,https_redirect,methods,nikto,ssl,takeover,wappalyzer -f json -o wapiti.json >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wapiti wapiti.json sec-wapiti.txt || true; echo "WAPITI وضع الفحص: سلبي (وحدات كشف بس — الافتراضي الآمن في v80؛ الوحدات النشطة مقفولة)" >> sec-wapiti.txt; wapiti --version 2>/dev/null | head -1 > ver-wapiti.txt'
+          CMD_WAPITI_ACTIVE='pip install -q wapiti3 >/dev/null 2>&1; wapiti -u "https://$DOMAIN/" --scope domain -m blindsql,crlf,exec,file,htaccess,log4shell,permanentxss,redirect,shellshock,spring4shell,sql,ssrf,timesql,upload,xss,xxe -f json -o wapiti.json >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wapiti wapiti.json sec-wapiti.txt || true; echo "WAPITI وضع الفحص: نشط (وحدات هجومية فعّلها المالك صراحة بـ WAPITI_ACTIVE=on — البوت عمره ما بيبعت on)" >> sec-wapiti.txt; wapiti --version 2>/dev/null | head -1 > ver-wapiti.txt'
           CMD_WPSCAN='docker run --rm -v "$PWD":/out wpscanteam/wpscan:latest --url "https://$DOMAIN" --enumerate vp,vt,cb,dbe --detection-mode passive --plugins-detection passive --themes-detection passive --random-user-agent --throttle 100 --format json --output /out/wpscan.json ${WPSCAN_API_TOKEN:+--api-token "$WPSCAN_API_TOKEN"} >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert wpscan.json sec-wpscan.txt || true; echo "wpscan (passive, vp,vt,cb,dbe)" > ver-wpscan.txt'
           WORDS_V76='if [ "${IS_WP:-0}" = 1 ]; then printf "%s\n" wp-content/debug.log wp-content/uploads xmlrpc.php wp-json wp-includes >> words.txt; fi'
           WORDS='printf "%s\n" admin login robots.txt sitemap.xml .git/HEAD .env .htaccess backup backup.zip wp-login.php wp-admin phpmyadmin phpinfo.php config.php server-status uploads api swagger.json openapi.json .well-known/security.txt security.txt readme.html license.txt composer.json package.json .DS_Store test debug dashboard administrator console cgi-bin old tmp db.sql dump.sql info.php > words.txt'
@@ -140,7 +229,7 @@ jobs:
           CMD_HARVESTER='pip install -q "git+https://github.com/laramies/theHarvester.git@4.9.0" >/dev/null 2>&1; theHarvester -d "$DOMAIN" -b baidu,brave,bufferoverun,certspotter,commoncrawl,crtsh,dnsdumpster,duckduckgo,hackertarget,leakix,rapiddns,robtex,subdomaincenter,subdomainfinderc99,threatcrowd,threatminer,waybackarchive,yahoo -f harvester >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert harvester harvester.json sec-harvester.txt || true; echo "theHarvester 4.9.0 (git tag, passive keyless sources only)" > ver-harvester.txt'
           CMD_DNSTWIST='pip install -q dnstwist >/dev/null 2>&1; dnstwist --format json -o dnstwist.json "$DOMAIN" >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert dnstwist dnstwist.json sec-dnstwist.txt || true; echo "dnstwist (pip, brand-protection permutations + DNS resolution)" > ver-dnstwist.txt'
           CMD_MAILSEC='pip install -q checkdmarc >/dev/null 2>&1; checkdmarc "$DOMAIN" > checkdmarc.json 2>/dev/null || true; python3 ../scanner/summarize.py --convert checkdmarc checkdmarc.json sec-mailsec.txt || true; command -v dig >/dev/null 2>&1 || sudo apt-get install -y dnsutils >/dev/null 2>&1; for sel in default google selector1 selector2 s1 k1 dkim; do if dig +short TXT "$sel._domainkey.$DOMAIN" 2>/dev/null | grep -qiE "v=DKIM1|p="; then echo "MAILSEC DKIM found selector $sel" >> sec-mailsec.txt; fi; done; echo "checkdmarc (pip) + DKIM common-selector probe" > ver-mailsec.txt'
-          CMD_WEBEXPOSE='{ blen=$(curl -s -o /dev/null -w "%{size_download}" --max-time 10 "https://$DOMAIN/__osint_baseline_$$_$RANDOM" || echo -1); : > sec-webexposure.txt; for p in /.git/HEAD /.git/config /.env /swagger.json /openapi.json /swagger-ui.html /api-docs; do out=$(curl -s -o /dev/null -w "%{http_code} %{size_download}" --max-time 10 "https://$DOMAIN$p" || echo "000 0"); code=${out%% *}; sz=${out##* }; if [ "$code" = "200" ] && [ "$sz" != "$blen" ]; then echo "EXPOSED $p — HTTP 200 بحجم ${sz}ب (خط الأساس ${blen}ب) — اتأكد بالحالة والحجم بس، المحتوى ما اتنزّلش ولا اتقرا" >> sec-webexposure.txt; fi; done; }; echo "webexposure probe (status+size only, content never fetched)" > ver-webexposure.txt'
+          CMD_WEBEXPOSE='python3 ../scanner/webexpose.py --domain "$DOMAIN" --pin "$PIN_IP" --out sec-webexposure.txt && echo "webexpose.py (v80: HEAD أولاً وGET محدود بسقف بايتات احتياطيًا — حالة وحجم بس وتثبيت IP؛ جسم الرد ما بيتخزّنش ولا بييجي في التقرير)" > ver-webexposure.txt'
           CMD_HEADERAUDIT='{ : > hdr-dump.txt; for u in "https://$DOMAIN/" "http://$DOMAIN/"; do echo "## URL $u" >> hdr-dump.txt; curl -sI --max-time 15 "$u" >> hdr-dump.txt 2>/dev/null || true; done; python3 ../scanner/header_audit.py hdr-dump.txt sec-headeraudit.txt || true; }; echo "header_audit.py (deep header/cookie audit — cookie names only)" > ver-headeraudit.txt'
           CMD_CMSEEK='git clone -q --depth 1 https://github.com/Tuhinshubhra/CMSeeK.git cmseek-tool >/dev/null 2>&1; pip install -q -r cmseek-tool/requirements.txt >/dev/null 2>&1; (cd cmseek-tool && timeout 600 python3 cmseek.py -u "https://$DOMAIN" --batch > ../cmseek-stdout.txt 2>&1); f=$(find cmseek-tool/Result -name cms.json 2>/dev/null | head -1); if [ -n "$f" ]; then python3 ../scanner/summarize.py --convert cmseek "$f" sec-cmseek.txt || true; fi; touch sec-cmseek.txt; echo "CMSeeK (git master, batch mode)" > ver-cmseek.txt'
           CMD_SSLYZE='pip install -q sslyze >/dev/null 2>&1; sslyze --json_out sslyze.json "${DOMAIN}:443" >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert sslyze sslyze.json sec-sslyze.txt || true; pip show sslyze 2>/dev/null | grep -i ^version | head -1 > ver-sslyze.txt'
@@ -160,7 +249,7 @@ jobs:
           # ---------- أوامر v4 ----------
           DL_GH='curl -sL --retry 2'
           CMD_ALTERX='export PATH="$PATH:$HOME/go/bin"; go install github.com/projectdiscovery/alterx/cmd/alterx@latest >/dev/null 2>&1; alterx -l subs.txt -silent 2>/dev/null | head -500 > alterx.txt; echo "alterx (go install, permutations from recon subs)" > ver-alterx.txt'
-          CMD_DNSVAL='export PATH="$HOME/.tools-bin:$PATH"; command -v massdns >/dev/null 2>&1 || { git clone -q --depth 1 https://github.com/blechschmidt/massdns.git massdns-src >/dev/null 2>&1 && make -C massdns-src >/dev/null 2>&1 && cp massdns-src/bin/massdns "$HOME/.tools-bin/"; }; command -v shuffledns >/dev/null 2>&1 || { curl -sL "https://github.com/projectdiscovery/shuffledns/releases/download/v1.2.1/shuffledns_1.2.1_linux_amd64.zip" -o shuffledns.zip && unzip -oq shuffledns.zip shuffledns && mv shuffledns "$HOME/.tools-bin/"; }; command -v puredns >/dev/null 2>&1 || { curl -sL "https://github.com/d3mondev/puredns/releases/download/v2.1.1/puredns-Linux-amd64.tgz" | tar xz -C "$HOME/.tools-bin" puredns 2>/dev/null; }; printf "%s\n" 1.1.1.1 8.8.8.8 9.9.9.9 > resolvers.txt; if [ -s alterx.txt ]; then timeout 600 shuffledns -d "$DOMAIN" -l alterx.txt -r resolvers.txt -mode resolve -silent -o shuffledns.txt >/dev/null 2>&1 || true; fi; if [ -s subs.txt ]; then timeout 600 puredns resolve subs.txt -r resolvers.txt --resolvers-trusted resolvers.txt -w puredns.txt --quiet >/dev/null 2>&1 || true; fi; cat shuffledns.txt puredns.txt 2>/dev/null | sort -u > dns-validated.txt; timeout 300 massdns -r resolvers.txt -t A -o J -w massdns.json dns-validated.txt >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert massdns massdns.json sec-massdns.txt || true; touch sec-massdns.txt; echo "shuffledns 1.2.1 + puredns 2.1.1 + massdns (source build)" > ver-massdns.txt'
+          CMD_DNSVAL='export PATH="$HOME/.tools-bin:$PATH"; command -v massdns >/dev/null 2>&1 || { git clone -q --depth 1 https://github.com/blechschmidt/massdns.git massdns-src >/dev/null 2>&1 && make -C massdns-src >/dev/null 2>&1 && cp massdns-src/bin/massdns "$HOME/.tools-bin/"; }; command -v shuffledns >/dev/null 2>&1 || { curl -sL "https://github.com/projectdiscovery/shuffledns/releases/download/v1.2.1/shuffledns_1.2.1_linux_amd64.zip" -o shuffledns.zip && unzip -oq shuffledns.zip shuffledns && mv shuffledns "$HOME/.tools-bin/"; }; command -v puredns >/dev/null 2>&1 || { curl -sL "https://github.com/d3mondev/puredns/releases/download/v2.1.1/puredns-Linux-amd64.tgz" | tar xz -C "$HOME/.tools-bin" puredns 2>/dev/null; }; printf "%s\n" 1.1.1.1 8.8.8.8 9.9.9.9 > resolvers.txt; if [ -s alterx.txt ]; then timeout 600 shuffledns -d "$DOMAIN" -l alterx.txt -r resolvers.txt -mode resolve -silent -o shuffledns.txt >/dev/null 2>&1 || true; fi; if [ -s subs.txt ]; then timeout 600 puredns resolve subs.txt -r resolvers.txt --resolvers-trusted resolvers.txt -w puredns.txt --quiet >/dev/null 2>&1 || true; fi; cat shuffledns.txt puredns.txt 2>/dev/null | sort -u > dns-validated.txt; if [ -s dns-validated.txt ]; then python3 ../scanner/scope.py --domain "$DOMAIN" --approved ../approved-hosts.txt --input dns-validated.txt --out dns-validated.txt.tmp --section sec-scope.txt --section-append --manifest tools-manifest.jsonl 2>scope-err3.txt && mv dns-validated.txt.tmp dns-validated.txt || { echo "$DOMAIN" > dns-validated.txt; printf '%s\n' '{"tool":"scope","version":"","status":"FAILED","reason":"مرشح النطاق فشل على مخرجات dnsval — الرجوع للأبيكس بس (fail-closed)","seconds":0}' >> tools-manifest.jsonl; }; fi; timeout 300 massdns -r resolvers.txt -t A -o J -w massdns.json dns-validated.txt >/dev/null 2>&1 || true; python3 ../scanner/summarize.py --convert massdns massdns.json sec-massdns.txt || true; touch sec-massdns.txt; echo "shuffledns 1.2.1 + puredns 2.1.1 + massdns (source build)" > ver-massdns.txt'
           CMD_SUBZY='export PATH="$PATH:$HOME/go/bin"; go install github.com/PentestPad/subzy@latest >/dev/null 2>&1; if [ -s dns-validated.txt ]; then SRCF=dns-validated.txt; elif [ -s subs.txt ]; then SRCF=subs.txt; else echo "$DOMAIN" > subs-one.txt; SRCF=subs-one.txt; fi; timeout 600 subzy run --targets "$SRCF" --hide_fails --concurrency 20 > sec-subzy.txt 2>&1 || true; sed -i $"s/\033\[[0-9;]*m//g" sec-subzy.txt; echo "subzy (go install, takeover fingerprints)" > ver-subzy.txt'
           CMD_ASNMAP='command -v asnmap >/dev/null 2>&1 || { curl -sL "https://github.com/projectdiscovery/asnmap/releases/download/v1.2.0/asnmap_1.2.0_linux_amd64.zip" -o asnmap.zip && unzip -oq asnmap.zip asnmap && mv asnmap "$HOME/.tools-bin/"; }; export PATH="$HOME/.tools-bin:$PATH"; timeout 300 asnmap -domain "$DOMAIN" -json -silent > asnmap.jsonl 2>/dev/null || true; python3 ../scanner/summarize.py --convert asnmap asnmap.jsonl sec-asnmap.txt || true; touch sec-asnmap.txt; echo "asnmap 1.2.0" > ver-asnmap.txt'
           CMD_ZDNS='export PATH="$PATH:$HOME/go/bin"; go install github.com/zmap/zdns@latest >/dev/null 2>&1; { echo "$DOMAIN" | timeout 120 zdns CAA 2>/dev/null; echo "_dmarc.$DOMAIN" | timeout 120 zdns TXT 2>/dev/null; } > zdns.jsonl || true; python3 ../scanner/summarize.py --convert zdns zdns.jsonl sec-zdns.txt || true; touch sec-zdns.txt; echo "zdns (go install, CAA + DMARC TXT lookups)" > ver-zdns.txt'
@@ -190,7 +279,7 @@ jobs:
           run_jsdeep() { run_tool subjs 400 "$CMD_SUBJS"; run_tool linkfinder 900 "$CMD_LINKFINDER" & run_tool secretfinder 900 "$CMD_SECFIND" & run_tool xnlinkfinder 1000 "$CMD_XNLINK" & run_tool cariddi 1000 "$CMD_CARIDDI" & wait; if [ "$TOOL" = full ] && [ "$PROFILE" = fast ]; then skip_tool mantra "بروفايل سريع: تحليل JS العميق للقياسي والعمق"; skip_tool jsluice "بروفايل سريع: تحليل JS العميق للقياسي والعمق"; else run_tool mantra 700 "$CMD_MANTRA" & run_tool jsluice 900 "$CMD_JSLUICE" & wait; fi; }
           run_cloud() { run_tool s3scanner 600 "$CMD_S3" & run_tool cloudenum 1000 "$CMD_CLOUD" & wait; }
           run_content_group() { eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF" & if [ "$TOOL" = full ] && [ "$PROFILE" = fast ]; then skip_tool ferox "بروفايل سريع: ffuf بيغطي اكتشاف المحتوى"; skip_tool gobuster "بروفايل سريع: ffuf بيغطي اكتشاف المحتوى"; skip_tool dirsearch "بروفايل سريع: ffuf بيغطي اكتشاف المحتوى"; skip_tool dirhunt "بروفايل سريع: ffuf بيغطي اكتشاف المحتوى"; elif [ "$TOOL" = full ] && [ "$PROFILE" = standard ]; then run_tool ferox 900 "$CMD_FEROX" & run_tool gobuster 900 "$CMD_GOBUSTER" & skip_tool dirsearch "بروفايل قياسي: Dirsearch للعمق بس"; skip_tool dirhunt "بروفايل قياسي: DirHunt للعمق بس"; else run_tool ferox 900 "$CMD_FEROX" & run_tool gobuster 900 "$CMD_GOBUSTER" & run_tool dirsearch 900 "$CMD_DIRSEARCH" & run_tool dirhunt 1000 "$CMD_DIRHUNT" & fi; wait; }
-          run_reconx() { if [ ! -s subs.txt ]; then sort -u sec-recon.txt 2>/dev/null | grep -oE "[a-zA-Z0-9.-]+\.${DOMAIN//./\\.}" | sort -u > subs.txt || true; fi; run_tool alterx 700 "$CMD_ALTERX"; run_tool dnsval 1300 "$CMD_DNSVAL" & run_tool asnmap 400 "$CMD_ASNMAP" & run_tool zdns 400 "$CMD_ZDNS" & wait; run_tool subzy 700 "$CMD_SUBZY"; }
+          run_reconx() { if [ ! -s subs.txt ]; then sort -u sec-recon.txt 2>/dev/null | grep -oE "[a-zA-Z0-9.-]+\.${DOMAIN//./\\.}" | sort -u > subs-discovered.txt || true; python3 ../scanner/scope.py --domain "$DOMAIN" --approved ../approved-hosts.txt --input subs-discovered.txt --out subs.txt --section sec-scope.txt --manifest tools-manifest.jsonl 2>scope-err.txt || { echo "$DOMAIN" > subs.txt; printf '%s\n' '{"tool":"scope","version":"","status":"FAILED","reason":"مرشح النطاق فشل — الرجوع للأبيكس بس (fail-closed)","seconds":0}' >> tools-manifest.jsonl; }; fi; run_tool alterx 700 "$CMD_ALTERX"; run_tool dnsval 1300 "$CMD_DNSVAL" & run_tool asnmap 400 "$CMD_ASNMAP" & run_tool zdns 400 "$CMD_ZDNS" & wait; run_tool subzy 700 "$CMD_SUBZY"; }
           if [ "$TOOL" = full ]; then
             case "$PROFILE" in fast|standard|deep) ;; *) PROFILE=standard;; esac
             say "🚀 بدأ الفحص الشامل المنسّق على $DOMAIN — المرحلة 1 من 5: الاستطلاع واكتشاف الأصول"
@@ -215,7 +304,7 @@ jobs:
             skip_tool masscan "في الفحص الشامل بيكرر RustScan/naabu — متاح منفصلاً بأمر /masscan"
             stage_mark 2-network-tls
             say "🎯 المرحلة 3 من 5: كشف الثغرات (Nuclei + ZAP + Nikto + Wapiti + Dalfox + Corsy + CRLF + باراميترات + JS + GraphQL)"
-            run_tool nuclei 1200 "$CMD_NUCLEI" & run_tool zap 1500 "$CMD_ZAP" & run_tool nikto 900 "$CMD_NIKTO" & if [ "$PROFILE" = fast ]; then skip_tool wapiti "بروفايل سريع: Wapiti للقياسي والعمق"; else run_tool wapiti 1500 "$CMD_WAPITI" & fi; wait
+            run_tool nuclei 1200 "$CMD_NUCLEI" & run_tool zap 1500 "$CMD_ZAP" & run_tool nikto 900 "$CMD_NIKTO" & if [ "$PROFILE" = fast ]; then skip_tool wapiti "بروفايل سريع: Wapiti للقياسي والعمق"; elif [ "$WAPITI_ACTIVE" = "on" ]; then run_tool wapiti 1500 "$CMD_WAPITI_ACTIVE" & else run_tool wapiti 1500 "$CMD_WAPITI" & fi; wait
             run_tool cmseek 700 "$CMD_CMSEEK" & run_tool webexposure 300 "$CMD_WEBEXPOSE" & run_tool headeraudit 300 "$CMD_HEADERAUDIT" & run_tool corsy 700 "$CMD_CORSY" & run_tool crlfuzz 900 "$CMD_CRLF" & run_tool arjun 1500 "$CMD_ARJUN" & run_tool paramspider 700 "$CMD_PARAMSPIDER" & if [ "$PROFILE" = fast ]; then skip_tool snallygaster "بروفايل سريع: فحص إضافي اختياري"; skip_tool ehole "بروفايل سريع: بصمات إضافية اختيارية"; else run_tool snallygaster 700 "$CMD_SNALLY" & run_tool ehole 400 "$CMD_EHOLE" & fi; wait
             run_jsdeep
             if [ -n "$GQL_URL" ]; then run_tool graphqlcop 700 "$CMD_GQLCOP" & run_tool graphw00f 700 "$CMD_GRAPHW00F" & run_tool goctopus 700 "$CMD_GOCTOPUS" & wait; else skip_tool graphqlcop "مفيش نقطة GraphQL مكتشفة على المسارات الشائعة"; skip_tool graphw00f "مفيش نقطة GraphQL مكتشفة على المسارات الشائعة"; skip_tool goctopus "مفيش نقطة GraphQL مكتشفة على المسارات الشائعة"; fi
@@ -234,7 +323,7 @@ jobs:
             skip_tool openvas "محتاج سيرفر المالك (Greenbone/OpenVAS) — مفيش بيئة متاحة في GitHub Actions"
             skip_tool trivy "بيشتغل في وضع فحص الكود (/code) — مش منطبق على فحص موقع"
             stage_mark 3-vuln-detection
-            say "🗂️ المرحلة 4 من 5: اكتشاف المحتوى والمسارات (حالة وحجم بس — مفيش تنزيل محتوى) + أصول سحابية"
+            say "🗂️ المرحلة 4 من 5: اكتشاف المحتوى والمسارات (حالة وحجم بس — المحتوى ما بيتخزّن ولا بييجي في التقرير) + أصول سحابية"
             run_cloud
             if [ "$PROFILE" = fast ]; then skip_tool exposurecheck "بروفايل سريع: فحص التعرّض للقياسي والعمق"; else run_tool exposurecheck 700 "$CMD_EXPOSURECHECK" & fi; run_content_group
             wait
@@ -251,7 +340,7 @@ jobs:
               nuclei) run_tool nuclei 1200 "$CMD_NUCLEI";;
               zap) run_tool zap 1500 "$CMD_ZAP";;
               nikto) run_tool nikto 900 "$CMD_NIKTO";;
-              wapiti) run_tool wapiti 1500 "$CMD_WAPITI";;
+              wapiti) if [ "$WAPITI_ACTIVE" = "on" ]; then run_tool wapiti 1500 "$CMD_WAPITI_ACTIVE"; else run_tool wapiti 1500 "$CMD_WAPITI"; fi;;
               wpscan) run_tool wpscan 1200 "$CMD_WPSCAN";;
               ffuf) eval "$WORDS"; eval "$BASELINE_CMD"; run_tool ffuf 600 "$CMD_FFUF";;
               content) run_content_group;;
@@ -281,7 +370,7 @@ jobs:
           # ---------- الدمج لصيغة report.txt ----------
           if [ "$TOOL" = full ] || [ "$TOOL" = content ] || [ "$TOOL" = dalfox ] || [ "$TOOL" = jsdeep ] || [ "$TOOL" = cloud ] || [ "$TOOL" = reconx ]; then
             : > report.txt
-            for t in recon harvester dnsrecon dnstwist mailsec trustymail asnmap zdns internetdb massdns subzy httpx gowitness ehole webexposure headeraudit cmseek rustscan nmap fingerprintx zgrab2 masscan sshaudit testssl sslscan sslyze nuclei zap zapapi nikto wapiti wpscan wpprobe dalfox corsy crlfuzz arjun paramspider kxss x8 smuggler openredirex subjs linkfinder secretfinder xnlinkfinder cariddi mantra jsluice jsluicesec graphqlcop graphw00f goctopus schemathesis vacuum kiterunner s3scanner cloudenum exposurecheck versioncve ffuf ferox gobuster dirsearch dirhunt; do
+            for t in recon scope harvester dnsrecon dnstwist mailsec trustymail asnmap zdns internetdb massdns subzy httpx gowitness ehole webexposure headeraudit cmseek rustscan nmap fingerprintx zgrab2 masscan sshaudit testssl sslscan sslyze nuclei zap zapapi nikto wapiti wpscan wpprobe dalfox corsy crlfuzz arjun paramspider kxss x8 smuggler openredirex subjs linkfinder secretfinder xnlinkfinder cariddi mantra jsluice jsluicesec graphqlcop graphw00f goctopus schemathesis vacuum kiterunner s3scanner cloudenum exposurecheck versioncve ffuf ferox gobuster dirsearch dirhunt; do
               if [ -f "sec-$t.txt" ]; then { echo "=== $t ==="; cat "sec-$t.txt"; echo; } >> report.txt; fi
             done
           else
