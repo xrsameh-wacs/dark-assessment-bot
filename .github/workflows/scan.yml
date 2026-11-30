@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tool:
-        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, asm, exposure, apicheck, sessioncheck, jssecrets, sast, ransom, watch or full (orchestrated)
+        description: recon, reconx, masscan, nmap, rustscan, nuclei, zap, zapapi, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dalfox, schemathesis, kiterunner, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, stack, nightwatch, namewatch, impersonate, pastewatch, investigate, docwatch, asm, exposure, apicheck, sessioncheck, jssecrets, sast, ransom, xsearch, pastesearch, codesearch, tgradar, deletedhunt, socialradar, openhunt, deepask, darkradar, dorkhunt, archivehunt, torrentradar, watch or full (orchestrated)
         required: true
       domain:
         description: domain approved by the owner in the bot (or owner/repo slug when tool=code)
@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   scan:
-    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'lookalike' && inputs.tool != 'stack' && inputs.tool != 'nightwatch' && inputs.tool != 'namewatch' && inputs.tool != 'impersonate' && inputs.tool != 'pastewatch' && inputs.tool != 'investigate' && inputs.tool != 'docwatch' && inputs.tool != 'asm' && inputs.tool != 'exposure' && inputs.tool != 'ransom' && inputs.tool != 'watch' }}
+    if: ${{ inputs.tool != 'code' && inputs.tool != 'identity' && inputs.tool != 'numbers' && inputs.tool != 'leaks' && inputs.tool != 'selfreport' && inputs.tool != 'expiry' && inputs.tool != 'lookalike' && inputs.tool != 'stack' && inputs.tool != 'nightwatch' && inputs.tool != 'namewatch' && inputs.tool != 'impersonate' && inputs.tool != 'pastewatch' && inputs.tool != 'investigate' && inputs.tool != 'docwatch' && inputs.tool != 'asm' && inputs.tool != 'exposure' && inputs.tool != 'ransom' && inputs.tool != 'xsearch' && inputs.tool != 'pastesearch' && inputs.tool != 'codesearch' && inputs.tool != 'tgradar' && inputs.tool != 'deletedhunt' && inputs.tool != 'socialradar' && inputs.tool != 'openhunt' && inputs.tool != 'deepask' && inputs.tool != 'darkradar' && inputs.tool != 'dorkhunt' && inputs.tool != 'archivehunt' && inputs.tool != 'torrentradar' && inputs.tool != 'watch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -2185,3 +2185,962 @@ jobs:
           else
             curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=💀 طلب رادار الفدية خلص بس حالة التسجيل ما اتبنتش — حاول تاني."
           fi
+
+  xsearch:
+    if: ${{ inputs.tool == 'xsearch' }}
+    # «البحث الخارق» (v58): خيط واحد بتاع المالك نفسه
+    # (xs:e:/p:/u:/d:/i:/n:) — scanner/xsearch.py بيصنّف
+    # وبيشغّل محرّكات المصادر المناسبة بالتوازي وبيتفرّع
+    # على المعرّفات الجديدة لحد عمق 2 بسقوف صارمة،
+    # وبيكتب xs.json + graph.json + graph.png (matplotlib
+    # لو متاحة) + report.txt + tools-manifest.jsonl.
+    # summarize.main_xsearch بيبني الملف الموحّد منها.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tool installs (speed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/go/bin
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.tools-bin
+          key: xsearch-tools-v58-${{ runner.os }}-${{ hashFiles('.github/workflows/scan.yml') }}
+          restore-keys: |
+            xsearch-tools-v58-${{ runner.os }}-
+      - name: Validate xsearch seed and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت البحث الخارق: الخيط لازم يكون xs: وبعده e:/p:/u:/d:/i:/n: وقيمة سليمة"; exit 1; }
+          import ipaddress, re, sys
+          t = sys.argv[1]
+          ok = t.startswith('xs:')
+          rest = t[3:] if ok else ''
+          letter, sep, value = rest.partition(':')
+          value = value.strip()
+          DOM = r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+          if not sep:
+              ok = False
+          elif letter == 'e':
+              ok = bool(re.match(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', value))
+          elif letter == 'p':
+              ok = bool(re.match(r'^\+[0-9]{7,15}$', value))
+          elif letter == 'u':
+              ok = bool(re.match(r'^[A-Za-z0-9_.-]{2,40}$', value.lstrip('@')))
+          elif letter == 'd':
+              ok = bool(re.match(DOM, value.lower()))
+          elif letter == 'i':
+              try:
+                  ipaddress.ip_address(value); ok = True
+              except Exception:
+                  ok = False
+          elif letter == 'n':
+              ok = (2 <= len(value) <= 80 and '|' not in value and ',' not in value
+                    and any(c.isalpha() for c in value)
+                    and not any(ord(c) < 32 or ord(c) == 127 for c in value))
+          else:
+              ok = False
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت البحث الخارق: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت البحث الخارق: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت البحث الخارق: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed xsearch request"
+      - name: Run super search engines and pivot (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          mkdir -p "$HOME/.tools-bin"; export PATH="$HOME/.tools-bin:$PATH"
+          REST="${DOMAIN#xs:}"; KIND="${REST%%:*}"
+          case "$KIND" in e) KIND_AR='إيميل';; p) KIND_AR='رقم هاتف';; u) KIND_AR='اسم مستخدم';; d) KIND_AR='دومين';; i) KIND_AR='عنوان IP';; n) KIND_AR='اسم';; *) KIND_AR='خيط';; esac
+          say "🔍 بدأ البحث الخارق — الخيط: ${KIND_AR}. المحرّكات المناسبة لنوعه هتشتغل بالتوازي، وبعدها التفرّع على اللي يطلع (عمق 2 بسقوف صارمة). الملف الموحّد هيوصلك أول ما يخلص."
+          pip install -q phonenumbers matplotlib >/dev/null 2>&1 || true
+          pip install -q maigret holehe >/dev/null 2>&1 || true
+          command -v phoneinfoga >/dev/null 2>&1 || { curl -sL "https://github.com/sundowndev/phoneinfoga/releases/download/v2.8.1/phoneinfoga_Linux_x86_64.tar.gz" | tar xz -C "$HOME/.tools-bin" phoneinfoga 2>/dev/null || true; }
+          mkdir -p out
+          python3 scanner/xsearch.py run "$DOMAIN" out || true
+          ls -la out
+      - name: Build xsearch dossier
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send xsearch result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص البحث الخارق. الملف الكامل في الملفات التالية."
+          fi
+          if [ -s graph.png ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendPhoto" -F "chat_id=${CHAT}" -F "photo=@graph.png" -F "caption=🗺️ خريطة العلاقات — البحث الخارق"; fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=xsearch-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-xsearch.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-xsearch.json"; fi
+          if [ -s graph.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@graph.json;filename=graph-xsearch.json"; fi
+
+  pastesearch:
+    if: ${{ inputs.tool == 'pastesearch' }}
+    # «بحث اللصقات» (v59): مصطلح واحد بتاع المالك نفسه
+    # (q:<مصطلح> بأي نوع — مصنّف v58) — scanner/paste_search.py
+    # بيوسّع الاستعلامات لمتغيرات وبيسأل فهارس اللصقات العامة
+    # (psbdmp + Pastebin/Gists عبر DuckDuckGo + GitHub Code
+    # Search بالتوكن القياسي) وبيجمع بيانات وصفية وروابط بس —
+    # محتوى اللصقات مش بيتجاب أبدًا. ملف المتابعة
+    # paste-watch.json بييجي من intel-data للقراءة بس عشان
+    # حالة المراقبة، ومفيش أي كتابة عليه من الشغلانة دي.
+    # summarize.main_pastesearch بيبني النتيجة منها.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate pastesearch term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت بحث اللصقات: المصطلح لازم يكون q: وبعده مصطلح سليم (٢ لـ ٨٠ حرف، من غير |)"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('q:')
+          term = t[2:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت بحث اللصقات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت بحث اللصقات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت بحث اللصقات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed pastesearch request"
+      - name: Fetch paste watch state (read-only, intel-data)
+        run: |
+          if git ls-remote --exit-code origin intel-data >/dev/null 2>&1; then
+            git fetch -q origin intel-data || true
+            git show origin/intel-data:paste-watch.json > paste-watch.json 2>/dev/null || echo "no paste-watch.json on intel-data yet"
+          else
+            echo "no intel-data branch yet"
+          fi
+          [ -s paste-watch.json ] || rm -f paste-watch.json
+          ls -la paste-watch.json 2>/dev/null || echo "watch state absent — search proceeds without it"
+      - name: Run paste search (metadata + links only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "📋 بدأ بحث اللصقات — المصطلح ومتغيراته بيتسأل عنهم في فهارس اللصقات العامة (psbdmp وPastebin وGists وGitHub Code Search). النتيجة روابط وبيانات وصفية بس — محتوى اللصقات مش بيتجاب."
+          mkdir -p out
+          if [ -s paste-watch.json ]; then
+            python3 scanner/paste_search.py search "$DOMAIN" out paste-watch.json || true
+          else
+            python3 scanner/paste_search.py search "$DOMAIN" out || true
+          fi
+          ls -la out
+      - name: Build pastesearch result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send pastesearch result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص بحث اللصقات. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=pastesearch-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-pastesearch.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-pastesearch.json"; fi
+          if [ -s pastes-search.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@pastes-search.json;filename=pastes-search.json"; fi
+
+  codesearch:
+    if: ${{ inputs.tool == 'codesearch' }}
+    # «بحث الكود» (v61): مصطلح واحد بتاع المالك نفسه
+    # (cs:<مصطلح>) — scanner/code_search.py بيجمع النتائج
+    # من المصادر العامة وبيكتب codesearch.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_codesearch بيبني
+    # النتيجة منها. بيانات وصفية وقيم مقنّعة بس — القيم الفعلية مش بتتجاب.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate codesearch term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت بحث الكود: الهدف لازم يكون cs: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('cs:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \\
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت بحث الكود: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت بحث الكود: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت بحث الكود: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed codesearch request"
+      - name: Run codesearch (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "💻 بدأ بحث الكود — المصطلح ومتغيراته بيتسأل عنهم في GitHub Code Search العام مع أسئلة أنماط أسرار. النتيجة بيانات وصفية وقيم مقنّعة بس."
+          mkdir -p out
+          python3 scanner/code_search.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build codesearch result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send codesearch result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص بحث الكود. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=codesearch-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-codesearch.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-codesearch.json"; fi
+          if [ -s codesearch.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@codesearch.json;filename=codesearch.json"; fi
+
+  tgradar:
+    if: ${{ inputs.tool == 'tgradar' }}
+    # «رادار تيليجرام» (v62): مصطلح واحد بتاع المالك نفسه
+    # (tg:<مصطلح>) — scanner/tg_radar.py بيجمع النتائج
+    # من المصادر العامة وبيكتب tgradar.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_tgradar بيبني
+    # النتيجة منها. قناة ورابط ومقتطف معاينة عامة بس — مفيش تفاعل مع تيليجرام نفسه.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate tgradar term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت رادار تيليجرام: الهدف لازم يكون tg: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('tg:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت رادار تيليجرام: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت رادار تيليجرام: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت رادار تيليجرام: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed tgradar request"
+      - name: Run tgradar (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "💬 بدأ رادار تيليجرام — المصطلح بيتسأل عنه في فهارس البحث العامة بصيغة site:t.me. النتيجة قنوات عامة ورسائلها المفهرسة بس."
+          mkdir -p out
+          python3 scanner/tg_radar.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build tgradar result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send tgradar result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص رادار تيليجرام. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=tgradar-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-tgradar.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-tgradar.json"; fi
+          if [ -s tgradar.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@tgradar.json;filename=tgradar.json"; fi
+
+  deletedhunt:
+    if: ${{ inputs.tool == 'deletedhunt' }}
+    # «صيّاد المحذوفات» (v63): مصطلح واحد بتاع المالك نفسه
+    # (dh:<مصطلح>) — scanner/deleted_hunt.py بيجمع النتائج
+    # من المصادر العامة وبيكتب deletedhunt.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_deletedhunt بيبني
+    # النتيجة منها. بيانات لقطات وصفية بس — مفيش محتوى مؤرشف بيتنزل.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deletedhunt term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت صيّاد المحذوفات: الهدف لازم يكون dh: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('dh:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 120 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت صيّاد المحذوفات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت صيّاد المحذوفات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت صيّاد المحذوفات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed deletedhunt request"
+      - name: Run deletedhunt (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🗑️ بدأ صيد المحذوفات — فهرس Wayback بيتحمع وبيتقارن بالحالة الحية. النتيجة بيانات لقطات بس."
+          mkdir -p out
+          python3 scanner/deleted_hunt.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build deletedhunt result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send deletedhunt result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص صيّاد المحذوفات. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=deletedhunt-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-deletedhunt.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-deletedhunt.json"; fi
+          if [ -s deletedhunt.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@deletedhunt.json;filename=deletedhunt.json"; fi
+
+  socialradar:
+    if: ${{ inputs.tool == 'socialradar' }}
+    # «رادار الذكر الاجتماعي» (v64): مصطلح واحد بتاع المالك نفسه
+    # (sr:<مصطلح>) — scanner/social_radar.py بيجمع النتائج
+    # من المصادر العامة وبيكتب socialradar.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_socialradar بيبني
+    # النتيجة منها. ذكر عام مفهرس بس — عناوين وروابط ومقتطفات فهرس.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate socialradar term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت رادار الذكر الاجتماعي: الهدف لازم يكون sr: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('sr:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت رادار الذكر الاجتماعي: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت رادار الذكر الاجتماعي: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت رادار الذكر الاجتماعي: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed socialradar request"
+      - name: Run socialradar (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "📣 بدأ رادار الذكر الاجتماعي — المصطلح بيتسأل عنه في Reddit وHacker News وبحث الويب العام."
+          mkdir -p out
+          python3 scanner/social_radar.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build socialradar result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send socialradar result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص رادار الذكر الاجتماعي. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=socialradar-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-socialradar.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-socialradar.json"; fi
+          if [ -s socialradar.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@socialradar.json;filename=socialradar.json"; fi
+
+  openhunt:
+    if: ${{ inputs.tool == 'openhunt' }}
+    # «صيّاد الفهارس المفتوحة» (v65): مصطلح واحد بتاع المالك نفسه
+    # (oh:<مصطلح>) — scanner/open_hunt.py بيجمع النتائج
+    # من المصادر العامة وبيكتب openhunt.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_openhunt بيبني
+    # النتيجة منها. بيانات فهرس وصفية بس — مفيش أي محتوى ملفات بيتنزل.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate openhunt term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت صيّاد الفهارس المفتوحة: الهدف لازم يكون oh: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('oh:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت صيّاد الفهارس المفتوحة: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت صيّاد الفهارس المفتوحة: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت صيّاد الفهارس المفتوحة: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed openhunt request"
+      - name: Run openhunt (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "📂 بدأ صيد الفهارس المفتوحة — المصطلح بيتسأل عنه في FilePursuit وفهارس الويب المفتوحة. مفيش تنزيل محتوى."
+          mkdir -p out
+          python3 scanner/open_hunt.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build openhunt result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send openhunt result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص صيّاد الفهارس المفتوحة. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=openhunt-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-openhunt.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-openhunt.json"; fi
+          if [ -s openhunt.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@openhunt.json;filename=openhunt.json"; fi
+
+  deepask:
+    if: ${{ inputs.tool == 'deepask' }}
+    # «البحث الذكي الشامل» (v66): مصطلح واحد بتاع المالك نفسه
+    # (da:<مصطلح>) — scanner/deep_ask.py بيجمع النتائج
+    # من المصادر العامة وبيكتب deepask.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_deepask بيبني
+    # النتيجة منها. الخطة جاية معتمدة من البوت ومشفّرة في الهدف — التنفيذ بيستورد وحدات أدوات البحث نفسها.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deepask term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت البحث الذكي الشامل: الهدف لازم يكون da: وبعده قيمة سليمة"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = bool(re.fullmatch(r'da:[A-Za-z0-9_\-]{10,2400}', t))
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت البحث الذكي الشامل: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت البحث الذكي الشامل: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت البحث الذكي الشامل: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed deepask request"
+      - name: Run deepask (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧠 بدأ البحث الذكي الشامل — الخطة المعتمدة بتتنفذ دلوقتي على أدوات البحث. الإجابة المركّبة بالمصادر هتوصلك هنا."
+          mkdir -p out
+          python3 scanner/deep_ask.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build deepask result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send deepask result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص البحث الذكي الشامل. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=deepask-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-deepask.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-deepask.json"; fi
+          if [ -s deepask.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@deepask.json;filename=deepask.json"; fi
+
+  darkradar:
+    if: ${{ inputs.tool == 'darkradar' }}
+    # «رادار الويب المظلم» (v67): مصطلح واحد بتاع المالك نفسه
+    # (dr:<مصطلح>) — scanner/dark_radar.py بيجمع النتائج
+    # من المصادر العامة وبيكتب darkradar.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_darkradar بيبني
+    # النتيجة منها. بيانات فهارس onion العامة بس — ممنوع فتح أي خدمة onion.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate darkradar term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت رادار الويب المظلم: الهدف لازم يكون dr: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('dr:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت رادار الويب المظلم: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت رادار الويب المظلم: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت رادار الويب المظلم: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed darkradar request"
+      - name: Run darkradar (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧅 بدأ رادار الويب المظلم — المصطلح بيتسأل عنه في فهارس onion العامة على الويب العادي بس."
+          mkdir -p out
+          python3 scanner/dark_radar.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build darkradar result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send darkradar result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص رادار الويب المظلم. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=darkradar-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-darkradar.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-darkradar.json"; fi
+          if [ -s darkradar.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@darkradar.json;filename=darkradar.json"; fi
+
+  dorkhunt:
+    if: ${{ inputs.tool == 'dorkhunt' }}
+    # «صيّاد الأصول بالدوركس» (v68): مصطلح واحد بتاع المالك نفسه
+    # (dk:<مصطلح>) — scanner/dork_hunt.py بيجمع النتائج
+    # من المصادر العامة وبيكتب dorkhunt.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_dorkhunt بيبني
+    # النتيجة منها. النطاق مفروض ناحية البوت (اعتماد /approve) وكل الاستعلامات بـ site: على الدومين الهدف.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate dorkhunt term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت صيّاد الأصول بالدوركس: الهدف لازم يكون dk: وبعده قيمة سليمة"; exit 1; }
+          import re, sys
+          t = sys.argv[1]
+          ok = t.startswith('dk:')
+          dom = t[3:].strip() if ok else ''
+          ok = ok and bool(re.fullmatch(r'(?=.{4,253}$)([a-z0-9]([a-z0-9\-]*[a-z0-9])?\.)+[a-z]{2,}', dom)) and '|' not in dom
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت صيّاد الأصول بالدوركس: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت صيّاد الأصول بالدوركس: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت صيّاد الأصول بالدوركس: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed dorkhunt request"
+      - name: Run dorkhunt (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🎯 بدأ صيد الدوركس — حزم الاستعلامات بتتنفذ بقصر site: على الدومين المعتمد. النتيجة عناوين وروابط ومقتطفات بس."
+          mkdir -p out
+          python3 scanner/dork_hunt.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build dorkhunt result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send dorkhunt result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص صيّاد الأصول بالدوركس. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=dorkhunt-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-dorkhunt.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-dorkhunt.json"; fi
+          if [ -s dorkhunt.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@dorkhunt.json;filename=dorkhunt.json"; fi
+
+  archivehunt:
+    if: ${{ inputs.tool == 'archivehunt' }}
+    # «بحث الأرشيفات والمكتبات» (v69): مصطلح واحد بتاع المالك نفسه
+    # (ah:<مصطلح>) — scanner/archive_hunt.py بيجمع النتائج
+    # من المصادر العامة وبيكتب archivehunt.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_archivehunt بيبني
+    # النتيجة منها. بيانات فهارس وصفية بس — مفيش محتوى أرشيفي بيتنزل.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate archivehunt term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت بحث الأرشيفات والمكتبات: الهدف لازم يكون ah: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('ah:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت بحث الأرشيفات والمكتبات: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت بحث الأرشيفات والمكتبات: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت بحث الأرشيفات والمكتبات: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed archivehunt request"
+      - name: Run archivehunt (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "📚 بدأ بحث الأرشيفات والمكتبات — المصطلح بيتسأل عنه في archive.org وOpen Library. بيانات وصفية بس."
+          mkdir -p out
+          python3 scanner/archive_hunt.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build archivehunt result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send archivehunt result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص بحث الأرشيفات والمكتبات. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=archivehunt-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-archivehunt.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-archivehunt.json"; fi
+          if [ -s archivehunt.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@archivehunt.json;filename=archivehunt.json"; fi
+
+  torrentradar:
+    if: ${{ inputs.tool == 'torrentradar' }}
+    # «رادار التورنت والمشاركة» (v70): مصطلح واحد بتاع المالك نفسه
+    # (tr:<مصطلح>) — scanner/torrent_radar.py بيجمع النتائج
+    # من المصادر العامة وبيكتب torrentradar.json + report.txt +
+    # tools-manifest.jsonl. summarize.main_torrentradar بيبني
+    # النتيجة منها. بيانات فهارس وصفية بس — مفيش تنزيل ولا magnet ولا ملفات torrent.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: ${{ inputs.tool }}
+      DOMAIN: ${{ inputs.domain }}
+      CHAT: ${{ inputs.chat }}
+      TS: ${{ inputs.ts }}
+      SIG: ${{ inputs.sig }}
+      SCAN_KEY: ${{ secrets.SCAN_KEY }}
+      TG: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate torrentradar term and verify signed owner request
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          python3 - "$DOMAIN" <<'PYEOF' || { say "رفضت رادار التورنت والمشاركة: الهدف لازم يكون tr: وبعده قيمة سليمة"; exit 1; }
+          import sys
+          t = sys.argv[1]
+          ok = t.startswith('tr:')
+          term = t[3:].strip() if ok else ''
+          ok = ok and 2 <= len(term) <= 80 and '|' not in term \
+              and not any(ord(c) < 32 or ord(c) == 127 for c in term)
+          sys.exit(0 if ok else 1)
+          PYEOF
+          [[ "$CHAT" =~ ^-?[0-9]+$ ]] || { echo "chat id غير صالح"; exit 1; }
+          [[ "$TS" =~ ^[0-9]{10}$ ]] || { say "رفضت رادار التورنت والمشاركة: توقيع غير صالح"; exit 1; }
+          age=$(( $(date +%s) - TS )); if [ "$age" -gt 900 ] || [ "$age" -lt -60 ]; then say "رفضت رادار التورنت والمشاركة: التوقيع منتهي"; exit 1; fi
+          exp=$(printf '%s' "${TOOL}|${DOMAIN}|${CHAT}|${TS}" | openssl dgst -sha256 -hmac "$SCAN_KEY" | awk '{print $NF}')
+          if [ -z "$SCAN_KEY" ] || [ "$exp" != "$SIG" ]; then say "رفضت رادار التورنت والمشاركة: الطلب مش موقّع من البوت."; exit 1; fi
+          echo "signed torrentradar request"
+      - name: Run torrentradar (public sources only)
+        run: |
+          say() { curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=$1"; }
+          say "🧲 بدأ رادار التورنت والمشاركة — المصطلح بيتسأل عنه في فهارس التورنت العامة. بيانات وصفية بس."
+          mkdir -p out
+          python3 scanner/torrent_radar.py search "$DOMAIN" out || true
+          ls -la out
+      - name: Build torrentradar result
+        if: always()
+        id: summary
+        run: |
+          cd out 2>/dev/null || { mkdir -p out && cd out; }
+          touch report.txt
+          TOOL="$TOOL" DOMAIN="$DOMAIN" python3 ../scanner/summarize.py || true
+        env:
+          GITHUB_ENV: ${{ env.GITHUB_ENV }}
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ART_NAME }}
+          path: out/
+          retention-days: 90
+      - name: Send torrentradar result to Telegram
+        if: always()
+        run: |
+          cd out
+          if [ -s summary.txt ]; then
+            KB=$(jq -n --arg nxt "pg:${{ github.run_id }}:2" --argjson pages "${FIND_PAGES:-0}" '{inline_keyboard: ((if $pages > 1 then [[{text:"التالي ⏭", callback_data:$nxt}]] else [] end) + [[{text:"⬅️ الأقسام", callback_data:"m:tools"}, {text:"🏠 رئيسية", callback_data:"m:home"}]])}')
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text@summary.txt" --data-urlencode "reply_markup=${KB}"
+          else
+            curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendMessage" --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=✅ خلص رادار التورنت والمشاركة. النتيجة الكاملة في الملفات التالية."
+          fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report.txt;filename=torrentradar-list.txt"
+          if [ -s report_ar.txt ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@report_ar.txt;filename=report-ar-torrentradar.txt"; fi
+          if [ -s findings.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@findings.json;filename=findings-torrentradar.json"; fi
+          if [ -s torrentradar.json ]; then curl -s -o /dev/null "https://api.telegram.org/bot${TG}/sendDocument" -F "chat_id=${CHAT}" -F "document=@torrentradar.json;filename=torrentradar.json"; fi
