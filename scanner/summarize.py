@@ -40,6 +40,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import owasp_matrix  # noqa: E402  (v52 — مصفوفة تغطية OWASP)
 REPO_ROOT = os.path.dirname(HERE)
 EXPLAINERS_PATH = os.path.join(REPO_ROOT, 'bot', 'explainers.json')
 
@@ -158,6 +160,39 @@ def convert_wapiti(json_path, out_path):
     open(out_path, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
     return True
 
+
+def convert_dalfox(json_path, out_path):
+    """Dalfox JSON (v53 — مخرجات --format json الموثقة: قائمة
+    {type, param, payload, evidence, data/url}) -> سطور DALFOX
+    ثابتة. النوع V = انعكاس موثّق من الأداة، وغيره اشتباه.
+    الدليل هنا رابط الإثبات (proof URL) والباراميتر بس —
+    حمولات Dalfox الافتراضية حميدة (تنبيه/انعكاس) ومفيش
+    أي تنفيذ استغلال من طرفنا."""
+    try:
+        j = json.load(open(json_path, encoding='utf-8'))
+        if isinstance(j, dict):
+            j = j.get('result') or j.get('findings') or []
+    except Exception:
+        open(out_path, 'w', encoding='utf-8').write('DALFOX مفيش مخرجات JSON صالحة\n')
+        return False
+    L, seen = [], set()
+    for it in j if isinstance(j, list) else []:
+        if not isinstance(it, dict):
+            continue
+        typ = str(it.get('type') or 'P').upper()[:3]
+        param = str(it.get('param') or '')[:40]
+        url = str(it.get('data') or it.get('url') or it.get('poc') or '')[:180]
+        key = (url.split('?')[0], param, typ)
+        if key in seen:
+            continue
+        seen.add(key)
+        L.append('DALFOX [%s] param=%s %s' % (typ, param or '-', url))
+        if len(L) >= 60:
+            break
+    if not L:
+        L.append('DALFOX مفيش نتائج XSS مسجلة في التقرير')
+    open(out_path, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
+    return True
 
 def convert_schemathesis(xml_path, out_path):
     """Schemathesis بيطلع JUnit XML (--junit-xml): بنقرأ حالات الفشل بس.
@@ -1388,6 +1423,7 @@ def convert_wpprobe(json_path, out_path):
 
 CONVERTERS = {
     'wapiti': convert_wapiti,
+    'dalfox': convert_dalfox,
     'schemathesis': convert_schemathesis,
     'semgrep': convert_semgrep,
     'gitleaks': convert_gitleaks,
@@ -1601,10 +1637,22 @@ def grab_kiterunner(body):
 
 
 def grab_dalfox(body):
-    """Dalfox: [V] = انعكاس موثّق من الأداة نفسها، [P]/[G]/[POC] = اشتباه."""
-    res = []
+    """Dalfox: [V] = انعكاس موثّق من الأداة نفسها، [P]/[G]/[POC] = اشتباه.
+    بيدعم سطور النص الأصلية وسطور DALFOX المحوّلة من JSON (v53)
+    مع إزالة تكرار (نفس الرابط + الباراميتر + النوع)."""
+    res, seen = [], set()
     for l in body.splitlines():
         ls = l.strip()
+        m = re.match(r'^DALFOX \[(\w+)\] param=(\S+) (\S+)', ls)
+        if m:
+            key = (m.group(3).split('?')[0], m.group(2), m.group(1))
+            if key in seen:
+                continue
+            seen.add(key)
+            label = 'موثّق' if m.group(1) == 'V' else 'اشتباه'
+            res.append('[%s] dalfox XSS %s — باراميتر %s — %s'
+                       % (m.group(1), label, m.group(2), m.group(3)[:150]))
+            continue
         if re.match(r'^\[(V|P|G|POC)\]', ls):
             res.append(ls[:140])
     return res[:40]
@@ -2355,7 +2403,7 @@ def classify(tool, text, entry):
     """حالة التحقق: Confirmed ولا Potential — حسب القواعد الموثقة فوق."""
     t = text or ''
     if tool == 'dalfox':
-        return 'Confirmed' if re.match(r'\[V\]', t) else 'Potential'
+        return 'Confirmed' if re.search(r'\[V\]', t) else 'Potential'
     if tool in CONTENT_TOOLS:
         return 'Potential'
     if tool in CODE_TOOLS:
@@ -2653,6 +2701,11 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
 
     # ---- الخاتمة: ملحوظة البوت القديم بالنص ----
     r.append('')
+    # ---- امتداد v52: مصفوفة تغطية OWASP ----
+    if structured is not None:
+        r.append('')
+        r.append('=== مصفوفة تغطية OWASP Top 10 (2021) ===')
+        r += owasp_matrix.render_lines(owasp_matrix.build_matrix(structured, manifest), header='مصفوفة التغطية (التفاصيل في سطور كل فئة تحت):')[1:]
     r.append('ملحوظة: الشرح ده تعليمي ودفاعي مبني على نتائج أدوات الفحص نفسها، وأي بند مكتوب إنه اشتباه يبقى محتاج تحقق يدوي قبل ما يتحسب ثغرة مؤكدة.')
     return '\n'.join(r)
 
@@ -2819,6 +2872,9 @@ def build_explained_pages(tool, domain, structured, when=None):
             block = _single_block(f, band)
             units.append((band_head + '\n\n' + block) if first else block)
             first = False
+    # ---- امتداد v52: صفحة مصفوفة OWASP ----
+    _mx = owasp_matrix.build_matrix(structured)
+    units.append('\n'.join(owasp_matrix.render_lines(_mx)))
     return _paginate_units(units)
 
 
@@ -2965,6 +3021,11 @@ def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None
     idx = report_ar_text.find('=== الاستطلاع والبنية التحتية ===')
     if idx >= 0:
         blocks += _pdf_blocks_from_ar_text(report_ar_text[idx:])
+    # ---- امتداد v52: كتل مصفوفة OWASP في الـ PDF ----
+    _mx = owasp_matrix.build_matrix(structured)
+    blocks.append({'kind': 'h1', 'text': 'مصفوفة تغطية OWASP Top 10 (2021)'})
+    for _ln in owasp_matrix.render_lines(_mx)[1:]:
+        blocks.append({'kind': 'para', 'text': _ln})
     return blocks
 
 
@@ -4787,6 +4848,15 @@ def main():
         return main_investigate(domain, rep, manifest)
     findings = build_findings(tool, domain, rep)
     structured = build_structured(tool, domain, rep)
+    # v47: ذكاء قابلية الاستغلال — إثراء KEV/EPSS للنتائج اللي
+    # فيها CVE وترتيب المستغلة فعليًا أولًا. تدهور رشيق كامل:
+    # أي فشل في الجلب/الكاش بيعدي من غير ما يلمس النتائج.
+    kev_hits = 0
+    try:
+        import kev_epss as _kev47
+        kev_hits = _kev47.enrich_structured(structured)
+    except Exception:
+        kev_hits = 0
     if tool == 'code':
         crit = len([f for f in structured if f['cvss'] >= 9])
         high = len([f for f in structured if 7 <= f['cvss'] < 9])
@@ -4806,6 +4876,8 @@ def main():
     s.append('الأداة: %s | %s: %s' % (tool, target_label, domain))
     s.append('إجمالي أسطر التقرير: %d' % lines)
     s.append('النتائج حسب الخطورة: حرجة %d | عالية %d | متوسطة %d | منخفضة %d' % (crit, high, med, low))
+    if kev_hits:
+        s.append('⚠️ منها %d نتيجة ثغرتها مستغلة فعليًا في البرية (CISA KEV) — دي أولوية الإصلاح الأولى، ومتوسمة في التقرير وصفحات الشرح.' % kev_hits)
     if crit or high:
         s.append('خد بالك: فيه نتائج خطيرة تستاهل تراجعها الأول في التقرير الكامل.')
     elif med or low:
