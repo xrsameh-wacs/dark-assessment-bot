@@ -1794,7 +1794,13 @@ def grab_recon(body, domain):
 
 
 def grab_testssl(body):
-    if re.search(r'Unable to find image|Error response from daemon|manifest unknown|pull access denied', body, re.I):
+    # v80.4: «Unable to find image ... locally» لوحدها مش فشل — دي
+    # رسالة أول سحب طبيعية وبيتبعها تنزيل ناجح وتشغيل كامل (حصل في
+    # تشغيلة #7: الفحص كمل بدرجة A+ ومع ذلك السطر ده كان بيخلي
+    # الجرابر يرمي كل نتائج testssl). الفشل الحقيقي = علامة فشل سحب
+    # **ومن غير** علامة اكتمال التشغيل «Done testing».
+    if 'Done testing' not in body and re.search(
+            r'Error response from daemon|manifest unknown|pull access denied|error pulling image|Unable to find image', body, re.I):
         return ['⚠️ testssl مقدرش يشتغل في التشغيلة دي (صورة Docker مكانتش متاحة) — فحص TLS/SSL متعملش المرة دي']
     res = []
     for l in body.splitlines():
@@ -1857,11 +1863,13 @@ def grab_internetdb(body):
 
 def grab_headeraudit(body):
     """تدقيق الترويسات/الكوكيز (header_audit.py): سطور HEADER و
-    COOKIE — أسماء كوكيز بس، القيم ما بتتكتبش أصلًا في المصدر."""
+    COOKIE و CFCOOKIE (كوكيز بنية تحتية، v80.4) — أسماء كوكيز بس،
+    القيم ما بتتكتبش أصلًا في المصدر."""
     res = []
     for l in body.splitlines():
         ls = l.strip()
-        if ls.startswith('HEADER ') or ls.startswith('COOKIE '):
+        if ls.startswith('HEADER ') or ls.startswith('COOKIE ') \
+                or ls.startswith('CFCOOKIE '):
             res.append(ls[:170])
     return res
 
@@ -2455,6 +2463,8 @@ CONFIG_CONFIRMED_IDS = {
     'cross-domain-js', 'info-disclosure',
     # v76: referrer-policy واقعة ملاحظة مباشرة من الترويسات
     'referrer-policy-missing',
+    # v80.4: قيمة max-age مقروءة من الهيدر نفسه — واقعة ملاحظة
+    'hsts-weak',
     # v77: وقائع DNS/حالة موثّقة من محرك فحص التعرّض نفسه
     'dangling-cname', 'cloud-listing-public',
     # v3: وقائع قابلة للملاحظة المباشرة أو موثقة برد الخادم نفسه
@@ -2614,6 +2624,8 @@ _STATUS_MARKERS = (
     # سطر جرد InternetDB (v78): سياق إثراء بيانه في قسم التقرير
     # الخام — مش نتيجة؛ سطور IDBVULN بس هي اللي بتتحول نتائج
     'INTERNETDB ',
+    # v80.4: تدقيق الترويسات اتعذر على رد محجوب/معدل — حالة أداة
+    'تعذر تدقيق الترويسات',
     'sslscan: Subject', 'sslscan: Issuer',
     # سطر تجميع Scorecard مش فحصًا ضعيفًا بعينه
     'SCORE aggregate',
@@ -2672,6 +2684,12 @@ def build_structured(tool, domain, rep):
             if _is_status_line(item):
                 continue
             entry = match_explainer(item)
+            if entry and entry['id'] in EXPLAINER_TOOL_GUARDS \
+                    and nm not in EXPLAINER_TOOL_GUARDS[entry['id']]:
+                # حارس مصدر الدليل (v80.4): شرح فئته مربوطة بأدلة
+                # أداة بعينها مايتلبسش لسطر من أداة تانية مهما تشابه
+                # النص (حادثة /console ← office-macro في تشغيلة #7).
+                entry = None
             if nm == 'corsy':
                 centry = _corsy_entry(item)
                 if centry:
@@ -2719,7 +2737,468 @@ def build_structured(tool, domain, rep):
                 'explainer_id': entry['id'] if entry else None,
             }
             order.append(key)
-    return [merged[k] for k in order]
+    structured = [merged[k] for k in order]
+    # v80.4: طبقة تحقق الأدلة + توسيع نموذج النتيجة (دقة النتائج)
+    structured = verify_structured(structured, rep, domain)
+    when = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    for f in structured:
+        _extend_finding(f, _EXPLAINER_BY_ID.get(f.get('explainer_id') or ''), when)
+    return structured
+
+
+# ------------------------------------------------- v80.4: تحقق الأدلة --
+# دروس تشغيلة lilikids1.com #7 (2026-12-01): المحرك القديم كان بيحوّل
+# أي سطر «حالة + مسار + حجم» من أدوات اكتشاف المحتوى لنتيجة باسم
+# الشرح اللي النص شبهه — فطلع: 40 «مسار حساس» من ردود 403 كلها بنفس
+# حجم صفحة الحظر (470767 بايت = بصمة catch-all واحدة)، و«Swagger
+# مكشوف علناً» من 403، و«Office Macro» على /console (نمط 'ole ['
+# اتطابق مع كلمة console)، وHSTS «غايب» مستنتج من رد HTTP رغم إنه
+# موجود على HTTPS، وCSP «مش موجود» رغم وجوده فعليًا (testssl وثّقه)،
+# وClickjacking «مؤكد» من غياب XFO لوحده، وSameSite «مؤكد» على
+# كوكي Cloudflare. الطبقة دي هي خط الدفاع الموحد: بتراجع كل نتيجة
+# قدام دليلها الفعلي وأدلة باقي الأدوات قبل ما تخرج.
+EXPLAINER_TOOL_GUARDS = {
+    # مؤشرات ماكرو/DDE لازم تيجي من oletools على مستندات فعلية بس
+    'office-macro': {'oletools'},
+}
+_CONTENT_LINE_RE = re.compile(r'^(\d{3}) (\S+) \[(\d+|\?)b\]')
+_PATH_EVIDENCE_IDS = {'sensitive-paths', 'api-schema-public',
+                      'office-macro', 'env-file-exposure',
+                      'git-exposure', 'graphql-exposure'}
+_INFRA_COOKIE_NAMES = {'__cf_bm', 'cf_clearance', '__cflb', '__cfruid',
+                       '__cfwaitingroom', '_cfuvid', '__cfduid'}
+# عيلة الترويسات/الكوكيز: نفس السبب الجذري من أدوات/مخططات مختلفة
+# بيتدمج في نتيجة واحدة بأدوات مجمعة (منع تضخيم العدد — v80.4 §dedup)
+_HEADER_FAMILY_IDS = {'csp-missing', 'hsts-missing', 'hsts-weak',
+                      'permissions-policy', 'referrer-policy-missing',
+                      'x-content-type', 'cookie-samesite',
+                      'cookie-httponly', 'cookie-secure', 'clickjacking',
+                      'cross-origin-policies'}
+_STATUS_CONFIDENCE = {'Confirmed': 'high', 'Potential': 'medium',
+                      'Informational': 'low', 'Blocked / Unverified': 'low',
+                      'False Positive': 'high'}
+
+
+def _header_ground_truth(rep):
+    """حقائق الترويسات الموثقة فعليًا في أدلة التشغيلة نفسها (قيم
+    هيدرز مقروءة من ردود حقيقية — قسم testssl أساسًا): CSP وقيمته،
+    وHSTS وقيمة max-age، وX-Frame-Options. دي المرجع اللي أي نتيجة
+    غياب بتتقاس عليه قبل ما تتختم."""
+    gt = {'csp': None, 'hsts_max_age': None, 'xfo': None}
+    m = re.search(r'content-security-policy:\s*([^\n\r]+)', rep or '', re.I)
+    if m:
+        gt['csp'] = m.group(1).strip()
+    m = re.search(r'strict-transport-security:[^\n\r]*?max-age\s*=\s*(\d+)',
+                  rep or '', re.I)
+    if not m:
+        # صيغة جدول testssl: «Strict Transport Security  180 days=15552000 s»
+        m = re.search(r'strict transport security[^\n\r]*?=\s*(\d+)\s*s\b',
+                      rep or '', re.I)
+    if m:
+        gt['hsts_max_age'] = int(m.group(1))
+    m = re.search(r'x-frame-options:\s*([A-Za-z-]+)', rep or '', re.I)
+    if m:
+        gt['xfo'] = m.group(1)
+    return gt
+
+
+def verify_structured(structured, rep, domain):
+    """مراجعة دقة v80.4: (1) سطور المحتوى المحجوبة/موحدة البصمة ←
+    «Blocked / Unverified» مدموجة بالبصمة، مش نتائج تعرّض؛ (2) نتائج
+    الترويسات بتتصحح قدام الحقائق الموثقة في نفس التشغيلة (HSTS من
+    HTTP أو رغم وجوده = إيجابية كاذبة؛ CSP موجود = محدود مش غايب؛
+    Clickjacking من غير تحليل frame-ancestors مش مؤكد؛ كوكي
+    Cloudflare مش جلسة)؛ (3) دمج السبب الجذري الواحد عبر الأدوات."""
+    import collections as _col
+    gt = _header_ground_truth(rep)
+
+    # ---- (1) سطور اكتشاف المحتوى: بصمات وردود محجوبة ----
+    parsed = {}
+    fp_paths = _col.defaultdict(set)
+    for f in structured:
+        m = _CONTENT_LINE_RE.match(f.get('evidence') or '')
+        if m:
+            st, path, size = int(m.group(1)), m.group(2), m.group(3)
+            parsed[f['id']] = (st, path, size)
+            if size != '?':
+                fp_paths[(st, int(size))].add(path)
+    catchall = {k for k, v in fp_paths.items() if len(v) >= 3}
+    out = []
+    blocked_pool = _col.defaultdict(list)
+    for f in structured:
+        p = parsed.get(f['id'])
+        if p:
+            st, path, size = p
+            is_catchall = size != '?' and (st, int(size)) in catchall
+            if st in (401, 403) or (is_catchall
+                                    and f.get('explainer_id')
+                                    in _PATH_EVIDENCE_IDS):
+                # رد محجوب (أو صفحة catch-all موحدة) مش دليل تعرّض:
+                # بيتحجز في مجموعة المحجوب لحد ما يندمج بالبصمة
+                blocked_pool[(st, size)].append((f, path))
+                continue
+            if f.get('explainer_id') == 'api-schema-public' and st == 200:
+                f['limitations'] = ('المسار رد 200 لكن جسم المخطط نفسه '
+                                    'لم يُقرأ في التشغيلة دي — الوجود '
+                                    'محتمل، والمحتوى مش موثق.')
+        out.append(f)
+    for (st, size), items in blocked_pool.items():
+        paths = sorted({path for _f, path in items})
+        tools = sorted({t for f, _p in items for t in f['tools']})
+        entry = _EXPLAINER_BY_ID.get('blocked-paths')
+        out.append({
+            'id': hashlib.sha1(('blocked|%s|%s|%s'
+                                % (domain, st, size)).encode('utf-8')
+                               ).hexdigest()[:16],
+            'type': 'blocked-paths',
+            'title': entry['title'] if entry else 'مسارات محجوبة',
+            'tools': tools,
+            'target': domain,
+            'evidence': ('%d ×%d مسار بنفس بصمة الرد [%sb]: %s%s'
+                         % (st, len(paths), size, ', '.join(paths[:8]),
+                            '…' if len(paths) > 8 else '')),
+            'cvss': 0.0,
+            'severity': 'معلوماتية',
+            'status': 'Blocked / Unverified',
+            'explainer_id': 'blocked-paths',
+            'endpoints': paths,
+            'http_status': st,
+            'response_size': int(size) if str(size).isdigit() else None,
+            'limitations': ('الردود محجوبة/موحدة البصمة — محتوى أي ملف '
+                            'لم يُقرأ، ووجوده لا يمكن تأكيده من '
+                            'التشغيلة دي.'),
+        })
+
+    # ---- (2) تصحيحات الترويسات/الكوكيز قدام الحقائق الموثقة ----
+    result = []
+    csp_missing = []
+    for f in out:
+        eid = f.get('explainer_id')
+        if eid == 'hsts-missing':
+            f = dict(f)
+            ev = f.get('evidence') or ''
+            if 'on http://' in ev:
+                f['status'] = 'False Positive'
+                f['cvss'] = 0.0
+                f['severity'] = 'معلوماتية'
+                f['limitations'] = ('اترفضت في مراجعة الدقة: الدليل من '
+                                    'رد HTTP — HSTS بيتحكم من ردود '
+                                    'HTTPS بس، وغيابه من HTTP مش نتيجة.')
+            elif gt['hsts_max_age'] is not None:
+                f['status'] = 'False Positive'
+                f['cvss'] = 0.0
+                f['severity'] = 'معلوماتية'
+                f['limitations'] = ('اترفضت في مراجعة الدقة: هيدر HSTS '
+                                    'موجود فعليًا على HTTPS في أدلة '
+                                    'التشغيلة (max-age=%d).'
+                                    % gt['hsts_max_age'])
+            result.append(f)
+            continue
+        if eid == 'csp-missing':
+            csp_missing.append(f)      # بتتحل بعد اللفة (دمج/تصحيح)
+            continue
+        if eid == 'clickjacking':
+            f = dict(f)
+            protected = bool(gt['xfo']) or bool(
+                gt['csp'] and 'frame-ancestors' in gt['csp'].lower())
+            if protected:
+                f['status'] = 'False Positive'
+                f['cvss'] = 0.0
+                f['severity'] = 'معلوماتية'
+                f['limitations'] = ('اترفضت في مراجعة الدقة: حماية '
+                                    'التضمين موجودة فعليًا في أدلة '
+                                    'التشغيلة (X-Frame-Options و/أو CSP '
+                                    'frame-ancestors).')
+            else:
+                # غياب الهيدرين ملحوظ، لكن التضمين الفعلي لم يُختبر
+                f['status'] = 'Potential'
+                f['limitations'] = ('غياب X-Frame-Options و'
+                                    'frame-ancestors ملحوظ، لكن التضمين '
+                                    'الفعلي لم يُختبر — محتملة مش مؤكدة.')
+            result.append(f)
+            continue
+        if eid == 'cookie-samesite':
+            f = dict(f)
+            m = re.search(r'COOKIE (\S+)', f.get('evidence') or '')
+            cname = m.group(1) if m else None
+            if cname and cname.lower() in _INFRA_COOKIE_NAMES:
+                entry = _EXPLAINER_BY_ID.get('cf-cookie-note')
+                f['explainer_id'] = 'cf-cookie-note'
+                f['type'] = 'cf-cookie-note'
+                if entry:
+                    f['title'] = entry['title']
+                f['status'] = 'Informational'
+                f['cvss'] = 0.0
+                f['severity'] = 'معلوماتية'
+                f['limitations'] = ('الكوكي ده بنية تحتية (Cloudflare) '
+                                    'مش كوكي جلسة تطبيق — أعيد تصنيفه '
+                                    'في مراجعة الدقة.')
+            elif not cname:
+                f['status'] = 'Potential'
+                f['limitations'] = ('الدليل مش مبيّن اسم الكوكي — مش '
+                                    'منسوب لكوكي جلسة بعينه؛ محتملة '
+                                    'لحد التحقق.')
+            result.append(f)
+            continue
+        if eid in ('csp-limited', 'cf-cookie-note'):
+            f = dict(f)
+            f['status'] = 'Informational'
+            result.append(f)
+            continue
+        result.append(f)
+
+    # ---- (2ب) حل نتائج CSP: موجود فعليًا؟ محدود؟ ولا غايب بجد؟ ----
+    if csp_missing:
+        tools = sorted({t for f in csp_missing for t in f['tools']})
+        if gt['csp']:
+            directives = {d.strip().split(' ')[0]
+                          for d in gt['csp'].lower().split(';') if d.strip()}
+            if directives <= {'frame-ancestors'}:
+                entry = _EXPLAINER_BY_ID.get('csp-limited')
+                result.append({
+                    'id': hashlib.sha1(('csp-limited|%s' % domain
+                                        ).encode('utf-8')).hexdigest()[:16],
+                    'type': 'csp-limited',
+                    'title': entry['title'] if entry else 'CSP محدود',
+                    'tools': tools,
+                    'target': domain,
+                    'evidence': ('CSP موجود فعليًا على HTTPS: %s'
+                                 % gt['csp'][:140]),
+                    'cvss': 0.0,
+                    'severity': 'معلوماتية',
+                    'status': 'Informational',
+                    'explainer_id': 'csp-limited',
+                    'limitations': ('أدوات تانية قالت «CSP مش موجود» '
+                                    'بناءً على ردود مختلفة (منها رد '
+                                    'تحديد معدل 429) — الدليل الأقوى '
+                                    'بيثبت وجوده بسياسة محدودة.'),
+                })
+            else:
+                f0 = dict(max(csp_missing, key=lambda x: x['cvss']))
+                f0['tools'] = tools
+                f0['status'] = 'False Positive'
+                f0['cvss'] = 0.0
+                f0['severity'] = 'معلوماتية'
+                f0['limitations'] = ('اترفضت في مراجعة الدقة: CSP '
+                                     'موجود فعليًا على HTTPS بسياسة '
+                                     'أوسع في أدلة التشغيلة.')
+                result.append(f0)
+        else:
+            # غايب بجد: كل الأدوات بتندمج في نتيجة سبب جذري واحدة
+            merged = dict(max(csp_missing, key=lambda x: x['cvss']))
+            merged['tools'] = tools
+            merged['evidence_variants'] = len(csp_missing)
+            if all('http://' in (f.get('evidence') or '')
+                   for f in csp_missing):
+                # كل الأدلة من ردود HTTP صراحة — غياب CSP هناك أضعف
+                # بكتير من غيابه على HTTPS (اللي بيعدي منه التحويل)
+                merged['status'] = 'Potential'
+            result.append(merged)
+
+    # ---- (3) دمج السبب الجذري لعيلة الترويسات/الكوكيز ----
+    merged_out = []
+    by_key = {}
+    for f in result:
+        eid = f.get('explainer_id')
+        if eid in _HEADER_FAMILY_IDS and f['status'] not in (
+                'False Positive', 'Informational'):
+            m = re.search(r'COOKIE (\S+)', f.get('evidence') or '')
+            disc = m.group(1).lower() if m else domain
+            mp = re.search(r'(Opener|Resource|Embedder)-Policy',
+                           f.get('evidence') or '')
+            if mp:
+                # COOP وCORP وCOEP سياسات مختلفة بأسباب جذرية مختلفة —
+                # ممنوع يندمجوا لمجرد إنهم نفس الشرح (v80.4)
+                disc = mp.group(1).lower()
+            key = (eid, disc)
+            if key in by_key:
+                g = by_key[key]
+                for t in f['tools']:
+                    if t not in g['tools']:
+                        g['tools'].append(t)
+                g['evidence_variants'] = g.get('evidence_variants', 1) + 1
+                if f['cvss'] > g['cvss']:
+                    g['cvss'] = f['cvss']
+                    g['severity'] = f['severity']
+                    g['evidence'] = f['evidence']
+                if f['status'] == 'Confirmed':
+                    g['status'] = 'Confirmed'
+                continue
+            by_key[key] = f
+            merged_out.append(f)
+        else:
+            merged_out.append(f)
+    return merged_out
+
+
+def _category_for(f):
+    """فئة النتيجة في النموذج الموسع (v80.4) — من الشرح أو الأدوات."""
+    eid = f.get('explainer_id') or ''
+    if eid in ('hsts-missing', 'hsts-weak', 'csp-missing', 'csp-limited',
+               'csp-weak', 'csp-unsafe-inline', 'clickjacking',
+               'permissions-policy', 'referrer-policy-missing',
+               'x-content-type', 'cross-origin-policies', 'mixed-content',
+               'sri-missing'):
+        return 'headers'
+    if eid.startswith('cookie-') or eid == 'cf-cookie-note':
+        return 'cookies'
+    if eid in ('sensitive-paths', 'blocked-paths', 'env-file-exposure',
+               'git-exposure', 'directory-listing'):
+        return 'sensitive-files'
+    if eid in ('api-schema-public', 'graphql-exposure', 'openapi-lint'):
+        return 'api'
+    if 'tls' in eid or 'cert' in eid:
+        return 'tls'
+    if eid.startswith('dns') or eid in (
+            'spf-missing', 'dmarc-missing', 'dmarc-weak', 'mtasts-missing',
+            'mailsec-notes', 'dangling-cname'):
+        return 'dns-email'
+    if f.get('tools') and all(t in CODE_TOOLS for t in f['tools']):
+        return 'code'
+    return 'general'
+
+
+def _extend_finding(f, entry, when):
+    """حقول نموذج v80.4 الموسع — بتتعبى من الدليل الفعلي بس؛ أي حقل
+    مالوش مصدر في الدليل بيبقى None/فاضي، ممنوع اختراع قيم."""
+    ev = f.get('evidence') or ''
+    f.setdefault('limitations', '')
+    f['finding_id'] = f['id']
+    f['category'] = _category_for(f)
+    f['confidence'] = _STATUS_CONFIDENCE.get(f['status'], 'low')
+    f['verification_status'] = f['status']
+    f['endpoint'] = f.get('target')
+    m = _CONTENT_LINE_RE.match(ev)
+    # نتائج مركبة (المحجوبة المدموجة) بتيجي بقيمها جاهزة من طبقة
+    # التحقق — التحليل من الدليل هو الأساس، والقيمة الجاهزة بديله
+    f['http_status'] = int(m.group(1)) if m else f.get('http_status')
+    f['response_size'] = (int(m.group(3)) if m and m.group(3) != '?'
+                          else f.get('response_size'))
+    mm = re.match(r'^(GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH)\b', ev)
+    f['http_method'] = mm.group(1) if mm else None
+    f['response_fingerprint'] = (
+        '%s:%s' % (f['http_status'], f['response_size'])
+        if f['http_status'] and f['response_size'] else None)
+    mc = re.search(r'content-type[:= ]+([\w.+-]+/[\w.+-]+)', ev, re.I)
+    f['response_content_type'] = mc.group(1) if mc else None
+    mr = re.search(r'\[Redirecting to (https?://[^\]\s]+)', ev) \
+        or re.search(r'->\s*(https?://\S+)', ev)
+    f['redirect_destination'] = mr.group(1) if mr else None
+    f['timestamp'] = when
+    f['evidence_source'] = list(f.get('tools') or [])
+    f['scanner'] = list(f.get('tools') or [])
+    f['raw_evidence'] = ev
+    f['technical_explanation'] = entry['what'] if entry else ''
+    f['impact'] = entry['impact'] if entry else ''
+    f['remediation'] = entry['fix'] if entry else ''
+    return f
+
+
+# أدوات أساسية: فشل أي واحدة فيهم بيخلي التشغيلة «نجاح جزئي» —
+# نجاح الـ workflow العام مش معناه إن الفحص اكتمل (v80.4)
+ESSENTIAL_TOOLS = {'recon', 'dnsval', 'nmap', 'rustscan', 'naabu',
+                   'httpx', 'nuclei', 'zap', 'testssl', 'sslyze',
+                   'sslscan', 'wapiti', 'ffuf', 'ferox', 'headeraudit',
+                   'webexposure', 'exposurecheck', 'subfinder', 'katana',
+                   'nikto', 'cmseek', 'gowitness', 'wafw00f'}
+
+# الأساسي اللي المنسّق بيبعته كاستدعاء run_tool مستقل في وضع full
+# وبيبقى له سطر مانيفست باسمه: دول بس اللي غيابهم من المانيفست
+# معناه إنهم ما اشتغلوش أصلًا. الباقي من الأساسي (naabu/subfinder/
+# katana/wafw00f) بيشتغل جوه أوامر أدوات تانية (recon/httpx) ومش
+# بيبقى له سطر مستقل أبدًا — فغيابه مش نقص (متحقق من مانيفست
+# تشغيلة حقيقية كاملة: run #7).
+EXPECTED_MANIFEST_TOOLS = ESSENTIAL_TOOLS - {'naabu', 'subfinder',
+                                             'katana', 'wafw00f'}
+
+# صياغات أسباب تخطي عدم الانطباق في مانيفستات أقدم (قبل ما يبقى
+# للحالة اسم صريح NOT-APPLICABLE في الـ workflow): المنسّق فحص
+# حالة الهدف ولقى إن الأداة ملهاش حاجة تختبرها فعلًا.
+_NA_REASON_MARKERS = ('المنسّق:', 'مش منطبق', 'مفيش نقطة GraphQL',
+                      'مفيش مخطط', 'مفيش روابط بباراميترات',
+                      'مفيش باراميترات', 'مفيش ملف', 'مفيش مانيفستات',
+                      'مفيش قوالب', 'مفيش بيئة متاحة')
+
+
+def is_not_applicable(entry):
+    """هل سطر المانيفست ده تخطي عدم انطباق؟ (المنسّق قرر من حالة
+    الهدف إن الأداة مش منطبقة: بورت مقفول، مش ووردبريس، مفيش
+    نقطة GraphQL، مفيش ملفات من نوع الأداة...). بييجي بحالة
+    NOT-APPLICABLE الصريحة من الـ workflow الحالي، أو بسبب
+    بصياغة عدم انطباق في سطور SKIPPED أقدم. تخطي البروفايل
+    («بروفايل سريع/قياسي...») مش عدم انطباق: الأداة منطبقة
+    والوضع اختار ما يشغّلهاش — ده تخطي حقيقي."""
+    st = entry.get('status')
+    if st == 'NOT-APPLICABLE':
+        return True
+    if st != 'SKIPPED':
+        return False
+    reason = entry.get('reason') or ''
+    return any(m in reason for m in _NA_REASON_MARKERS)
+
+
+def run_status_detail(manifest, tool=None):
+    """تفصيل حالة التشغيل من المانيفست (متابعة v80.4): فشل أداة
+    أساسية، أو غيابها من المانيفست أصلًا، أو تخطيها وهي منطبقة —
+    أي واحدة من التلاتة = Partial Success. تخطي عدم الانطباق
+    (is_not_applicable) محايد: الأداة مكنش ليها حاجة تختبرها.
+    بيرجع dict: status/failed/missing/skipped (قوائم مرتبة)."""
+    last = {}
+    for e in (manifest or []):
+        t = e.get('tool')
+        if t:
+            last[t] = e
+    failed = sorted(t for t, e in last.items()
+                    if e.get('status') == 'FAILED'
+                    and t in ESSENTIAL_TOOLS)
+    skipped = sorted(t for t, e in last.items()
+                     if e.get('status') == 'SKIPPED'
+                     and t in ESSENTIAL_TOOLS
+                     and not is_not_applicable(e))
+    if tool == 'full':
+        expected = EXPECTED_MANIFEST_TOOLS
+    elif tool in EXPECTED_MANIFEST_TOOLS:
+        expected = {tool}
+    else:
+        expected = set()
+    # مانيفست فاضي أصلًا (الملف غايب/ما اتكتبش) = الحالة Unknown
+    # مش نقص أدوات: مفيش أي سجل نحكم منه. النقص بيتحسب بس لما
+    # فيه مانيفست فعلي ناقصه أدوات متوقعة.
+    missing = sorted(t for t in expected if t not in last) \
+        if manifest else []
+    if failed or skipped or missing:
+        status = 'Partial Success'
+    elif manifest:
+        status = 'Success'
+    else:
+        status = 'Unknown'
+    return {'status': status, 'failed': failed,
+            'missing': missing, 'skipped': skipped}
+
+
+def status_problem_phrase(detail):
+    """صياغة عربية دقيقة لأسباب النجاح الجزئي (من غير ما يتقال
+    «فشلت» على أداة ما اتسجلتش أو اتخطت)."""
+    parts = []
+    if detail['failed']:
+        parts.append('فشلت: ' + ', '.join(detail['failed']))
+    if detail['missing']:
+        parts.append('ما اتسجلتش في المانيفست أصلًا: '
+                     + ', '.join(detail['missing']))
+    if detail['skipped']:
+        parts.append('اتخطت وهي منطبقة: '
+                     + ', '.join(detail['skipped']))
+    return '؛ '.join(parts)
+
+
+def run_status(manifest, tool=None):
+    """حالة التشغيل من المانيفست: (الحالة, [الأدوات الأساسية
+    الفاشلة]). الحكم الكامل (فشل/غياب/تخطي منطبق) في
+    run_status_detail — هنا بنرجع قائمة الفاشلة بس زي ما
+    المستهلكين القدام متعودين، والحالة نفسها محسوبة بالحكم
+    الكامل."""
+    d = run_status_detail(manifest, tool)
+    return (d['status'], d['failed'])
 
 
 # ------------------------------------------------------------------ المانيفست --
@@ -2823,6 +3302,25 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     pot = len([f for f in structured if f['status'] == 'Potential'])
     r.append('إجمالي النتائج الموحدة بعد إزالة التكرار: %d (مؤكدة %d | محتملة %d).'
              % (len(structured), conf, pot))
+    # ---- v80.4: حالة التشغيل + إحصائيات حالة التحقق + تنبيه العد ----
+    _rsd = run_status_detail(manifest, tool)
+    _rs = _rsd['status']
+    if _rs == 'Partial Success':
+        r.append('حالة التشغيل: نجاح جزئي ⚠️ — أدوات أساسية ناقصة '
+                 'التغطية (%s)؛ أجزاء من الفحص ما اكتملتش (التفاصيل '
+                 'في قسم حالة الأدوات).' % status_problem_phrase(_rsd))
+    elif _rs == 'Success':
+        r.append('حالة التشغيل: مكتمل ✅ — كل الأدوات الأساسية اشتغلت.')
+    _n_info = len([f for f in structured if f['status'] == 'Informational'])
+    _n_blocked = len([f for f in structured
+                      if f['status'] == 'Blocked / Unverified'])
+    _n_fp = len([f for f in structured if f['status'] == 'False Positive'])
+    r.append('النتائج حسب حالة التحقق: مؤكدة %d | محتملة %d | معلوماتية %d | '
+             'محجوبة/غير موثقة %d | إيجابيات كاذبة رفضتها مراجعة الدقة %d.'
+             % (conf, pot, _n_info, _n_blocked, _n_fp))
+    r.append('تنبيه مهم: عدد النتائج مش هو عدد الثغرات القابلة للاستغلال — '
+             'المؤكدة بس هي اللي دليلها كامل، والمحتملة اشتباه محتاج تحقق '
+             'يدوي، والمحجوبة موثقة كحالة حظر مش كثغرة.')
     if crit or high:
         r.append('الخلاصة بسرعة: فيه نتائج خطيرة تستاهل تراجعها الأول — شرحها بالتفصيل تحت.')
     elif structured:
@@ -2838,7 +3336,13 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     groups = {}
     group_order = []
     unexplained = []
+    # v80.4: القسم الرئيسي للمؤكدة والمحتملة بس — المعلوماتية
+    # والمحجوبة والمرفوضة ليها أقسامها الخاصة تحت
+    side_statuses = ('Informational', 'Blocked / Unverified',
+                     'False Positive')
     for f in structured:
+        if f['status'] in side_statuses:
+            continue
         eid = f.get('explainer_id')
         if eid and eid in by_id:
             if eid not in groups:
@@ -2860,12 +3364,42 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
                 r.append('إعادة الاختبار: ' + e['retest'].replace('{domain}', domain))
             for i in g['items']:
                 r.append('  - على %s — %s | CVSS تقديري %.1f | من: %s | الدليل: %s' % (
-                    i['target'],
-                    'مؤكدة ✅' if i['status'] == 'Confirmed' else 'محتملة ⚠️ (محتاجة تحقق يدوي)',
+                    i['target'], _status_label(i),
                     i['cvss'], '/'.join(i['tools']), mask_evidence(i['evidence'])[:160]))
     else:
         r.append('')
         r.append('مفيش أنماط ثغرات معروفة ظهرت في الفحص ده عشان نشرحها — راجع التقرير الفني الكامل لأي تفاصيل تانية.')
+
+    # ---- v80.4: أقسام حالات التحقق الجانبية ----
+    _side = {
+        'Informational': ('=== نتائج معلوماتية ===',
+                          'ملاحظات موثقة قيمتها سياقية — مش ثغرات:'),
+        'Blocked / Unverified': ('=== نتائج محجوبة / تعذّر التحقق منها ===',
+                                 'الردود دي كانت محجوبة أو موحدة البصمة — '
+                                 'اتسجلت كحالة حظر، مش كتعرّض مؤكد ولا محتمل:'),
+        'False Positive': ('=== نتائج رفضتها مراجعة الدقة (إيجابيات كاذبة) ===',
+                           'اتقالت في مخرجات الأدوات الخام واترفضت قدام '
+                           'أدلة التشغيلة نفسها — محفوظة هنا للمراجعة:'),
+    }
+    for _st in ('Informational', 'Blocked / Unverified', 'False Positive'):
+        _items = [f for f in structured if f['status'] == _st]
+        if not _items:
+            continue
+        _head, _intro = _side[_st]
+        r.append('')
+        r.append(_head)
+        r.append(_intro)
+        for f in sorted(_items, key=lambda x: x['title']):
+            r.append('• %s — الهدف: %s — من: %s'
+                     % (f['title'], f['target'], '/'.join(f['tools'])))
+            r.append('  الدليل: ' + mask_evidence(f['evidence'])[:180])
+            if f.get('endpoints'):
+                r.append('  المسارات (%d): %s'
+                         % (len(f['endpoints']),
+                            ', '.join(f['endpoints'][:20])
+                            + ('…' if len(f['endpoints']) > 20 else '')))
+            if f.get('limitations'):
+                r.append('  ملحوظة المراجعة: ' + f['limitations'])
 
     # ---- امتداد: نتائج موحدة من غير شرح جاهز (البوت القديم كان بيعديها) ----
     if unexplained:
@@ -2874,7 +3408,7 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         for f in sorted(unexplained, key=lambda x: -x['cvss']):
             r.append('• %s (%s) — الهدف: %s — من: %s — %s | CVSS تقديري %.1f' % (
                 f['title'], f['severity'], f['target'], '/'.join(f['tools']),
-                'مؤكدة ✅' if f['status'] == 'Confirmed' else 'محتملة ⚠️ (محتاجة تحقق يدوي)',
+                _status_label(f),
                 f['cvss']))
             r.append('  الدليل: ' + mask_evidence(f['evidence'])[:160])
 
@@ -2948,20 +3482,68 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         r.append('أدوات اشتغلت بنجاح: ' + ', '.join(ran))
     elif sections:
         r.append('أقسام نتائج موجودة في التقرير: ' + ', '.join(sorted(sections.keys())))
-    bad = [e for e in manifest if e.get('status') in ('FAILED', 'MISSING', 'SKIPPED')]
+    bad = [e for e in manifest
+           if e.get('status') in ('FAILED', 'MISSING')
+           or (e.get('status') == 'SKIPPED'
+               and not is_not_applicable(e))]
     if bad:
         for e in bad:
             r.append('• %s — %s%s' % (e.get('tool'), e.get('status'),
                                       (' — السبب: ' + e['reason']) if e.get('reason') else ''))
     else:
         r.append('مفيش أدوات فاشلة أو متخطاة مسجلة في مانيفست التشغيلة دي.')
-    if 'testssl' in sections and re.search(r'Unable to find image|manifest unknown|pull access denied',
-                                           sections.get('testssl', ''), re.I):
+    _na = [e for e in manifest if is_not_applicable(e)]
+    if _na:
+        for e in _na:
+            r.append('• %s — غير منطبقة على الهدف ده (المنسّق فحص '
+                     'الحالة ولقى إن مفيش حاجة تختبرها)%s'
+                     % (e.get('tool'),
+                        (' — السبب: ' + e['reason']) if e.get('reason') else ''))
+    if 'testssl' in sections and 'Done testing' not in sections.get('testssl', '') \
+            and re.search(r'Unable to find image|manifest unknown|pull access denied|error pulling image',
+                          sections.get('testssl', ''), re.I):
+        # v80.4: «Unable to find image locally» مع اكتمال التشغيل
+        # («Done testing») = سحب أول ناجح، مش فشل — ما يتقالش FAILED
         r.append('• testssl — FAILED — صورة Docker مكانتش متاحة في التشغيلة دي (اتكشف من مخرجاته).')
     r.append('الفحص كشف وتقييم غير مدمر: مفيش تنفيذ استغلال، مفيش استخراج بيانات، '
              'واكتشاف المحتوى بيقتصر على الحالة والحجم — جسم أي ملف حساس مش بيتخزّن '
              'ولا بييجي في التقرير، وبنود التعرّض إشارات أولية محتاجة تحقق يدوي.')
     r.append('روابط الزحف والأرشيف معروضة بحد أقصى في الرسائل، والقوائم الكاملة في التقرير الفني الخام.')
+
+    # ---- v80.4: حدود الفحص والقيود ----
+    r.append('')
+    r.append('=== حدود الفحص والقيود ===')
+    if _rs == 'Partial Success':
+        r.append('• التشغيلة ناقصة: أدوات أساسية ناقصة التغطية '
+                 '(%s) معناها إن أجزاء من السطح ممكن تكون ما '
+                 'اتفحصتش — غياب نتيجة من أداة فاشلة أو غايبة أو '
+                 'متخطاة مش دليل سلامة.' % status_problem_phrase(_rsd))
+    if 'تعذر تدقيق الترويسات' in rep:
+        r.append('• تدقيق الترويسات المباشر اتعذر على رد واحد أو أكتر '
+                 '(صفحة حظر/تحديد معدل) — حقائق الترويسات في التقرير '
+                 'مبنية على الأدلة اللي قدرت توصل لردود حقيقية.')
+    r.append('• اكتشاف المحتوى بيقيس حالة HTTP وحجم الرد بس — جسم أي '
+             'ملف حساس مش بيتقرأ ولا بيتخزن، فبنود المسارات إما مؤكدة '
+             'بدليل محتوى من فحص التعرض المخصص، أو محتملة، أو محجوبة/'
+             'غير موثقة.')
+    r.append('• عدد النتائج الإجمالي مش عدد ثغرات قابلة للاستغلال: '
+             'راجع أقسام حالات التحقق — المؤكدة بس دليلها كامل.')
+
+    # ---- v80.4: التوصيات ذات الأولوية ----
+    _recs = []
+    _seen_rec = set()
+    for f in sorted([x for x in structured
+                     if x['status'] in ('Confirmed', 'Potential')],
+                    key=lambda x: -x['cvss']):
+        eid = f.get('explainer_id')
+        if eid and eid in by_id and eid not in _seen_rec:
+            _seen_rec.add(eid)
+            _recs.append('• %s: %s' % (by_id[eid]['title'],
+                                       by_id[eid]['fix']))
+    if _recs:
+        r.append('')
+        r.append('=== التوصيات والإصلاحات (حسب الأولوية) ===')
+        r += _recs[:12]
 
     # ---- الخاتمة: ملحوظة البوت القديم بالنص ----
     r.append('')
@@ -2999,8 +3581,31 @@ def _cap_explain(text, limit=_EXPLAIN_CAP):
     return t[:limit].rsplit(' ', 1)[0].rstrip('،؛:') + '…'
 
 
+_STATUS_LABELS_AR = {
+    'Confirmed': 'مؤكدة ✅',
+    'Potential': 'محتملة ⚠️ (محتاجة تحقق يدوي)',
+    'Informational': 'معلوماتية ⚪',
+    'Blocked / Unverified': 'محجوبة/غير موثقة 🚧',
+    'False Positive': 'إيجابية كاذبة — اترفضت بمراجعة الدقة',
+}
+
+
+def _status_label(f):
+    """تسمية حالة التحقق في التقارير (v80.4: خمس حالات منفصلة)."""
+    return _STATUS_LABELS_AR.get(f.get('status'), f.get('status') or '')
+
+
 def _status_ar(f):
-    return 'مؤكدة ✅' if f['status'] == 'Confirmed' else 'محتملة ⚠️'
+    # تسميات التيار المضغوط (الرسائل): «محتملة ⚠️» بتفضل بصيغتها
+    # القصيرة المستقرة — الصيغة الطويلة مكانها التقرير العربي
+    if f['status'] == 'Confirmed':
+        return 'مؤكدة ✅'
+    if f['status'] == 'Potential':
+        return 'محتملة ⚠️'
+    return {'Informational': 'معلوماتية ⚪',
+            'Blocked / Unverified': 'محجوبة/غير موثقة 🚧',
+            'False Positive': 'مرفوضة بالمراجعة'}.get(f['status'],
+                                                      'محتملة ⚠️')
 
 
 def _explained_block(entry, items, band):
@@ -3083,17 +3688,26 @@ def build_explained_pages(tool, domain, structured, when=None):
         when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
     by_id = {e['id']: e for e in EXPLAINERS}
     conf = len([f for f in structured if f['status'] == 'Confirmed'])
+    pot = len([f for f in structured if f['status'] == 'Potential'])
+    others = len(structured) - conf - pot
     band_counts = {b: 0 for b in SEV_ORDER}
     for f in structured:
         if f['severity'] in band_counts:
             band_counts[f['severity']] += 1
+    # v80.4: الترويسة كانت بتحسب «محتملة = الكل − مؤكدة» وده بقى غلط
+    # مع الحالات الجديدة (محجوبة/معلوماتية/مرفوضة) — العدّ بقى بالحالة
+    _stat_line = 'مؤكدة %d ✅ | محتملة %d ⚠️' % (conf, pot)
+    _total_line = '📊 إجمالي النتائج الموحدة: %d (%s)' % (len(structured),
+                                                          _stat_line)
+    if others:
+        _total_line += ' — ومنهم %d بحالات تانية (محجوبة/معلوماتية/مرفوضة)' \
+            % others
     header = '\n'.join([
         '📖 الشرح بالمصري — نتائج الفحص مشروحة واحدة واحدة',
         '🎯 الهدف: %s' % domain,
         '🛠️ الوضع: %s' % tool,
         '🕐 التاريخ: %s' % when,
-        '📊 إجمالي النتائج الموحدة: %d (مؤكدة %d ✅ | محتملة %d ⚠️)'
-        % (len(structured), conf, len(structured) - conf),
+        _total_line,
         'الخطورة: ' + ' | '.join('%s %s %d' % (SEV_ICON[b], b, band_counts[b])
                                   for b in SEV_ORDER),
         'كل نتيجة تحت مشروحة: يعني إيه، وتتستغل إزاي، وتوصل لإيه، وتتصلح إزاي.',
@@ -3186,7 +3800,12 @@ def _pdf_blocks_from_ar_text(text):
 
 
 def _pdf_status(f):
-    return 'مؤكدة' if f['status'] == 'Confirmed' else 'محتملة (محتاجة تحقق يدوي)'
+    return {'Confirmed': 'مؤكدة',
+            'Potential': 'محتملة (محتاجة تحقق يدوي)',
+            'Informational': 'معلوماتية',
+            'Blocked / Unverified': 'محجوبة/غير موثقة',
+            'False Positive': 'إيجابية كاذبة (مرفوضة بالمراجعة)'}.get(
+                f['status'], 'محتملة (محتاجة تحقق يدوي)')
 
 
 def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None):
@@ -3571,6 +4190,11 @@ def main_numbers(domain, rep, manifest):
         bad_n = len([e for e in manifest if e.get('status') == 'FAILED'])
         skip_n = len([e for e in manifest if e.get('status') in ('SKIPPED', 'MISSING')])
         s.append('حالة الأدوات: ✅ ناجحة %d | ❌ فاشلة %d | ⏭️ متخطاة/ناقصة %d (التفاصيل في التقرير العربي)' % (ok_n, bad_n, skip_n))
+        # v80.4: فشل أداة أساسية = نجاح جزئي — ممنوع يتقال «خلص
+        # بنجاح» وكأن التغطية كاملة
+        _rs, _failed_ess = run_status(manifest)
+        if _rs == 'Partial Success':
+            s.append('⚠️ حالة التشغيل: نجاح جزئي — فشلت أدوات أساسية (%s)؛ تغطية الفحص ناقصة في أجزائها.' % ', '.join(_failed_ess))
     s.append(WHATSAPP_STATE_LINE + ' — التفاصيل وحدود الفحص في التقرير العربي.')
     s.append(SAVEDAS_STATE_LINE + '.')
     total_lines = len(findings)
@@ -7612,10 +8236,21 @@ def main():
         s.append('ملحوظة اكتشاف المحتوى: أي مسارات رجعت بنفس حجم صفحة الأساس (الـ fallback) اتعاملنا معاها كضوضاء واتشالت من النتائج.')
 
     open('findings.txt', 'w', encoding='utf-8').write('\n'.join(findings) + ('\n' if findings else ''))
+    _rsd_main = run_status_detail(manifest, tool)
+    _rs_main = _rsd_main['status']
+    _failed_main = _rsd_main['failed']
     open('findings.json', 'w', encoding='utf-8').write(json.dumps({
         'domain': domain, 'tool': tool,
         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
         'counts': {'critical': crit, 'high': high, 'medium': med, 'low': low},
+        'run_status': _rs_main,
+        'failed_essential_tools': _failed_main,
+        'missing_essential_tools': _rsd_main['missing'],
+        'skipped_essential_tools': _rsd_main['skipped'],
+        'status_counts': {
+            st: len([f for f in structured if f['status'] == st])
+            for st in ('Confirmed', 'Potential', 'Informational',
+                       'Blocked / Unverified', 'False Positive')},
         'findings': structured,
     }, ensure_ascii=False, indent=1))
     if manifest:

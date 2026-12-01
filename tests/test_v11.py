@@ -101,14 +101,14 @@ def main():
           [b['kind'] for b in box] == ['box_title', 'box_line', 'box_line', 'box_bold'],
           [b['kind'] for b in box])
     check('v11 كتل: سطر الخطورة في الصندوق فيه الخمس مستويات بعدّاتها',
-          all(x in box[2]['text'] for x in ('حرجة 0', 'عالية 1', 'متوسطة 13',
-                                            'منخفضة 12', 'معلوماتية 106')),
+          all(x in box[2]['text'] for x in ('حرجة 0', 'عالية 1', 'متوسطة 11',
+                                            'منخفضة 10', 'معلوماتية 108')),  # v80.4: عدّ ما بعد مراجعة الدقة
           box[2]['text'])
     check('v11 كتل: الحكم موجود (فيه نتائج خطيرة)',
           'نتائج خطيرة' in box[3]['text'])
     metas = [b for b in blocks if b['kind'] == 'meta']
-    check('v11 كتل: سطر حالة/دليل لكل نتيجة موحدة بالظبط (132)',
-          len(metas) == len(structured) == 132, len(metas))
+    check('v11 كتل: سطر حالة/دليل لكل نتيجة موحدة بالظبط (130)',
+          len(metas) == len(structured) == 130, len(metas))  # v80.4: 130 بعد الدمج الجذري
     labeled = [b for b in blocks if b['kind'] == 'labeled']
     from collections import Counter
     lab_counts = Counter(b['label'] for b in labeled)
@@ -118,8 +118,8 @@ def main():
           and lab_counts.get('يوصل لإيه منها؟') == 21, dict(lab_counts))
     bands = [b['text'] for b in blocks if b['kind'] == 'band']
     check('v11 كتل: أشرطة الخطورة مرتبة تنازليًا وبعدد نتائجها',
-          bands == ['نتائج عالية — 1 نتيجة', 'نتائج متوسطة — 14 نتيجة',
-                    'نتائج منخفضة — 11 نتيجة', 'نتائج معلوماتية — 106 نتيجة'], bands)
+          bands == ['نتائج عالية — 1 نتيجة', 'نتائج متوسطة — 11 نتيجة',
+                    'نتائج منخفضة — 10 نتيجة', 'نتائج معلوماتية — 108 نتيجة'], bands)  # v80.4
     secs = [b['text'] for b in blocks if b['kind'] == 'section']
     check('v11 كتل: الأقسام الختامية من report_ar موجودة (بنية تحتية + أدوات)',
           'الاستطلاع والبنية التحتية' in secs and 'حالة الأدوات' in secs, secs)
