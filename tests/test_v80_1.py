@@ -73,10 +73,15 @@ inputs = wfj[True]['workflow_dispatch']['inputs']
 scan = wfj['jobs']['scan']
 steps = scan['steps']
 step_names = [st.get('name', '') for st in steps]
-verify_step = [st for st in steps
-               if st.get('name') ==
-               'Verify sensitive inputs integrity (sig2, v80.1)'][0]
-verify_block = verify_step['run']
+# v80.2: التحقق من sig2 اتنقل لقلب خطوة التحقق الأساسية (قبل أي
+# guard/DNS) — الاستخراج بقى من المقطع المعلّم جوّه خطوة الـ
+# Validate بدل خطوة مستقلة. (تعديل موثق في PUBLISH-V80.2.)
+val_step = [st for st in steps
+            if st.get('name') ==
+            'Validate input, verify signed owner request, SSRF guard'][0]
+val_block = val_step['run']
+verify_block = val_block.split('sig2-verify-begin', 1)[1] \
+    .split('\n', 1)[1].split('sig2-verify-end')[0]
 
 # ============================================================ 1+2+10أ =====
 # خطوة تحقق sig2 الفعلية من الـ workflow، بتتشغّل كشل محلي
@@ -84,10 +89,14 @@ verify_block = verify_step['run']
 check('1: مدخل sig2 معلن اختياري وفارغ افتراضيًا (مسار قديم ممكن)',
       inputs['sig2']['required'] is False
       and inputs['sig2']['default'] == '')
-check('1: خطوة التحقق المخصصة موجودة بعد التحقق الأساسي وقبل أي أداة',
+check('1: مقطع تحقق sig2 جوّه خطوة التحقق الأساسية وقبل خطوة التشغيل',
       step_names.index('Validate input, verify signed owner request, SSRF guard')
-      < step_names.index('Verify sensitive inputs integrity (sig2, v80.1)')
       < step_names.index('Run orchestrated scan (assessment only, non-destructive)'))
+check('1: ترتيب صارم جوّه الخطوة: توقيع أساسي ← sig2 ← أول guard/DNS '
+      '(أقوى من فحص ترتيب الخطوات في v80.1)',
+      0 <= val_block.find('openssl dgst')
+      < val_block.find('sig2-verify-begin')
+      < val_block.find('guard.py'))
 check('1: بيئة وظيفة scan بتوصل SIG2 من المدخل',
       scan['env'].get('SIG2') == '${{ inputs.sig2 }}')
 
@@ -133,7 +142,11 @@ with tempfile.TemporaryDirectory() as td:
                 'TS': inp['ts'], 'SIG': inp['sig'], 'PROFILE': 'deep',
                 'WAPITI_ACTIVE': inp['wapiti_active'],
                 'APPROVED_HOSTS': inp['hosts'], 'SIG2': inp['sig2'],
-                'SCAN_KEY': 'test-key-801', 'TG': 'stub'}
+                'SCAN_KEY': 'test-key-801', 'TG': 'stub',
+                # v80.2: بوابة Wapiti بقت بتربط التفعيل بهوية المالك
+                # على مستوى الـ workflow — CHAT هنا 123 فالمعرّف
+                # المطابق 123 (حالات الرفض الجديدة في test_v80_2).
+                'OWNER_CHAT_ID': '123'}
 
     rc, _m = run_verify(base_env, os.path.join(td, 'ok'))
     check('1: إرسال البوت السليم بيعدي تحقق sig2', rc == 0, str(rc))
