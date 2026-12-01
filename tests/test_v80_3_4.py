@@ -23,7 +23,16 @@ scanner/rtclean.b64 (حد GitHub 500KB لملف الـworkflow). فحص
 التزامن اتعاد توجيهه للملف الخارجي بنفس القوة، والـsandbox بقى
 بيحط نسخة الـblob عند <sandbox>/scanner/ محاكاةً للـcheckout
 عشان سيناريوهات الـfallback تتتمرن على الآلية الجديدة زي ما هي.
+
+متابعة v80.4 (إصلاح خفقان الهارنس نفسه، من غير لمس أي تأكيد
+أمني): كاتب التجهيزات في أقسام السباق كان بيكتب جوه شجرة
+المبدّل بيحرّكها (في ج-2 المبدّل بيعيد تسمية realin ذاته)،
+فالكتابة كانت بتقع متقطعًا بـ FileNotFoundError. الإصلاح:
+تزامن بين الجولات — المبدّل بيقف (SIGSTOP) أثناء كتابة
+تجهيزات كل جولة وبيكمل (SIGCONT) قبل استدعاء المنظّف، فالقلب
+أثناء التنظيف الفعلي (خاصية السباق تحت الاختبار) زي ما هو.
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -354,10 +363,24 @@ check('أ: المساعد اتقتل بـ SIGKILL أثناء التنظيف → 
       'rc=%s' % _killed_rc)
 
 # ============ ب) هارنس السباق: سلامة الأداة ضد v80.3.3 ==========
+# نشر عدّاد القلبات ذرّي (متابعة v80.4، عيب تزامن تاني في
+# الهارنس نفسه): الكتابة المباشرة بـ open(cntf,'w') كانت بتخلي
+# stop_flipper يقرأ ملف مبتور/فاضي لو SIGTERM وقع في نص إعادة
+# الكتابة (النشر بيحصل كل 100 قلبة) فيرجع العدّاد -1 ويسقط فحص
+# الضابط «مبدّل لوحده» رغم إن القلبات حصلت فعلًا — سقط مرة في
+# حزمة كاملة بعد 10 تشغيلات منفصلة ناجحة. النشر بقى: كتابة
+# لملف مؤقت + os.replace (استبدال ذرّي) + نشر أولي عند البدء،
+# فالقارئ دايمًا بيشوف عدّادًا كاملًا. آلية القلب نفسها
+# (unlink/symlink) ما اتغيرتش بحرف.
 FLIPPER = r'''
 import os, sys
 a, t1, t2, cntf = sys.argv[1:5]
+def publish(n):
+    tmp = cntf + '.tmp'
+    with open(tmp, 'w') as f: f.write(str(n))
+    os.replace(tmp, cntf)
 n = 0
+publish(0)
 while True:
     for t in (t1, t2):
         try: os.unlink(a)
@@ -366,7 +389,7 @@ while True:
         except FileExistsError: pass
         n += 1
         if n % 100 == 0:
-            with open(cntf, 'w') as f: f.write(str(n))
+            publish(n)
 '''
 
 
@@ -404,6 +427,38 @@ def stop_flipper(p, cntf):
         return -1
 
 
+@contextlib.contextmanager
+def flipper_paused(p):
+    """تزامن الكتابة (متابعة v80.4 — إصلاح خفقان هارنس السباق نفسه):
+    كاتب التجهيزات كان بيكتب جوه شجرة المبدّل بيحرّكها بنفسه
+    (مبدّل mv بيعيد تسمية realin ذاته)، ففحص «المجلد موجود» وبعده
+    الكتابة على طول كان سباق TOCTOU في الاختبار نفسه: المجلد
+    بيتنقل بين الفحص والفتح فالكتابة بتقع بـ FileNotFoundError
+    بشكل متقطع. الإصلاح تزامن بين الجولات بس: المبدّل بيقف
+    (SIGSTOP) أثناء كتابة تجهيزات الجولة وبيكمل (SIGCONT) قبل
+    استدعاء المنظّف — فالقلب بيستمر أثناء كل استدعاء تنظيف فعلي
+    (دي خاصية السباق تحت الاختبار، ما اتلمستش)، والتزامن حصل
+    حوالين الكتابة والجولات بس."""
+    p.send_signal(signal.SIGSTOP)
+    try:
+        yield
+    finally:
+        p.send_signal(signal.SIGCONT)
+
+
+def refill(paused_proc, names, dirname, parked_at=None):
+    """إعادة كتابة تجهيزات جولة والمبدّل واقف. parked_at: مسار بديل
+    ممكن يكون المجلد مركون عنده (مبدّل mv بيوقّف realin عند a):
+    لو dirname غايب والبديل مجلد حقيقي، بيرجع لمكانه قبل الكتابة."""
+    with flipper_paused(paused_proc):
+        if parked_at is not None and not os.path.exists(dirname) \
+                and os.path.isdir(parked_at) \
+                and not os.path.islink(parked_at):
+            os.rename(parked_at, dirname)
+        for n in names:
+            write(os.path.join(dirname, n), 'INNER-%s\n' % n)
+
+
 OLD_BLOCK = extract_block(os.path.join(
     OLD_ROOT, '.github', 'workflows', 'scan.yml'))
 
@@ -434,8 +489,7 @@ _damage = 0
 _inv = 0
 for k in range(60):
     _inv += 1
-    for n in names:
-        write(os.path.join(realin, n), 'INNER-%s\n' % n)
+    refill(_p, names, realin)
     r, man = run_harness("run_tool race%d 30 'true' '%s'\n"
                          % (k, _csv), out, block=OLD_BLOCK)
     _now = tree_state(outside)
@@ -460,8 +514,7 @@ _inv = 0
 _rejected = 0
 for k in range(60):
     _inv += 1
-    for n in names:
-        write(os.path.join(realin, n), 'INNER-%s\n' % n)
+    refill(_p, names, realin)
     r, man = run_harness("run_tool race%d 30 'true' '%s'\n"
                          % (k, _csv), out)
     if 'مرفوض' in man.get('race%d' % k, {}).get('reason', ''):
@@ -508,11 +561,13 @@ _p = subprocess.Popen([sys.executable, os.path.join(td, 'mvflip.py'),
                       stderr=subprocess.DEVNULL)
 _csv10 = ','.join('a/%s' % n for n in names)
 for k in range(12):
-    for n in names:
-        # إعادة الإنشاء بس لما المجلد مركون في مكانه الأصلي — الكتابة
-        # وهو متنقل لـ a هتكسر دورة الـ rename بتاعة المبدّل
-        if os.path.isdir(realin) and not os.path.islink(realin):
-            write(os.path.join(realin, n), 'INNER-%s\n' % n)
+    # إعادة الإنشاء والمبدّل واقف (تزامن v80.4): الكتابة والمجلد
+    # بيتنقل بين realin وa كانت سباق TOCTOU في الكاتب نفسه —
+    # الفحص وبعده الفتح بيقعوا على مسار اتنقل. refill بيوقف
+    # المبدّل، وبيرجّع realin لو كان مركون عند a، وبيكتب، وبعدين
+    # المبدّل بيكمل قبل استدعاء المنظّف (القلب أثناء التنظيف
+    # نفسه ما اتغيّرش).
+    refill(_p, names, realin, parked_at=os.path.join(out, 'a'))
     r, man = run_harness("run_tool mv%d 30 'true' '%s'\n"
                          % (k, _csv10), out)
 _p.send_signal(signal.SIGTERM)
@@ -533,8 +588,7 @@ _p, _cntf = start_flipper(td, os.path.join(out, 'a', 'b'),
                           realb, extdir)
 _csvb = ','.join('a/b/%s' % n for n in names)
 for k in range(30):
-    for n in names:
-        write(os.path.join(realb, n), 'INNER-%s\n' % n)
+    refill(_p, names, realb)
     r, man = run_harness("run_tool mid%d 30 'true' '%s'\n"
                          % (k, _csvb), out)
 _flips = stop_flipper(_p, _cntf)

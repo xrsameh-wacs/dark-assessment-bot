@@ -114,8 +114,11 @@ def run(domain, base='https://', fetch=None, post=None):
     schema_url, schema_head = None, b''
     for p in DOC_PATHS:
         st, ct, size, head = http_get(root + p, fetch)
-        if st == 200 and (looks_like_schema(head)
-                          or 'swagger' in p or 'openapi' in p):
+        # إغلاق v80.4 النهائي: ادعاء «مخطط مكشوف» لازم جسم يتشكّل
+        # كمخطط فعليًا (looks_like_schema) — اسم المسار لوحده مش
+        # دليل: صفحة catch-all ‏(SPA/حظر) راجعة 200 على /swagger.json
+        # كانت بتولّد ادعاء تعرّض كاذب من غير أي مخطط في الجسم.
+        if st == 200 and looks_like_schema(head):
             schema_url, schema_head = root + p, head
             findings.append((
                 'منخفضة', '📄 مخطط API مكشوف علنًا: %s' % p,

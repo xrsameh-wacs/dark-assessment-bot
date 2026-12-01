@@ -263,7 +263,9 @@ def part2():
         fj = json.load(open(os.path.join(td, 'findings.json'), encoding='utf-8'))
         check('findings.json: نتائج موحدة موجودة', len(fj['findings']) >= 50, len(fj['findings']))
         check('findings.json: كل نتيجة فيها CVSS وحالة تحقق',
-              all('cvss' in f and f['status'] in ('Confirmed', 'Potential') for f in fj['findings']))
+              all('cvss' in f and f['status'] in ('Confirmed', 'Potential', 'Informational',
+                                          'Blocked / Unverified', 'False Positive')
+              for f in fj['findings']))  # v80.4: تصنيف الحالات اتوسع لخمس حالات موثقة
         check('التقرير الحقيقي: الشرح تعليمي (من حيث المبدأ)', 'من حيث المبدأ' in rar)
         check('التقرير الحقيقي: كتل الشرح فيها طرق إعادة اختبار', 'curl' in rar or 'أعد تشغيل' in rar or 'أعد فحص' in rar)
 
