@@ -1,0 +1,74 @@
+{
+ "asm": null,
+ "expiry_nearest": null,
+ "generated_at": "2026-12-05T09:32:16Z",
+ "watches": {
+  "docwatch": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "expiry": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "footprint": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "impersonate": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "leaks": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "lookalike": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "namewatch": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "nightwatch": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "pastewatch": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "ransom": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  },
+  "stack": {
+   "active": true,
+   "items": 0,
+   "known": 0,
+   "updated": ""
+  }
+ },
+ "watches_active": 11
+}
