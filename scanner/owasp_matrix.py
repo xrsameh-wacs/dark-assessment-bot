@@ -202,6 +202,10 @@ def build_matrix(structured, manifest=None):
     cwes = {c: set() for c in CAT_IDS}
     unmapped = 0
     for f in structured:
+        if f.get('status') == 'Out of Scope':
+            # v80.5: مرجع خارج النطاق مش نتيجة — ما يدخلش عدّ
+            # فئات المصفوفة ولا يوسّع التغطية
+            continue
         hit = map_finding(f)
         if hit is None:
             unmapped += 1

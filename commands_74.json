@@ -1,0 +1,298 @@
+[
+ {
+  "command": "start",
+  "description": "القائمة الرئيسية بالأزرار"
+ },
+ {
+  "command": "menu",
+  "description": "فتح القائمة الرئيسية"
+ },
+ {
+  "command": "buttons",
+  "description": "إظهار لوحة أزرار الأقسام"
+ },
+ {
+  "command": "help",
+  "description": "شرح استخدام البوت"
+ },
+ {
+  "command": "fullscan",
+  "description": "فحص شامل لموقع"
+ },
+ {
+  "command": "scan",
+  "description": "فحص سريع لموقع"
+ },
+ {
+  "command": "code",
+  "description": "فحص كود أو ريبو"
+ },
+ {
+  "command": "filecheck",
+  "description": "🧬 فحص ملف مشبوه — هاش ملف أو الملف نفسه، معروف كخبيث ولا لأ"
+ },
+ {
+  "command": "identity",
+  "description": "بحث هوية OSINT"
+ },
+ {
+  "command": "selfreport",
+  "description": "🪪 بصمتي الرقمية — تقرير موحّد: أسماء + إيميلات + أرقام في تشغيلة واحدة"
+ },
+ {
+  "command": "leaks",
+  "description": "🕳️ تسريباتي — شوف إيميلاتك/أرقامك ظهرت في أنهي اختراقات"
+ },
+ {
+  "command": "passcheck",
+  "description": "🔑 افحص باسوردي — ظهرت في تسريبات ولا لأ (بأمان)"
+ },
+ {
+  "command": "linkcheck",
+  "description": "🔗 فاحص الروابط المشبوهة — الزق رابط وهيتفحص على طول (قوائم تصيّد + تحويلات + تحليل محلي)"
+ },
+ {
+  "command": "watch",
+  "description": "مراقبة تغييرات موقع"
+ },
+ {
+  "command": "expiry",
+  "description": "⏰ انتهاء الشهادات والدومينات — فاضل كام يوم على شهادة دومينك وتسجيله؟ + تتبّع يومي بتنبيهات قبل الانتهاء"
+ },
+ {
+  "command": "reconx",
+  "description": "استطلاع موسع للنطاقات الفرعية"
+ },
+ {
+  "command": "masscan",
+  "description": "فحص بورتات سريع"
+ },
+ {
+  "command": "cve",
+  "description": "🛡️ اشرح CVE — دي إيه وبتأثر على إيه وخطورتها كام وتتصلح إزاي؟"
+ },
+ {
+  "command": "mailcheck",
+  "description": "📧 حماية إيميل الدومين — SPF/DMARC/DKIM: الدومين ده حد يقدر ينتحل إيميلاته؟"
+ },
+ {
+  "command": "approve",
+  "description": "اعتماد موقع وإقرار ملكية"
+ },
+ {
+  "command": "status",
+  "description": "حالة آخر فحص"
+ },
+ {
+  "command": "history",
+  "description": "سجل الفحوصات السابقة"
+ },
+ {
+  "command": "jobs",
+  "description": "الشغل الجاري والحالات"
+ },
+ {
+  "command": "report",
+  "description": "التقرير الكامل لآخر فحص"
+ },
+ {
+  "command": "diff",
+  "description": "🔀 فرق الفحوصات — إيه اتغير بين آخر فحصين لنفس الموقع"
+ },
+ {
+  "command": "rescan",
+  "description": "إعادة فحص آخر هدف"
+ },
+ {
+  "command": "cancel",
+  "description": "إلغاء العملية الحالية"
+ },
+ {
+  "command": "numbers",
+  "description": "📱 فحص أرقامي — أرقامك: صلاحية وشركة وبصمة علنية"
+ },
+ {
+  "command": "lookalike",
+  "description": "🎭 مراقبة الدومينات الشبيهة — شبيهات دوميناتك ومين بيحل فعليًا + تتبّع"
+ },
+ {
+  "command": "exif",
+  "description": "🖼️ فحص بيانات الصورة — GPS وجهاز ووقت + نسخة نضيفة"
+ },
+ {
+  "command": "grade",
+  "description": "🏆 درجة أمان الموقع — تقييم فوري A–F"
+ },
+ {
+  "command": "digest",
+  "description": "🗞️ الملخص الأسبوعي — شغّل ملخص المتابعات دلوقتي"
+ },
+ {
+  "command": "stack",
+  "description": "🛡️ تنبيهات ثغرات تقنياتي — تتبّع CVE لتقنيات موقعك"
+ },
+ {
+  "command": "verify",
+  "description": "🔁 نتيجة إعادة التحقق — النتيجة اتصلحت ولا لسه؟"
+ },
+ {
+  "command": "map",
+  "description": "🗺️ خريطة سطح الهجوم — نطاقات وبورتات وتقنيات دوميناتك"
+ },
+ {
+  "command": "whatif",
+  "description": "🤔 ماذا لو؟ — سلاسل هجوم نظرية من نتائجك وازاي تكسرها"
+ },
+ {
+  "command": "nightwatch",
+  "description": "🌙 الحارس الليلي — فحص شامل أسبوعي تلقائي لدوميناتك"
+ },
+ {
+  "command": "execreport",
+  "description": "📊 التقرير التنفيذي الشهري — شغّل تقرير الشهر دلوقتي"
+ },
+ {
+  "command": "namewatch",
+  "description": "🔤 مراقبة اسمي — تنبيه لو اسمك ظهر في مصادر عامة جديدة"
+ },
+ {
+  "command": "impersonate",
+  "description": "🎭 مراقبة انتحال اسم المستخدم — حسابات جديدة بنفس اسمك"
+ },
+ {
+  "command": "revimage",
+  "description": "🔎 فحص الصور العكسي — صورتك منشورة فين؟"
+ },
+ {
+  "command": "stranger",
+  "description": "👀 الغريب شايف إيه؟ — صورتك العامة من بيانات البوت"
+ },
+ {
+  "command": "pastewatch",
+  "description": "📡 رادار اللصقات — إيميلك/رقمك ظهر في موقع لصقات؟"
+ },
+ {
+  "command": "investigate",
+  "description": "🕵️ محاكاة المحقق — تتبّع متسلسل لمعرّف واحد"
+ },
+ {
+  "command": "docwatch",
+  "description": "📄 رادار المستندات — مستندات عامة بمعرّفاتك + تتبّع"
+ },
+ {
+  "command": "dircheck",
+  "description": "📞 فحص الظهور في الأدلة — رقمك في أدلة الهواتف/تقارير إزعاج؟"
+ },
+ {
+  "command": "timeline",
+  "description": "🗓️ أرشيف ظهوري — خط زمني لظهورك العام"
+ },
+ {
+  "command": "locaudit",
+  "description": "📍 تدقيق تعرّض الموقع — صورك بتسرّب مكانك؟ (لحد 10 صور)"
+ },
+ {
+  "command": "plan",
+  "description": "🎯 خطة تقليل بصمتي — إجراءات مرتبة بالأولوية من نتائجك"
+ },
+ {
+  "command": "ask",
+  "description": "🤖 اسألني أمنياً — سؤال أمني ويتجاوب بالمصري (محتاج مفتاح Groq)"
+ },
+ {
+  "command": "credcheck",
+  "description": "🔍 فحص مصداقية حساب عام — إشارات مصداقية من بيانات علنية"
+ },
+ {
+  "command": "quiz",
+  "description": "🧠 اختبار الوعي الأمني — 5 أسئلة سريعة ونتيجتك"
+ },
+ {
+  "command": "asm",
+  "description": "مراقبة سطح الهجوم — دوميناتك تحت عيني يوميًا"
+ },
+ {
+  "command": "exposure",
+  "description": "النطاقات المتدلية والتعرّض السحابي — كشف الاستيلاء والحاويات العامة"
+ },
+ {
+  "command": "ransom",
+  "description": "رادار عصابات الفدية — تنبيه لو اسمك ظهر عند عصابة"
+ },
+ {
+  "command": "ioc",
+  "description": "إثراء المؤشرات — بطاقة استخبارات لأي IP أو دومين أو هاش"
+ },
+ {
+  "command": "dashboard",
+  "description": "لوحتي — ملخص وضعك الأمني في رسالة واحدة"
+ },
+ {
+  "command": "apicheck",
+  "description": "فحص API وGraphQL — وثائق ونقاط نهاية وIntrospection"
+ },
+ {
+  "command": "sessioncheck",
+  "description": "تحليل الجلسات وJWT — أعلام الكوكيز وفك ترميز التوكنات"
+ },
+ {
+  "command": "jssecrets",
+  "description": "صيّاد أسرار الجافاسكربت — مفاتيح مسرّبة في ملفات JS"
+ },
+ {
+  "command": "sast",
+  "description": "فحص كود SAST مركّز — Semgrep وCodeQL بس"
+ },
+ {
+  "command": "xsearch",
+  "description": "البحث الخارق — ملف موحّد من خيط واحد"
+ },
+ {
+  "command": "pastesearch",
+  "description": "بحث اللصقات — روابط اللصقات اللي فيها مصطلحك"
+ },
+ {
+  "command": "codesearch",
+  "description": "صيّاد الأسرار في الكود العام"
+ },
+ {
+  "command": "tgradar",
+  "description": "رادار تيليجرام العام — ذكر مصطلحك في القنوات العامة"
+ },
+ {
+  "command": "deletedhunt",
+  "description": "صيّاد المحذوفات — محتوى اتحذف من الأرشيف"
+ },
+ {
+  "command": "socialradar",
+  "description": "رادار الذكر الاجتماعي — Reddit والمنتديات"
+ },
+ {
+  "command": "openhunt",
+  "description": "صيّاد الفهارس المفتوحة"
+ },
+ {
+  "command": "deepask",
+  "description": "البحث الذكي الشامل — اكتب طلبك بكلامك"
+ },
+ {
+  "command": "darkradar",
+  "description": "رادار الويب المظلم — بحث في فهارس onion"
+ },
+ {
+  "command": "dorkhunt",
+  "description": "صيّاد الأصول بالدوركس — لدوميناتك المعتمدة بس"
+ },
+ {
+  "command": "archivehunt",
+  "description": "بحث الأرشيفات والمكتبات"
+ },
+ {
+  "command": "torrentradar",
+  "description": "رادار التورنت والمشاركة"
+ },
+ {
+  "command": "bugbounty",
+  "description": "قسم Bug Bounty: برامج ونطاق وفحص وصندوق نتائج وتقارير"
+ }
+]

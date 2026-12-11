@@ -49,10 +49,11 @@ COMMANDS_BEFORE = ['apicheck', 'approve', 'ask', 'asm', 'buttons',
                    'revimage', 'sast', 'scan', 'selfreport',
                    'sessioncheck', 'stack', 'start', 'menu', 'status',
                    'stranger', 'timeline', 'verify', 'watch', 'whatif',
-                   'xsearch', 'codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar']
-assert len(COMMANDS_BEFORE) == 73
+                   'xsearch', 'codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar',
+                   'bugbounty']  # v81: أمر Bug Bounty بأمر المالك
+assert len(COMMANDS_BEFORE) == 74  # v81: 73 + bugbounty
 COMMANDS_V60 = [c for c in COMMANDS_BEFORE
-                if c not in ('codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar')]
+                if c not in ('codesearch', 'tgradar', 'deletedhunt', 'socialradar', 'openhunt', 'deepask', 'darkradar', 'dorkhunt', 'archivehunt', 'torrentradar', 'bugbounty')]
 assert len(COMMANDS_V60) == 63
 
 
@@ -98,15 +99,16 @@ with tempfile.TemporaryDirectory() as td:
         B.handle_callback(cb)
 
     # ---------------------------------------------------- الخريطة --
-    check('٨ أقسام تنقّل', len(B.NAV_CATS) == 8)
+    check('٩ أقسام تنقّل (v81: Bug Bounty تاسع قسم بأمر المالك)', len(B.NAV_CATS) == 9)
     titles = [t for _k, t, _i in B.NAV_CATS]
     check('أسماء الأقسام المعتمدة', titles == [
-        '🔍 فحوصات المواقع', '💻 الكود والملفات', '🕵️ الهوية والبصمة',
+        '🔍 فحوصات المواقع', '🐛 Bug Bounty', '💻 الكود والملفات', '🕵️ الهوية والبصمة',
         '🔍 البحث واللصقات', '👁️ المراقبة والتنبيهات',
         '🌐 الاستطلاع والشبكات', '🤖 مساعد ومعرفة', '⚙️ إدارة'], titles)
     counts = {k: len([i for i in items if i[0] != 'allmodes'])
               for k, _t, items in B.NAV_CATS}
     check('الأعداد: مواقع 13', counts['web'] == 13, counts)
+    check('الأعداد: Bug Bounty 5 (v81)', counts['bugbounty'] == 5)
     check('الأعداد: كود 4', counts['code'] == 4)
     check('الأعداد: هوية 15 (بينها linkcheck ببيته الأصلي)', counts['identity'] == 15)
     check('الأعداد: بحث ولصقات 15 (تكييف v70 موثّق)', counts['search'] == 15)
@@ -124,8 +126,10 @@ with tempfile.TemporaryDirectory() as td:
             homes[name] = key
     check('مفيش أداة ليها بيتين', not dup, dup)
     missing = [c for c in COMMANDS_BEFORE if c not in homes]
-    check('كل الـ73 أمر ليهم بيت (لا يتيم)', not missing, missing)
-    extra = [n for n in homes if n not in COMMANDS_BEFORE and n != 'allmodes']
+    check('كل الـ74 أمر ليهم بيت (لا يتيم)', not missing, missing)
+    # v81: عناصر قسم Bug Bounty الفرعية (bb*) مداخل أوامر فرعية مش أوامر منشورة
+    extra = [n for n in homes if n not in COMMANDS_BEFORE
+             and n != 'allmodes' and not n.startswith('bb')]
     check('مفيش عناصر غريبة في الخريطة', not extra, extra)
     # بيوت محددة بقرارات المالك
     check('بيت xsearch = البحث واللصقات', homes.get('xsearch') == 'search')
@@ -200,9 +204,10 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_message(CHAT, OWNER, '👁️ المراقبة والتنبيهات')
     check('زر KB اللي تحت بيفتح قسم التنقّل',
           bool(sent) and sent[-1][1] == B.nav_cat_text('watch'))
-    check('صفوف KB هي الأقسام الثمانية ٢×٤',
-          B.KBROWS == [[B.NAV_CATS[i][1], B.NAV_CATS[i + 1][1]] for i in range(0, 8, 2)]
-          and len(B.KB_LABELS) == 8)
+    check('صفوف KB هي الأقسام التسعة (v81: آخر صف زر واحد)',
+          B.KBROWS == [[B.NAV_CATS[j][1] for j in range(i, min(i + 2, 9))]
+                       for i in range(0, 9, 2)]
+          and len(B.KB_LABELS) == 9)
     check('سلوك KB بتاع v8 محفوظ (مش دائمة)',
           B.KB.get('is_persistent') is False and B.KB.get('resize_keyboard') is True)
     # أمر نصي من التنقّل بيتنفذ

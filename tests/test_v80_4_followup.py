@@ -191,11 +191,16 @@ check('ب-1: أمرا Wapiti موجودين وقابلين للاستخراج',
       bool(cmd_w) and bool(cmd_wa))
 for lbl, c in (('السلبي', cmd_w), ('النشط', cmd_wa)):
     seg = c.split(';', 1)[0]
+    # تحديث v80.5 (إفصاح بنمط ج-4): النص الحرفي اتغير بس عشان
+    # تثبيت الإصدار اللي أمر بيه المالك في P4 (wapiti3==3.3.5 —
+    # التثبيت من غير رقم كان سبب إن إصدار غير متوقع يتركب
+    # وتتكسر قائمة الوحدات). قصد الفحص زي ما هو بالظبط: مفيش
+    # أنبوب tail، مفيش إخفاء خروج، بوابة exit 1، سجل كامل.
     check('ب-2 (%s): مقطع التثبيت من غير أنبوب tail ومن غير إخفاء '
           'حالة الخروج، ومعاه بوابة exit 1 وسجل تثبيت كامل' % lbl,
           '| tail' not in seg and '>/dev/null' not in seg
           and 'wapiti-install.log' in seg and 'exit 1' in c
-          and 'pip install -q wapiti3 > wapiti-install.log 2>&1 ||' in c,
+          and 'pip install -q wapiti3==3.3.5 > wapiti-install.log 2>&1 ||' in c,
           seg)
 
 # ---- محاكاة run_tool الحقيقية مع pip/wapiti وهميين ----

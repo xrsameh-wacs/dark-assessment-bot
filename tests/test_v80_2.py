@@ -677,10 +677,14 @@ check('هـ: الوضع السلبي الافتراضي مش بيحتاج هوي
 
 _wap_lines = [l for l in wf_text.splitlines()
               if l.startswith("          CMD_WAPITI")]
+# تحديث v80.5 (إفصاح بنمط ج-4): نفس إصلاح P4 — wappalyzer ليست
+# وحدة في Wapiti 3.3.5 (الحقيقية wapp) وblindsql غير موجودة في
+# الحزمة أصلًا؛ القائمتان الأصليتان كانتا بتوثقا التكوين المعيب
+# اللي فشّل تشغيلة لايف #9. مفيش وحدة حقيقية اتحذفت.
 PASSIVE = {'backup', 'cms', 'cookieflags', 'csp', 'csrf', 'http_headers',
            'https_redirect', 'methods', 'nikto', 'ssl', 'takeover',
-           'wappalyzer'}
-ACTIVE = {'blindsql', 'crlf', 'exec', 'file', 'htaccess', 'log4shell',
+           'wapp'}
+ACTIVE = {'crlf', 'exec', 'file', 'htaccess', 'log4shell',
           'permanentxss', 'redirect', 'shellshock', 'spring4shell', 'sql',
           'ssrf', 'timesql', 'upload', 'xss', 'xxe'}
 
@@ -690,7 +694,7 @@ def _mods(line):
     return set(re.search(r'-m ([a-z0-9_,]+)', line).group(1).split(','))
 
 
-check('هـ: قوائم وحدات Wapiti زي ما هي (سلبي 12/نشط 16، مفيش تسرّب)',
+check('هـ: قوائم وحدات Wapiti زي ما هي (سلبي 12/نشط 15 بعد إصلاح v80.5، مفيش تسرّب)',
       len(_wap_lines) == 2
       and _mods(_wap_lines[0]) == PASSIVE
       and _mods(_wap_lines[1]) == ACTIVE
