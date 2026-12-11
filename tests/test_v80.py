@@ -108,19 +108,24 @@ check('أ: الأوضاع التانية جزء من المعلنة واتحاد
 # ============================================================ ب =====
 import re as _re
 _lists = _re.findall(r"-m ([a-z0-9,_]+) -f json", prep)
+# تحديث v80.5 (إفصاح بنمط ج-4): المجموعتان الأصليتان كانتا
+# بتوثقا تكوين Wapiti المعيب نفسه (أمر المالك P4 بعد تشغيلة #9):
+# «wappalyzer» ليست وحدة في 3.3.5 (الحقيقية wapp) و«blindsql»
+# غير موجودة أصلًا. التحديث: wapp بدل wappalyzer وحذف blindsql
+# (الاتحاد 28 ← 27) — لا وحدة حقيقية اتحذفت، والبوابة زي ما هي.
 PASSIVE = {'backup', 'cms', 'cookieflags', 'csp', 'csrf', 'http_headers',
-           'https_redirect', 'methods', 'nikto', 'ssl', 'takeover', 'wappalyzer'}
-ACTIVE = {'blindsql', 'crlf', 'exec', 'file', 'htaccess', 'log4shell',
+           'https_redirect', 'methods', 'nikto', 'ssl', 'takeover', 'wapp'}
+ACTIVE = {'crlf', 'exec', 'file', 'htaccess', 'log4shell',
           'permanentxss', 'redirect', 'shellshock', 'spring4shell', 'sql',
           'ssrf', 'timesql', 'upload', 'xss', 'xxe'}
 check('ب: قائمتين Wapiti بس في الـ workflow', len(_lists) == 2, str(len(_lists)))
 check('ب: القائمة الافتراضية = وحدات الكشف السلبية الـ12 بالظبط',
       set(_lists[0].split(',')) == PASSIVE, _lists[0])
-check('ب: القائمة النشطة = الوحدات الـ16 بالظبط ومحفوظة مش محذوفة',
+check('ب: القائمة النشطة = الوحدات الـ15 بالظبط ومحفوظة مش محذوفة',
       set(_lists[1].split(',')) == ACTIVE, _lists[1] if len(_lists) > 1 else '')
 check('ب: القائمتين منفصلتين تمامًا ومفيش وحدة ضاعت من قائمة v79 الكاملة',
       not (PASSIVE & ACTIVE) and PASSIVE | ACTIVE == PASSIVE.union(ACTIVE)
-      and len(PASSIVE | ACTIVE) == 28)
+      and len(PASSIVE | ACTIVE) == 27)
 check('ب: البوت بيبعت wapiti_active=off في كل الأوضاع',
       full_inp.get('wapiti_active') == 'off'
       and other_inp.get('wapiti_active') == 'off')
@@ -320,8 +325,12 @@ i_dnsx = prep.find('echo "== dnsx =="')
 i_scope = prep.find('scope.py --domain "$DOMAIN"')
 check('د: الترشيح بيحصل جوه الاستطلاع قبل dnsx وnaabu',
       0 < i_scope < i_dnsx, str((i_scope, i_dnsx)))
-check('د: المرشح بيعدي على recon وreconx ومخرجات dnsval (v80.1: 3 استدعاءات)',
-      prep.count('scope.py --domain "$DOMAIN"') == 3)
+# تحديث v80.5 (إفصاح بنمط ج-4): العدد بقى 4 مش 3 — v80.5 ضافت
+# استدعاء رابع مقصود بأمر المالك P1: ترشيح روابط subjs
+# (--filter-urls جوه CMD_SUBJS) عشان المراجع الخارجية ما توصلش
+# لأدوات تحليل JS أصلًا. الاستدعاءات الثلاثة الأصلية زي ما هي.
+check('د: المرشح بيعدي على recon وreconx ومخرجات dnsval وروابط subjs (v80.5: 4 استدعاءات)',
+      prep.count('scope.py --domain "$DOMAIN"') == 4)
 check('د: فشل المرشح بيتسجل في المانيفست وبيقفل على الأبيكس (fail-closed)',
       'مرشح النطاق فشل — الرجوع للأبيكس بس (fail-closed)' in prep)
 check('د: قسم scope في قائمة دمج التقرير بعد recon',

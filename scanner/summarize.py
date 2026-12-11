@@ -1577,9 +1577,18 @@ def grab_rustscan(body):
 def grab_nuclei(body):
     res = []
     for l in body.splitlines():
-        m = re.match(r'^\[([^\]]+)\]\s*\[[^\]]*\]\s*\[(critical|high|medium|low|info)\]\s*(\S+)?', l.strip(), re.I)
+        m = re.match(r'^\[([^\]]+)\]\s*\[[^\]]*\]\s*\[(critical|high|medium|low|info)\]\s*(\S+)?(\s+\[)?', l.strip(), re.I)
         if m:
-            res.append('[%s] %s %s' % (m.group(2), m.group(1), m.group(3) or ''))
+            line = '[%s] %s %s' % (m.group(2), m.group(1), m.group(3) or '')
+            if m.group(4):
+                # v80.5 (إغلاق P1): سطر nuclei الخام شكله
+                # [قالب] [بروتوكول] [شدة] هدف [بيانات مستخرجة] —
+                # الحقل الأخير دليل إن القالب استخرج محتوى فعلي من
+                # الاستجابة. بنحتفظ بوجوده كعلامة [extracted] بس —
+                # القيم نفسها ممنوع تتسوّد في أي نتيجة (ممكن تكون
+                # قيم كوكيز/توكنات، زي سطر __cf_bm في تشغيلة #9).
+                line += ' [extracted]'
+            res.append(line)
     return res
 
 
@@ -2570,6 +2579,21 @@ def classify(tool, text, entry):
     if tool == 'trufflehog' and '(verified 0)' in t:
         # عدّاد «verified 0» مكتوب في السطر نفسه: ولا سر اتأكد حي.
         return 'Potential'
+    if tool == 'nuclei':
+        # v80.5 (إغلاق P1): قاعدة nuclei بتتقيّم قبل كتلة الـ
+        # explainer العامة — قبل كده أي سطر nuclei بيلمس شرح من
+        # CONFIG_CONFIRMED_IDS (open-redirect/subdomain-takeover…)
+        # كان بياخد Confirmed من اسم الشرح، ومطابقة [critical|high]
+        # العارية كانت Confirmed من الشدة بس. دلوقتي: التأكيد
+        # لفئة verified-response بس (شدة عالية/حرجة + بيانات
+        # مستخرجة من الاستجابة)، وقائمة الاشتباه POTENTIAL_IDS
+        # بتفضل تتقدم زي ما هي موثقة فوق.
+        if entry and entry['id'] in POTENTIAL_IDS:
+            return 'Potential'
+        return ('Confirmed'
+                if _nuclei_evidence_class(t, entry)
+                == 'verified-response'
+                else 'Potential')
     if entry:
         eid = entry['id']
         if eid == 'xss-verified':
@@ -2585,10 +2609,8 @@ def classify(tool, text, entry):
         # أدوات الأنماط/اللينت/الجرد «محتملة»؛ «مؤكدة» محفوظة لمطابقات
         # ثغرات معروفة بقواعد CVE/GHSA وأسرار متحققة فعليًا.
         return 'Potential' if tool in PATTERN_CODE_TOOLS else 'Confirmed'
-    if tool == 'nuclei':
-        # قوالب البصمة والمعلومات (info/low/medium من غير شرح مؤكد)
-        # ملاحظات مش إثبات — التأكيد للخطورة العالية/الحرجة بس.
-        return 'Confirmed' if re.search(r'\[(critical|high)\]', t, re.I) else 'Potential'
+    # (فرع nuclei القديم اتشال: القاعدة اتنقلت قبل كتلة الـ
+    # explainer في أول classify — v80.5 إغلاق P1.)
     if tool == 'wpscan':
         # علامة 🔴 بيحطها الجرابر نفسه على كل سطر VULN — مش تحقق
         # مستقل؛ مطابقة WPScan قاعدة إصدارات محتاجة مراجعة يدوية.
@@ -2730,6 +2752,10 @@ def build_structured(tool, domain, rep):
                 'title': (entry['title'] if entry else item[:110]),
                 'tools': [nm],
                 'target': target,
+                # v80.5: رابط الأصل الكامل من السطر الأصلي (قبل قصّ
+                # الدليل) — تصنيف النطاق بيحتاج الـ host اللي
+                # extract_target بيقتطعه من الهدف
+                'asset_url': _first_url(item),
                 'evidence': item[:200],
                 'cvss': float(cvss),
                 'severity': cvss_band(float(cvss)),
@@ -2740,6 +2766,8 @@ def build_structured(tool, domain, rep):
     structured = [merged[k] for k in order]
     # v80.4: طبقة تحقق الأدلة + توسيع نموذج النتيجة (دقة النتائج)
     structured = verify_structured(structured, rep, domain)
+    # v80.5: طبقة النطاق وتصنيف الأسرار وفصل الثقة عن الخطورة
+    structured = apply_v805_classification(structured, rep, tool, domain)
     when = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     for f in structured:
         _extend_finding(f, _EXPLAINER_BY_ID.get(f.get('explainer_id') or ''), when)
@@ -3031,6 +3059,522 @@ def verify_structured(structured, rep, domain):
     return merged_out
 
 
+# ------------------------------------------------- v80.5: النطاق والأسرار --
+# دروس تشغيلة lilikids1.com #9 (2026-12-01، الإصدار v80.4 حيًا):
+# النتائج العشر «عالية» كلها كانت أنماط أسرار (js-secret-pattern)
+# وكلها «محتملة»، وكلها على أصول بره النطاق المعتمد أصلًا: 8 على
+# CDN منصة Salla (cdn.assets.salla.network)، وواحدة في jquery.min.js
+# على cdnjs، وواحدة على ucp.dev. المحرك كان بيقتطع الـ host من
+# الرابط في extract_target وبيحتفظ بالمسار بس، فالأصل الخارجي كان
+# بيبان كأنه أصل الهدف نفسه. وكمان: نفس ملف ticketing اتسجل 5 مرات
+# (5 أنماط مختلفة في نفس الأصل) وproduct-card مرتين (أداتين) —
+# تضخيم عدد من غير سبب. و«الثقة» كانت بتتاخد ميكانيكيًا من الحالة
+# (_STATUS_CONFIDENCE) فأي «محتملة» بقت ثقتها «متوسطة» حتى لو
+# دليلها مجرد مطابقة Regex. الطبقة دي بتصلح التلاتة:
+# (1) تصنيف نطاق لكل نتيجة (معتمد/فرعي معتمد/خارج النطاق) —
+#     الخارجي بيبقى «مرجع خارج النطاق»: سياقي بس، بره كل عدّ
+#     خطورة/حالة، وممنوع يتحول لهدف فحص أو اختبار.
+# (2) تصنيف أسرار خماسي لكل نتيجة من عيلة الأسرار، وتجميع نتائج
+#     العيلة حسب الأصل المُطبّع (نتيجة واحدة للأصل بقائمة وقائع).
+# (3) ثقة مبنية على نوع الدليل مش على الخطورة ولا الحالة وحدها،
+#     وأساس تأثير منفصل (مثبت/متوقع).
+
+# مالكو أطراف تالتة معروفون من لاحقة الـ host — للتوسيم السياقي بس
+_THIRD_PARTY_OWNERS = [
+    ('salla.network', 'منصة Salla (CDN المنصة المستضيفة)'),
+    ('salla.dev', 'منصة Salla (واجهات المنصة)'),
+    ('salla.cloud', 'منصة Salla'),
+    ('cloudflare.com', 'Cloudflare (CDN)'),
+    ('cloudflareinsights.com', 'Cloudflare (تحليلات)'),
+    ('ucp.dev', 'UCP (مواصفات التجارة الموحدة)'),
+    ('jsdelivr.net', 'jsDelivr (CDN مكتبات)'),
+    ('unpkg.com', 'unpkg (CDN مكتبات)'),
+    ('googleapis.com', 'Google (خدمات/خطوط)'),
+    ('gstatic.com', 'Google (أصول ثابتة)'),
+    ('githubusercontent.com', 'GitHub (محتوى خام)'),
+    ('github.com', 'GitHub'),
+    ('w3.org', 'W3C (مواصفات)'),
+    ('json-schema.org', 'JSON Schema (مواصفات)'),
+    ('verisign.com', 'Verisign (سجل RDAP)'),
+]
+
+# ملفات مكتبات عامة معروفة: مطابقة نمط جواها مش سر مكشوف — دي
+# أكواد مكتبات منشورة للعالم كله (قاعدة تصنيف «قيمة اختبار/نائبة»)
+_PUBLIC_LIBRARY_RE = re.compile(
+    r'(?:^|/)(?:jquery(?:[-.][\d.]+)?(?:\.min)?\.js|bootstrap(?:\.min)?\.(?:js|css)'
+    r'|angular(?:\.min)?\.js|react(?:-dom)?(?:\.min)?\.js|vue(?:\.min)?\.js'
+    r'|lodash(?:\.min)?\.js|moment(?:\.min)?\.js|popper(?:\.min)?\.js'
+    r'|swiper(?:-bundle)?(?:\.min)?\.js|axios(?:\.min)?\.js'
+    r'|chart(?:\.min)?\.js|select2(?:\.min)?\.js|slick(?:\.min)?\.js)$',
+    re.I)
+
+# أنماط معرّفات عامة بالتصميم (مش أسرار): معرّف حساب/تطبيق Twilio
+# بيتنشر في الكود العام عمدًا — السر هو الـ Auth Token بس. أي نمط
+# بينتهي بـ _sid أو اسمه client_id/public_key/app_id معرّف عام.
+_PUBLIC_ID_EXACT = {'twilio_account_sid', 'twilio_app_sid',
+                    'client_id', 'public_key', 'app_id', 'account_sid',
+                    'app_sid'}
+
+
+def _is_public_identifier_pattern(pat):
+    p = (pat or '').lower()
+    return p in _PUBLIC_ID_EXACT or p.endswith('_sid')
+
+
+def _third_party_owner(host):
+    h = (host or '').lower()
+    for suffix, label in _THIRD_PARTY_OWNERS:
+        if h == suffix or h.endswith('.' + suffix):
+            return label
+    return 'طرف تالت (%s)' % h
+
+
+def _first_url(text):
+    m = re.search(r'https?://[^\s\]\)"\']+', text or '')
+    return m.group(0) if m else None
+
+
+def _url_host(url):
+    m = re.match(r'https?://([^/:?#]+)', url or '')
+    return m.group(1).lower() if m else None
+
+
+def _scope_context(rep, tool, domain):
+    """(مجموعة المضيفين المعتمدين صراحة، وضع صارم؟) من قسم SCOPE في
+    التقرير الخام: سطور «SCOPE <host> | معتمد للفحص» هي الاعتماد،
+    و«مستبعد» استبعاد صريح. الوضع الصارم بيشتغل بس لما القسم موجود
+    فعليًا (تشغيلات full الحالية) — غيابه (أوضاع/تقارير أقدم) بيخلي
+    النطاق = الدومين ونطاقاته الفرعية زي ما المحرك كان دايمًا."""
+    approved = set()
+    strict = False
+    for nm, body in sec_split(rep or '', tool):
+        if nm != 'scope':
+            continue
+        for line in body.splitlines():
+            m = re.match(r'\s*SCOPE\s+(\S+)\s*\|\s*(معتمد|مستبعد)', line)
+            if m:
+                strict = True
+                if m.group(2) == 'معتمد':
+                    approved.add(m.group(1).lower())
+    return approved, strict
+
+
+_SUBJECT_URL_RES = (
+    re.compile(r'^SECFIND\s+\S+\s+in\s+(https?://\S+)'),
+    re.compile(r'^MANTRA-SECRET\s+in\s+(https?://\S+)'),
+    re.compile(r'^JSLUICE-SECRET\s+\S+\s+in\s+(https?://\S+)'),
+    re.compile(r'^JSLUICE\s+(https?://\S+)'),
+    re.compile(r'^X8\s+(https?://\S+)'),
+    # v80.5 (إغلاق P2): صيغ cariddi كانت غايبة من هنا، فأي نتيجة
+    # cariddi على رابط خارجي كانت بتتقرا كأن موضوعها هو الهدف
+    # نفسه وبتفضل «داخل النطاق» مهما كان الرابط — دلوقتي موضوعها
+    # بيتحسب من الرابط نفسه زي باقي الأدوات.
+    re.compile(r'^CARIDDI-SECRET\s+\S+\s+in\s+(https?://\S+)'),
+    re.compile(r'^CARIDDI\s+(https?://\S+)'),
+)
+
+
+def _asset_of(f):
+    """(رابط أصل الموضوع، مضيفه) — «الأصل» هو موضوع النتيجة مش أي
+    رابط يظهر في نصها:
+    - سطر جرد (الرابط نفسه هو السطر) ⇒ الرابط هو الموضوع.
+    - صيغ موضوعية معروفة (SECFIND/MANTRA/JSLUICE/X8: الرابط بعد
+      البادئة هو الملف المفحوص نفسه) ⇒ الرابط هو الموضوع.
+    - غير كده (رؤوس/كوكيز/CORS/أدلة مركّبة من طبقة التحقق):
+      الموضوع هو هدف النتيجة نفسه — أي رابط جوه النص قيمة سياسة
+      أو مصدر (زي https://s.salla.sa جوه قيمة frame-ancestors)
+      مش أصل مفحوص، والهدف لو رابط كامل بناخد مضيفه."""
+    ev = f.get('evidence') or ''
+    url = ''
+    if ev.startswith('http'):
+        url = _first_url(ev)
+    else:
+        for rx in _SUBJECT_URL_RES:
+            m = rx.match(ev)
+            if m:
+                url = m.group(1)
+                break
+    if not url:
+        t = f.get('target') or ''
+        if t.startswith('http'):
+            url = t
+    return url, _url_host(url) if url else None
+
+
+def _scope_classify(f, domain, approved, strict):
+    """(النطاق، المالك) لنتيجة واحدة:
+    - مفيش أصل موضوع ⇒ موضوعها الدومين نفسه (داخل النطاق).
+    - المضيف هو الدومين ⇒ داخل النطاق؛ مضيف معتمد صراحة ⇒ نطاق
+      فرعي معتمد.
+    - مضيف loopback (127.*/localhost) ⇒ بديل محلي للهدف في
+      العينات الملتقطة، عمره ما كان أصل طرف تالت (ومدخلات JS
+      الإنتاجية بتتفلتر في الـ workflow أصلًا) ⇒ داخل النطاق.
+    - رابط خارجي طريقه بيحتوي الدومين كجزء مسار (استعلام RDAP عن
+      الدومين نفسه مثلًا) ⇒ موضوعه الدومين، والرابط مصدر دليل بس.
+    - غير كده ⇒ خارج النطاق، والمالك هو الطرف التالت صاحب الأصل."""
+    url, host = _asset_of(f)
+    if not url or not host:
+        return 'in-scope', 'مالك الهدف (%s)' % domain
+    dom_host = (domain or '').split(':')[0]
+    if host == dom_host or host == domain:
+        return 'in-scope', 'مالك الهدف (%s)' % domain
+    if host in approved:
+        return 'approved-subdomain', 'مالك الهدف (%s)' % domain
+    if host == 'localhost' or host == '::1' or host.startswith('127.'):
+        return 'in-scope', 'مالك الهدف (%s)' % domain
+    if host.endswith('.' + dom_host):
+        if strict:
+            return 'out-of-scope', _third_party_owner(host)
+        return 'in-scope', 'مالك الهدف (%s)' % domain
+    # استعلام «عن» الدومين عند خدمة خارجية (RDAP/WHOIS): موضوع
+    # النتيجة هو الدومين نفسه — الخدمة مصدر دليل مش أصل مفحوص
+    path = re.sub(r'^https?://[^/]+', '', url)
+    if dom_host in path.split('/'):
+        return 'in-scope', 'مالك الهدف (%s)' % domain
+    return 'out-of-scope', _third_party_owner(host)
+
+
+def _normalize_asset(url):
+    """(مضيف، مسار مُطبّع): توحيد صيغ نفس الأصل (../ و./ والاستعلام
+    والهاش) عشان وقائع نفس الملف تتجمع بدل ما تتكرر — حادثة
+    ucp.dev: نفس الـ bundle اتسجل بمسارين /../../ و/../../../."""
+    if not url:
+        return None, None
+    host = _url_host(url)
+    path = re.sub(r'^https?://[^/]+', '', url).split('?')[0].split('#')[0]
+    import posixpath as _pp
+    path = _pp.normpath('/' + path.lstrip('/'))
+    return host, path
+
+
+_SECRET_EVIDENCE_RE = re.compile(
+    r'^(SECFIND|MANTRA-SECRET|JSLUICE-SECRET)\b')
+
+
+# ============ v80.5 (إغلاق P1): فئات دليل nuclei ============
+# مطابقة قالب nuclei لوحدها مش إثبات ثغرة: القالب ممكن يكون
+# كشفي (بصمة/إصدار/RDAP) أو مطابقة نمط من غير ما يعرض أي محتوى
+# من الاستجابة. التأكيد محفوظ لفئة verified-response بس:
+# شدة عالية/حرجة + بيانات مستخرجة فعلية من الاستجابة (علامة
+# [extracted] اللي grab_nuclei بيحتفظ بيها من غير القيم).
+_NUCLEI_DETECT_ID_RE = re.compile(
+    r'(detect|fingerprint|tech|waf|tls|ssl|rdap|whois|robots|'
+    r'security-txt|favicon|enum|version|txt-|aaaa-|dns-names|'
+    r'issuer|missing-security-headers)', re.I)
+
+_NUCLEI_NOT_CONFIRMED_REASONS = {
+    'template-match':
+        'مطابقة قالب nuclei فقط — سطر النتيجة لا يحمل أي بيانات '
+        'مستخرجة من الاستجابة، فالمطابقة مؤشر أولي مش إثبات ثغرة',
+    'detection':
+        'قالب nuclei كشفي/معلوماتي (بصمة أو إصدار أو سجل عام) — '
+        'ملاحظة كشف، مش ثغرة مثبتة',
+    'extracted-match':
+        'القالب استخرج بيانات من الاستجابة، لكن شدة القالب أو '
+        'طبيعته الكشفية لا تكفي لاعتبار الثغرة مثبتة',
+}
+
+
+def _nuclei_evidence_class(text, entry=None):
+    """فئة دليل نتيجة nuclei من سطرها المُجمّع «[شدة] قالب هدف»:
+    verified-response / extracted-match / detection /
+    template-match (انظر التعليق فوق).
+
+    verified-response ليها طريقان:
+    ١) شدة عالية/حرجة + بيانات مستخرجة + القالب مش كشفي: القالب
+       أثبت حالة قابلة للاستغلال بمحتوى فعلي من الاستجابة.
+    ٢) بيانات مستخرجة + الشرح المطابق من CONFIG_CONFIRMED_IDS:
+       وقائع الملاحظة المباشرة الموثقة (زي DNSSEC من سجل RDAP:
+       قيمة secureDNS المستخرجة نفسها هي إثبات الواقعة — ده
+       مسار التأكيد الأرضي بتاع v80.4 وفضل Confirmed في تشغيلة
+       #9 ومراجعة الجولة الأولى، وكسره كان هيرجّع نتيجة موثقة
+       لاشتباه من غير سبب).
+    مطابقة عارية (من غير [extracted]) عمرها ما تأكد — حتى مع
+    شرح من CONFIG_CONFIRMED_IDS (قالب axfr من غير سجلات
+    مستخرجة = مطابقة قالب بس)."""
+    t = text or ''
+    m = re.match(r'\[(critical|high|medium|low|info)\]\s+(\S+)',
+                 t, re.I)
+    if not m:
+        return 'template-match'
+    sev, tid = m.group(1).lower(), m.group(2).lower()
+    has_ext = '[extracted]' in t
+    if has_ext and entry is not None \
+            and entry.get('id') in CONFIG_CONFIRMED_IDS:
+        return 'verified-response'
+    if sev in ('critical', 'high') and has_ext \
+            and not _NUCLEI_DETECT_ID_RE.search(tid):
+        return 'verified-response'
+    if sev == 'info' or _NUCLEI_DETECT_ID_RE.search(tid):
+        return 'detection'
+    if has_ext:
+        return 'extracted-match'
+    return 'template-match'
+
+
+def _is_secret_finding(f):
+    """عيلة الأسرار: شرح js-secret-pattern أو سطر دليل من محولات
+    SecretFinder/Mantra/jsluice-secrets."""
+    if f.get('explainer_id') == 'js-secret-pattern':
+        return True
+    if (f.get('type') or '').split(':')[0] in ('secretfinder', 'mantra',
+                                               'jsluicesec'):
+        return True
+    return bool(_SECRET_EVIDENCE_RE.match(f.get('evidence') or ''))
+
+
+def _secret_pattern_of(f):
+    """اسم النمط من سطر الدليل (من غير أي قيمة — المحولات بتسقط
+    القيم بالتصميم أصلًا)."""
+    ev = f.get('evidence') or ''
+    m = re.match(r'SECFIND\s+(\S+)\s+in\s+', ev)
+    if m:
+        return m.group(1)
+    m = re.match(r'JSLUICE-SECRET\s+(\S+)\s+in\s+', ev)
+    if m:
+        return m.group(1)
+    if ev.startswith('MANTRA-SECRET'):
+        return 'mantra-generic-secret'
+    return f.get('type') or 'secret-pattern'
+
+
+def _secret_occurrence_count(f):
+    m = re.search(r'\bx(\d+)\s*$', (f.get('evidence') or '').strip())
+    return int(m.group(1)) if m else 1
+
+
+def _verified_secret_gate(f):
+    """بوابة «سر مكشوف موثق»: بتتفتح بس بدليل شكل قيمة (value_shape:
+    طول + فئة حروف + فئة إنتروبيا) من غير القيمة نفسها — ومفيش محوّل
+    حالي بيصدر الدليل ده أصلًا (المحولات بتسقط القيم بالتصميم)،
+    فالبوابة مقفولة بنيويًا في خط الإنتاج الحالي: أقصى ما توصله
+    نتيجة سر هو «نمط سر» لحد ما مراجعة بشرية توثق التعرض. التوثيق
+    هنا بيعني توثيق التعرّض (القيمة موجودة في أصل عام) — صلاحية
+    السر نفسه ممنوع اختبارها أو استعمالها بأي شكل."""
+    shape = f.get('value_shape')
+    if not isinstance(shape, dict):
+        return False
+    return (int(shape.get('length') or 0) >= 16
+            and shape.get('charset') in ('base64', 'hex', 'alnum-mixed')
+            and shape.get('entropy') in ('high', 'medium-high'))
+
+
+def classify_secret(f, scope):
+    """التصنيف الخماسي لنتيجة سر واحدة (بعد التجميع حسب الأصل):
+    الترتيب مقصود — النطاق أولًا، فالمكتبات العامة، فالمعرّفات
+    العامة، فبوابة التوثيق، و«نمط سر» هو السقف الافتراضي."""
+    if scope == 'out-of-scope':
+        return 'Out-of-Scope Reference'
+    _host, path = _normalize_asset(_asset_of(f)[0])
+    pats = [o.get('pattern', '') for o in f.get('occurrences') or []]
+    if not pats:
+        pats = [_secret_pattern_of(f)]
+    if path and _PUBLIC_LIBRARY_RE.search(path):
+        return 'Placeholder / Test Value'
+    if any(re.search(r'(?i)(example|test|dummy|placeholder|sample)',
+                     p) for p in pats):
+        return 'Placeholder / Test Value'
+    if pats and all(_is_public_identifier_pattern(p) for p in pats):
+        return 'Public Identifier'
+    if _verified_secret_gate(f):
+        return 'Verified Exposed Secret'
+    return 'Secret Pattern'
+
+
+def apply_v805_classification(structured, rep, tool, domain):
+    """طبقة v80.5: تجميع عيلة الأسرار حسب الأصل المُطبّع ← تصنيف
+    الأسرار الخماسي ← تصنيف النطاق لكل نتيجة. الخارج عن النطاق
+    بيتحول «Out of Scope»: خطورة معلوماتية وCVSS صفر، وبيفضل
+    موثق في القائمة كمرجع سياقي (بره أي عدّ — العدّات بتستبعده
+    بالحالة)."""
+    approved, strict = _scope_context(rep, tool, domain)
+
+    # ---- (1) تجميع الأسرار حسب الأصل المُطبّع ----
+    out = []
+    secret_groups = {}
+    for f in structured:
+        if _is_secret_finding(f):
+            host, path = _normalize_asset(_asset_of(f)[0])
+            gkey = (host, path)
+            if gkey in secret_groups:
+                g = secret_groups[gkey]
+                g['occurrences'].append({
+                    'pattern': _secret_pattern_of(f),
+                    'tool': (f.get('tools') or ['?'])[0],
+                    'count': _secret_occurrence_count(f)})
+                for t in f.get('tools') or []:
+                    if t not in g['tools']:
+                        g['tools'].append(t)
+                g['merged_ids'] = g.get('merged_ids', []) + [f['id']]
+                continue
+            f = dict(f)
+            f['occurrences'] = [{
+                'pattern': _secret_pattern_of(f),
+                'tool': (f.get('tools') or ['?'])[0],
+                'count': _secret_occurrence_count(f)}]
+            secret_groups[gkey] = f
+            out.append(f)
+        else:
+            out.append(f)
+    for f in out:
+        if _is_secret_finding(f):
+            f['occurrence_count'] = sum(
+                o['count'] for o in f.get('occurrences') or [])
+
+    # ---- (2) النطاق + تصنيف الأسرار ----
+    for f in out:
+        scope, owner = _scope_classify(f, domain, approved, strict)
+        f['scope'] = scope
+        f['scope_owner'] = owner
+        _url, host = _asset_of(f)
+        f['asset_host'] = host or ''
+        if _is_secret_finding(f):
+            f['secret_class'] = classify_secret(f, scope)
+            if f['secret_class'] in ('Public Identifier',
+                                     'Placeholder / Test Value'):
+                # معرّف عام أو قيمة نائبة: مش سر — الخطورة الاسمية
+                # بتاعة شرح الأنماط ما تنطبقش عليها
+                f['cvss'] = 0.0
+                f['severity'] = 'معلوماتية'
+                note = ('أعيد تصنيفها في مراجعة v80.5: %s — مش سر '
+                        'مكشوف.' % f['secret_class'])
+                f['limitations'] = ((f.get('limitations') or '')
+                                    + (' ' if f.get('limitations')
+                                       else '') + note).strip()
+            elif f['secret_class'] == 'Secret Pattern':
+                note = ('تصنيف v80.5: Secret Pattern — تطابق نمط '
+                        '(regex) بس؛ مش إثبات إن القيمة سر حقيقي '
+                        'ولا إنها مكشوفة لغير مصرح له.')
+                f['limitations'] = ((f.get('limitations') or '')
+                                    + (' ' if f.get('limitations')
+                                       else '') + note).strip()
+        if scope == 'out-of-scope':
+            f['status'] = 'Out of Scope'
+            f['cvss'] = 0.0
+            f['severity'] = 'معلوماتية'
+            note = ('مرجع خارج النطاق المعتمد (الأصل: %s — %s): '
+                    'سياقي فقط — لم يُفحص ولم يُختبر ولا يدخل في '
+                    'أي عدّ نتائج.' % (host or '؟', owner))
+            f['limitations'] = ((f.get('limitations') or '')
+                                + (' ' if f.get('limitations')
+                                   else '') + note).strip()
+
+    # ---- (3) أدلة nuclei: فئة الدليل + سبب عدم التأكيد ----
+    # فئة الدليل بتتسجل على النتيجة نفسها، وسبب عدم التأكيد
+    # بيتحط في حقل مستقل + قيد القيود. والخطوة بتفرض القاعدة
+    # كثابت نهائي على نتائج nuclei الخالصة: مفيش نتيجة nuclei
+    # «مؤكدة» من غير دليل verified-response (بمساريه الموثقين
+    # في _nuclei_evidence_class) — وعيلة الرؤوس مستثناة لأن
+    # تأكيدها بييجي من حقائق الرؤوس الموثقة في طبقة v80.4.
+    for f in out:
+        if 'nuclei' not in (f.get('tools') or []):
+            continue
+        if f.get('status') == 'Out of Scope':
+            continue
+        eclass = _nuclei_evidence_class(
+            f.get('evidence') or '',
+            {'id': f.get('explainer_id')} if f.get('explainer_id')
+            else None)
+        f['evidence_class'] = eclass
+        if (f.get('status') == 'Confirmed'
+                and eclass != 'verified-response'
+                and set(f.get('tools') or []) == {'nuclei'}
+                and f.get('explainer_id') not in _HEADER_FAMILY_IDS):
+            # الثابت بينطبق على نتائج nuclei الخالصة بس: النتيجة
+            # المدموجة مع أداة تانية تأكيدها ممكن يكون جاي من
+            # الأداة التانية (انعكاس Dalfox موثق، ترويسة أرضية…)
+            # وممنوع يتكسر من دليل nuclei لوحده.
+            f['status'] = 'Potential'
+        if (f.get('status') == 'Potential'
+                and eclass != 'verified-response'):
+            reason = _NUCLEI_NOT_CONFIRMED_REASONS[eclass]
+            f['not_confirmed_reason'] = reason
+            lim = f.get('limitations') or ''
+            if 'قالب nuclei' not in lim and 'مطابقة قالب' not in lim:
+                f['limitations'] = ((lim + ' ') if lim else '') + reason
+
+    return out
+
+
+# أنماط/أنواع دليلها مجرد مطابقة اسم/نمط — ثقتها منخفضة مهما كانت
+# خطورتها الاسمية (فصل الثقة عن الخطورة، v80.5)
+_LOW_CONFIDENCE_EIDS = {'js-secret-pattern', 'version-cve-match',
+                        'internetdb-vuln'}
+
+
+def _confidence_for(f):
+    """ثقة مبنية على طبيعة الدليل: «مؤكدة» هنا تعريفها ملاحظة
+    مباشرة موثقة من الأداة نفسها فثقتها عالية؛ «محتملة» ثقتها
+    متوسطة بدليل انعكاس/نمط محدد، ومنخفضة لو الدليل مجرد مطابقة
+    نمط/اسم (أسرار Regex، مطابقة إصدار بقاعدة CVE) — والخطورة
+    (CVSS) ممنوع ترفع الثقة أو تخفضها بأي شكل."""
+    st = f.get('status')
+    if st in ('Confirmed', 'False Positive'):
+        # المؤكدة ملاحظة مباشرة؛ والمرفوضة اترفضت قدام دليل فعلي
+        return 'high'
+    if st == 'Potential':
+        if f.get('explainer_id') in _LOW_CONFIDENCE_EIDS \
+                or f.get('type') == 'js-secret-pattern' \
+                or f.get('secret_class') in (
+                        'Secret Pattern', 'Public Identifier',
+                        'Placeholder / Test Value') \
+                or f.get('evidence_class') in (
+                        'template-match', 'detection'):
+            # v80.5 (إغلاق P1): مطابقة قالب nuclei العارية أو
+            # الكشفية ثقتها منخفضة مهما كانت شدة القالب الاسمية —
+            # الثقة من طبيعة الدليل مش من الخطورة.
+            return 'low'
+        return 'medium'
+    # معلوماتية/محجوبة/خارج النطاق: المحتوى غير موثق أو سياقي
+    return 'low'
+
+
+def _finding_kind(f):
+    """نوع النتيجة للعرض: ثغرة / ملاحظة تقوية / معلومات / مرجع.
+    ملاحظات الترويسات والكوكيز تقوية (Hardening) — مش ثغرات
+    مثبتة الاستغلال، والتقارير لازم تسميها كده."""
+    if f.get('scope') == 'out-of-scope' or f.get('status') == 'Out of Scope':
+        return 'reference'
+    if f.get('status') == 'Informational':
+        return 'informational'
+    if f.get('evidence_class') == 'detection':
+        # v80.5 (إغلاق P1): قوالب nuclei الكشفية ملاحظات معلومات
+        # (بصمة/إصدار/سجل عام) — مش ثغرات ولو اتجمعت مع نتيجة تانية.
+        return 'informational'
+    cat = _category_for(f)
+    if cat in ('headers', 'cookies'):
+        return 'hardening'
+    return 'vulnerability'
+
+
+def counts_consistency_errors(structured, counts, status_counts):
+    """فحص اتساق العدّات (v80.5): العدّات اللي في ترويسة التقرير
+    والـ JSON لازم تتطابق مع قائمة النتائج نفسها بالحرف — أي
+    اختلاف بيرجع كقائمة أخطاء بدل ما يعدي بصمت."""
+    errs = []
+    crit, high, med, low = counts
+    exp = {
+        'critical': len([f for f in structured if f['cvss'] >= 9]),
+        'high': len([f for f in structured if 7 <= f['cvss'] < 9]),
+        'medium': len([f for f in structured if 4 <= f['cvss'] < 7]),
+        'low': len([f for f in structured if 0 < f['cvss'] < 4]),
+    }
+    got = {'critical': crit, 'high': high, 'medium': med, 'low': low}
+    for k in exp:
+        if exp[k] != got[k]:
+            errs.append('counts.%s: محسوب %d والمعلن %d'
+                        % (k, exp[k], got[k]))
+    for st, n in (status_counts or {}).items():
+        exp_n = len([f for f in structured if f['status'] == st])
+        if exp_n != n:
+            errs.append('status_counts[%s]: محسوب %d والمعلن %d'
+                        % (st, exp_n, n))
+    oos = [f for f in structured if f.get('status') == 'Out of Scope']
+    if any(f['cvss'] > 0 for f in oos):
+        errs.append('نتائج خارج النطاق بـ CVSS موجب — لازم صفر')
+    return errs
+
+
 def _category_for(f):
     """فئة النتيجة في النموذج الموسع (v80.4) — من الشرح أو الأدوات."""
     eid = f.get('explainer_id') or ''
@@ -3065,7 +3609,16 @@ def _extend_finding(f, entry, when):
     f.setdefault('limitations', '')
     f['finding_id'] = f['id']
     f['category'] = _category_for(f)
-    f['confidence'] = _STATUS_CONFIDENCE.get(f['status'], 'low')
+    # v80.5: الثقة من طبيعة الدليل (مش من الحالة ولا الخطورة)،
+    # وأساس التأثير منفصل: مثبت للمؤكدة بس، ومتوقع لغيرها
+    f['confidence'] = _confidence_for(f)
+    f['impact_basis'] = ('proven' if f['status'] == 'Confirmed'
+                         else 'expected' if f['status'] == 'Potential'
+                         else 'none')
+    f['finding_kind'] = _finding_kind(f)
+    f.setdefault('scope', 'in-scope')
+    f.setdefault('scope_owner', 'مالك الهدف')
+    f.setdefault('asset_host', _asset_of(f)[1] or '')
     f['verification_status'] = f['status']
     f['endpoint'] = f.get('target')
     m = _CONTENT_LINE_RE.match(ev)
@@ -3233,6 +3786,10 @@ def load_manifest():
 def enrich_manifest(manifest, structured):
     counts = {}
     for f in structured:
+        if f.get('status') == 'Out of Scope':
+            # v80.5: مرجع خارج النطاق مش «نتيجة» للأداة في العدّ —
+            # الأداة اكتشفته كمرجع، والفحص الفعلي ما لمسوش
+            continue
         for t in f['tools']:
             counts[t] = counts.get(t, 0) + 1
     for e in manifest:
@@ -3300,8 +3857,12 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
              % (crit, high, med, low))
     conf = len([f for f in structured if f['status'] == 'Confirmed'])
     pot = len([f for f in structured if f['status'] == 'Potential'])
+    # v80.5: إجمالي «النتائج» بيستبعد المراجع خارج النطاق (موثقة
+    # بسطرها الخاص تحت) — المرجع مش نتيجة فحص
+    _n_findings_total = len([f for f in structured
+                             if f.get('status') != 'Out of Scope'])
     r.append('إجمالي النتائج الموحدة بعد إزالة التكرار: %d (مؤكدة %d | محتملة %d).'
-             % (len(structured), conf, pot))
+             % (_n_findings_total, conf, pot))
     # ---- v80.4: حالة التشغيل + إحصائيات حالة التحقق + تنبيه العد ----
     _rsd = run_status_detail(manifest, tool)
     _rs = _rsd['status']
@@ -3321,6 +3882,27 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     r.append('تنبيه مهم: عدد النتائج مش هو عدد الثغرات القابلة للاستغلال — '
              'المؤكدة بس هي اللي دليلها كامل، والمحتملة اشتباه محتاج تحقق '
              'يدوي، والمحجوبة موثقة كحالة حظر مش كثغرة.')
+    # ---- v80.5: الخطورة حسب الإثبات + المراجع خارج النطاق ----
+    _sev_proof = {}
+    for _st in ('Confirmed', 'Potential'):
+        _sub = [f for f in structured if f['status'] == _st]
+        _sev_proof[_st] = (
+            len([f for f in _sub if f['cvss'] >= 9]),
+            len([f for f in _sub if 7 <= f['cvss'] < 9]),
+            len([f for f in _sub if 4 <= f['cvss'] < 7]),
+            len([f for f in _sub if 0 < f['cvss'] < 4]))
+    r.append('الخطورة حسب الإثبات: المؤكدة (تأثير مثبت) — حرجة %d | '
+             'عالية %d | متوسطة %d | منخفضة %d؛ المحتملة (تأثير متوقع '
+             'لو ثبتت، مش ثغرات مثبتة) — حرجة %d | عالية %d | متوسطة '
+             '%d | منخفضة %d.'
+             % (_sev_proof['Confirmed'] + _sev_proof['Potential']))
+    _n_oos = len([f for f in structured
+                  if f.get('status') == 'Out of Scope'])
+    if _n_oos:
+        r.append('مراجع خارج النطاق المعتمد: %d — أصول أطراف تالتة '
+                 'ظهرت كمراجع في صفحات الهدف؛ سياقية فقط: لم تُفحص '
+                 'ولم تُختبر ولا تدخل في أي عدّ فوق (قسمها الخاص '
+                 'تحت).' % _n_oos)
     if crit or high:
         r.append('الخلاصة بسرعة: فيه نتائج خطيرة تستاهل تراجعها الأول — شرحها بالتفصيل تحت.')
     elif structured:
@@ -3338,8 +3920,9 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
     unexplained = []
     # v80.4: القسم الرئيسي للمؤكدة والمحتملة بس — المعلوماتية
     # والمحجوبة والمرفوضة ليها أقسامها الخاصة تحت
+    # v80.5: خارج النطاق كمان قسم جانبي (مراجع سياقية مش نتائج)
     side_statuses = ('Informational', 'Blocked / Unverified',
-                     'False Positive')
+                     'False Positive', 'Out of Scope')
     for f in structured:
         if f['status'] in side_statuses:
             continue
@@ -3358,14 +3941,30 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
             g = groups[eid]
             e = g['entry']
             r.append('')
-            r.append('• %s (%s)' % (e['title'], cvss_band(max(i['cvss'] for i in g['items']))))
+            _gtitle = '• %s (%s)' % (e['title'], cvss_band(max(i['cvss'] for i in g['items'])))
+            if all(i.get('finding_kind') == 'hardening'
+                   for i in g['items']):
+                # v80.5: ملاحظات التقوية بتتسمى باسمها — إعدادات
+                # حماية ناقصة، مش «ثغرات قابلة للاستغلال»
+                _gtitle += (' — ملاحظات تقوية (Hardening): إعدادات '
+                            'حماية ناقصة أو ضعيفة، مش ثغرات مثبتة '
+                            'الاستغلال')
+            r.append(_gtitle)
             r.extend(explainer_block(e))
             if e.get('retest'):
                 r.append('إعادة الاختبار: ' + e['retest'].replace('{domain}', domain))
             for i in g['items']:
-                r.append('  - على %s — %s | CVSS تقديري %.1f | من: %s | الدليل: %s' % (
+                _line = ('  - على %s — %s | CVSS تقديري %.1f | من: %s | النطاق: %s | الدليل: %s' % (
                     i['target'], _status_label(i),
-                    i['cvss'], '/'.join(i['tools']), mask_evidence(i['evidence'])[:160]))
+                    i['cvss'], '/'.join(i['tools']),
+                    {'in-scope': 'داخل النطاق المعتمد',
+                     'approved-subdomain': 'نطاق فرعي معتمد'}.get(
+                         i.get('scope'), 'داخل النطاق المعتمد'),
+                    mask_evidence(i['evidence'])[:160]))
+                if i.get('secret_class'):
+                    # v80.5: تصنيف السر الخماسي ظاهر على سطر النتيجة
+                    _line += ' | تصنيف السر: %s' % i['secret_class']
+                r.append(_line)
     else:
         r.append('')
         r.append('مفيش أنماط ثغرات معروفة ظهرت في الفحص ده عشان نشرحها — راجع التقرير الفني الكامل لأي تفاصيل تانية.')
@@ -3380,8 +3979,15 @@ def build_report_ar(tool, domain, rep, findings, counts, structured=None, manife
         'False Positive': ('=== نتائج رفضتها مراجعة الدقة (إيجابيات كاذبة) ===',
                            'اتقالت في مخرجات الأدوات الخام واترفضت قدام '
                            'أدلة التشغيلة نفسها — محفوظة هنا للمراجعة:'),
+        'Out of Scope': ('=== مراجع خارج النطاق (سياقية — لم تُفحص) ===',
+                         'أصول أطراف تالتة ظهرت كمراجع جوه صفحات/ملفات '
+                         'الهدف. الاكتشاف مش اعتماد: الأصول دي ما '
+                         'اتفحصتش وما اتختبرتش ومش محسوبة في أي عدّ '
+                         'نتائج — توثيق سياقي بس لحد ما ييجي تصريح '
+                         'مستقل لأي منها:'),
     }
-    for _st in ('Informational', 'Blocked / Unverified', 'False Positive'):
+    for _st in ('Informational', 'Blocked / Unverified', 'False Positive',
+                'Out of Scope'):
         _items = [f for f in structured if f['status'] == _st]
         if not _items:
             continue
@@ -3587,6 +4193,7 @@ _STATUS_LABELS_AR = {
     'Informational': 'معلوماتية ⚪',
     'Blocked / Unverified': 'محجوبة/غير موثقة 🚧',
     'False Positive': 'إيجابية كاذبة — اترفضت بمراجعة الدقة',
+    'Out of Scope': 'خارج النطاق 🌐 (مرجع سياقي — لم يُفحص)',
 }
 
 
@@ -3604,8 +4211,9 @@ def _status_ar(f):
         return 'محتملة ⚠️'
     return {'Informational': 'معلوماتية ⚪',
             'Blocked / Unverified': 'محجوبة/غير موثقة 🚧',
-            'False Positive': 'مرفوضة بالمراجعة'}.get(f['status'],
-                                                      'محتملة ⚠️')
+            'False Positive': 'مرفوضة بالمراجعة',
+            'Out of Scope': 'خارج النطاق 🌐'}.get(f['status'],
+                                                  'محتملة ⚠️')
 
 
 def _explained_block(entry, items, band):
@@ -3687,6 +4295,13 @@ def build_explained_pages(tool, domain, structured, when=None):
     if when is None:
         when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
     by_id = {e['id']: e for e in EXPLAINERS}
+    # v80.5: المراجع خارج النطاق مش نتائج — مكانها قسم المراجع في
+    # التقرير العربي والـ JSON، مش صفحات الشرح
+    _n_oos = len([f for f in structured
+                  if f.get('status') == 'Out of Scope'])
+    if _n_oos:
+        structured = [f for f in structured
+                      if f.get('status') != 'Out of Scope']
     conf = len([f for f in structured if f['status'] == 'Confirmed'])
     pot = len([f for f in structured if f['status'] == 'Potential'])
     others = len(structured) - conf - pot
@@ -3702,6 +4317,9 @@ def build_explained_pages(tool, domain, structured, when=None):
     if others:
         _total_line += ' — ومنهم %d بحالات تانية (محجوبة/معلوماتية/مرفوضة)' \
             % others
+    if _n_oos:
+        _total_line += (' — و%d مرجع خارج النطاق (سياقي، في التقرير '
+                        'العربي)' % _n_oos)
     header = '\n'.join([
         '📖 الشرح بالمصري — نتائج الفحص مشروحة واحدة واحدة',
         '🎯 الهدف: %s' % domain,
@@ -3804,7 +4422,8 @@ def _pdf_status(f):
             'Potential': 'محتملة (محتاجة تحقق يدوي)',
             'Informational': 'معلوماتية',
             'Blocked / Unverified': 'محجوبة/غير موثقة',
-            'False Positive': 'إيجابية كاذبة (مرفوضة بالمراجعة)'}.get(
+            'False Positive': 'إيجابية كاذبة (مرفوضة بالمراجعة)',
+            'Out of Scope': 'خارج النطاق (مرجع سياقي — لم يُفحص)'}.get(
                 f['status'], 'محتملة (محتاجة تحقق يدوي)')
 
 
@@ -3815,6 +4434,13 @@ def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None
     if when is None:
         when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())
     crit, high, med, low = counts
+    # v80.5: المراجع خارج النطاق بره كتل الـ PDF (مكانها التقرير
+    # العربي والـ JSON) — والعدّات فوق جاية من القائمة الكاملة
+    _n_oos_pdf = len([f for f in structured
+                      if f.get('status') == 'Out of Scope'])
+    if _n_oos_pdf:
+        structured = [f for f in structured
+                      if f.get('status') != 'Out of Scope']
     conf = len([f for f in structured if f['status'] == 'Confirmed'])
     band_counts = {b: 0 for b in SEV_ORDER}
     for f in structured:
@@ -3834,6 +4460,10 @@ def build_pdf_blocks(tool, domain, structured, counts, report_ar_text, when=None
         {'kind': 'box_line', 'text': 'الخطورة: ' + ' | '.join(
             '%s %d' % (b, band_counts[b]) for b in SEV_ORDER)},
     ]
+    if _n_oos_pdf:
+        blocks.append({'kind': 'box_line', 'text':
+            'و%d مرجع خارج النطاق المعتمد (سياقي فقط — لم يُفحص؛ '
+            'تفاصيله في التقرير العربي وقسم المراجع).' % _n_oos_pdf})
     if crit or high:
         verdict = ('الحكم: فيه نتائج خطيرة تستاهل تراجعها الأول — '
                    'شرحها بالتفصيل تحت.')
@@ -8220,7 +8850,15 @@ def main():
     if kev_hits:
         s.append('⚠️ منها %d نتيجة ثغرتها مستغلة فعليًا في البرية (CISA KEV) — دي أولوية الإصلاح الأولى، ومتوسمة في التقرير وصفحات الشرح.' % kev_hits)
     if crit or high:
-        s.append('خد بالك: فيه نتائج خطيرة تستاهل تراجعها الأول في التقرير الكامل.')
+        # v80.5: الخطورة العالية «المحتملة» مش ثغرات مثبتة — الصياغة
+        # بتفرّق بين تأثير مثبت (مؤكدة) وتأثير متوقع (محتملة)
+        _n_high_conf = len([f for f in structured
+                            if f['cvss'] >= 7
+                            and f['status'] == 'Confirmed'])
+        if _n_high_conf:
+            s.append('خد بالك: فيه نتائج خطيرة تستاهل تراجعها الأول في التقرير الكامل.')
+        else:
+            s.append('خد بالك: فيه نتائج محتملة بخطورة تقديرية عالية — دي اشتباهات مش ثغرات مثبتة، ومحتاجة تحقق يدوي قبل أي حكم (التفاصيل في التقرير الكامل).')
     elif med or low:
         s.append('مفيش حاجة حرجة، بس فيه ملاحظات متوسطة ومنخفضة الأهمية في التقرير.')
     else:
@@ -8239,6 +8877,19 @@ def main():
     _rsd_main = run_status_detail(manifest, tool)
     _rs_main = _rsd_main['status']
     _failed_main = _rsd_main['failed']
+    _status_counts_main = {
+        st: len([f for f in structured if f['status'] == st])
+        for st in ('Confirmed', 'Potential', 'Informational',
+                   'Blocked / Unverified', 'False Positive',
+                   'Out of Scope')}
+    # v80.5: فحص اتساق العدّات قبل ما أي ملف يخرج — التقرير العربي
+    # والـ JSON بياكلوا من نفس القائمة، والفحص ده بيمنع أي انحراف
+    # مستقبلي من إنه يعدي بصمت
+    _consistency_errs = counts_consistency_errors(
+        structured, counts, _status_counts_main)
+    if _consistency_errs:
+        for _e in _consistency_errs:
+            print('⚠️ عدم اتساق عدّات: ' + _e, file=sys.stderr)
     open('findings.json', 'w', encoding='utf-8').write(json.dumps({
         'domain': domain, 'tool': tool,
         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -8247,10 +8898,8 @@ def main():
         'failed_essential_tools': _failed_main,
         'missing_essential_tools': _rsd_main['missing'],
         'skipped_essential_tools': _rsd_main['skipped'],
-        'status_counts': {
-            st: len([f for f in structured if f['status'] == st])
-            for st in ('Confirmed', 'Potential', 'Informational',
-                       'Blocked / Unverified', 'False Positive')},
+        'status_counts': _status_counts_main,
+        'counts_consistent': not _consistency_errs,
         'findings': structured,
     }, ensure_ascii=False, indent=1))
     if manifest:
@@ -8324,7 +8973,16 @@ if __name__ == '__main__':
             convert_wpscan(sys.argv[2], sys.argv[3])
             sys.exit(0)
         if len(sys.argv) == 5 and sys.argv[2] in CONVERTERS:
-            CONVERTERS[sys.argv[2]](sys.argv[3], sys.argv[4])
+            _conv_ok = CONVERTERS[sys.argv[2]](sys.argv[3], sys.argv[4])
+            # v80.5: محوّل Wapiti بيرجع False صراحة عند غياب/فساد
+            # الـ JSON — الخروج غير الصفري هنا هو اللي بيخلي عقد
+            # CMD_WAPITI (إصلاح ج-4) يسجل فشل التحويل FAILED بدل
+            # نجاح شكلي. باقي المحوّلات ما بترجعش قيمة أصلًا
+            # (None) وسلوك خروجها زي ما هو من غير أي تغيير.
+            if sys.argv[2] == 'wapiti' and _conv_ok is False:
+                print('WAPITI convert failed: no valid JSON input',
+                      file=sys.stderr)
+                sys.exit(3)
             sys.exit(0)
         print('صيغة تحويل غير معروفة', file=sys.stderr)
         sys.exit(2)

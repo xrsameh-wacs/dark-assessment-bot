@@ -250,6 +250,7 @@ HELP = ('📖 الأوامر المتاحة:\n'
         '/map — خريطة سطح الهجوم: صورة موحّدة لكل دومين معتمد من آخر فحص موقع مكتمل ليه (من غير أي فحص جديد): نطاقاته الفرعية المكتشفة وبورتاته وخدماته المفتوحة وتقنياته ونتائجه حسب الخطورة — نظرة عامة لكل الدومينات وأزرار تفاصيل لكل دومين\n'
         '/whatif — ماذا لو؟: سيناريوهات سلاسل هجوم نظرية دفاعية مبنية على نتائج آخر فحص موقع مكتمل (أو /whatif <دومين> لدومين معيّن): النتائج بتتصنّف لفئات، ولو فئات سلسلة اكتملت بتتعرض خطواتها — كل خطوة مربوطة بنتائج حقيقية من الفحص وبتوصف المهاجم يقدر يوصل لإيه من حيث المبدأ وتأثيره، وآخر السلسلة «تكسر السلسلة فين؟» بأولوية أول حلقة. نظرية ومبدأ + تأثير + إصلاح بس — مفيش أي خطوات تنفيذ. ولو مفيش سلسلة كاملة بتتكوّن هيقولك كده صراحة ويعرض أقوى المخاطر المنفردة\n'
         '/verify — إعادة التحقق من النتائج: حالة عمليات إعادة التحقق اللي شغّلتها من زرار «🔁 إعادة التحقق» في صفحات نتائج أي فحص موقع (بيشغّل أداة النتيجة لوحدها على نفس الدومين ويقارن بمفتاح هوية النتيجة: لسه موجودة ❌ ولا اتصلحت ✅) — هنا بتدوس «افحص النتيجة» لأي تحقق خلص شغله. النتائج اللي أداتها بتشتغل جوه أوضاع مركّبة بس ملهاش إعادة فحص منفصلة وبيتشرح لك ليه\n'
+        '/bugbounty — قسم Bug Bounty الشامل: برامج بنطاقها وقواعدها وإقرار مشاركة، فحص داخل النطاق بس (fail-closed)، صندوق نتائج بلا تكرار، مسودة تقرير إنجليزي بصيغة HackerOne، ومتتبع تقديمات ومكافآت — البوت ما بيبعتش تقارير لأي منصة\n'
         '/menu — القائمة الرئيسية (12 قسم بأزرار)\n'
         '/buttons — إظهار أزرار الأقسام اللي تحت الشات\n\n'
         'الأدوات: full, recon, reconx, masscan, nmap, rustscan, nuclei, zap, nikto, wapiti, wpscan, testssl, sslscan, sslyze, httpx, ffuf, content, dnsrecon, harvester, cmseek, corsy, mailsec, dnstwist, jsdeep, cloud, code, identity, numbers, leaks, selfreport, expiry, lookalike, watch\n'
@@ -481,6 +482,13 @@ NAV_CATS = [
         ('jobs', '🧾 الشغلانات', ('cmd', '/jobs')),
         ('allmodes', '🧰 أوضاع الفحص المفردة (كل الأدوات)', ('sec', 'all')),
     ]),
+    ('bugbounty', '🐛 Bug Bounty', [
+        ('bugbounty', '🐛 قسم Bug Bounty', ('cmd', '/bugbounty')),
+        ('bbprograms', '📋 برامجي', ('cmd', '/bugbounty programs')),
+        ('bbadd', '➕ برنامج جديد', ('cmd', '/bugbounty add')),
+        ('bbstats', '📊 إحصائياتي', ('cmd', '/bugbounty stats')),
+        ('bbguide', '🧭 ابدأ من هنا', ('cmd', '/bugbounty guide')),
+    ]),
     ('code', '💻 الكود والملفات', [
         ('code', '💻 فحص ريبو', ('tool', 'code')),
         ('sast', '🧬 فحص كود ثابت (SAST)', ('tool', 'sast')),
@@ -559,6 +567,7 @@ NAV_CATS = [
 NAV_CAT_MAP = {k: (k, t, items) for k, t, items in NAV_CATS}
 NAV_CAT_DESC = {
     'web': 'فحوصات موقعك الشاملة والمفردة ونتائجها وسجلها.',
+    'bugbounty': 'برامج Bug Bounty بنطاقها وقواعدها: فحص داخل النطاق بس، صندوق نتائج، مسودات تقارير، ومتابعة مكافآت.',
     'code': 'فحص الريبهات والكود والملفات والصور.',
     'identity': 'بصمتك الرقمية وأرقامك وتسريباتك وهويتك العامة.',
     'search': 'مركز البحث: البحث الخارق واللصقات والهوية والصور — أي أداة وظيفتها الأساسية البحث بيتها هنا.',
@@ -618,7 +627,9 @@ def show_nav_category(chat_id, user_id, cat, msg_id=None):
 # بس (نفس سلوك الإخفاء/الإظهار بتاع v8 بالظبط) — الضغط على
 # قسم بيفتح قائمته الهرمية.
 KB_LABELS = {title: key for key, title, _items in NAV_CATS}
-KBROWS = [[NAV_CATS[i][1], NAV_CATS[i + 1][1]]
+# v81: الأقسام بقت تسعة (Bug Bounty) — الصف الأخير ممكن يبقى
+# زر واحد، فالصفوف بتتبني بحدود القائمة مش بافتراض عدد زوجي.
+KBROWS = [[NAV_CATS[j][1] for j in range(i, min(i + 2, len(NAV_CATS)))]
           for i in range(0, len(NAV_CATS), 2)]
 KB = {'keyboard': [[{'text': t} for t in r] for r in KBROWS], 'resize_keyboard': True,
       'is_persistent': False, 'one_time_keyboard': False,
@@ -685,6 +696,7 @@ def db():
         created INTEGER, checked INTEGER)''')
     conn.execute('''CREATE TABLE IF NOT EXISTS quiz_scores(
         user_id INTEGER PRIMARY KEY, best INTEGER, rounds INTEGER, updated INTEGER)''')
+    _bb_tables(conn)  # v81: جداول Bug Bounty
     return conn
 
 
@@ -1131,7 +1143,8 @@ def sensitive_sig(tool, domain, chat_id, ts, hosts_csv, wapiti_active,
                     hashlib.sha256).hexdigest()
 
 
-def dispatch(tool, domain, chat_id, user_id, profile=None):
+def dispatch(tool, domain, chat_id, user_id, profile=None,
+             extra_hosts=None):
     """تشغيل الـ workflow بطلب موقّع. يرجع (job_id, خطأ أو None)."""
     miss = missing_config()
     if miss:
@@ -1149,7 +1162,13 @@ def dispatch(tool, domain, chat_id, user_id, profile=None):
     # v80+v80.1: النطاقات الفرعية المعتمدة صراحة لهذا المستخدم
     # على الدومين ده (ممكن تكون فاضية = الأبيكس بس) — الـ
     # workflow بينضفها ومرشح النطاق بيقصر الفحص النشط عليها.
-    hosts_csv = canonical_hosts(approved_subdomains(domain, user_id))
+    # v81: extra_hosts = هوستات نطاق برنامج Bug Bounty الملموسة
+    # تحت الهدف — بتندمج في نفس hosts وبيغطيها توقيع sig2 زي
+    # أي hosts معتمدة، وصيغة التوقيع نفسها ما اتغيرتش.
+    hosts_csv = canonical_hosts(
+        approved_subdomains(domain, user_id)
+        + [h for h in (extra_hosts or [])
+           if h.endswith('.' + domain)])
     inputs['hosts'] = hosts_csv
     prof = None
     if tool == 'full':
@@ -13594,6 +13613,9 @@ def sweep_job(job):
             if status == 'done':
                 # v78: فرق تلقائي للفحص الشامل عن فحصه السابق
                 maybe_auto_diff(job, rid)
+                # v81: تجميع نتائج فحص Bug Bounty في صندوق
+                # نتائج البرنامج (صامت عند الفشل)
+                maybe_bb_ingest(job, rid)
             return (jid, user_id, chat_id, kind, target, status, created, rid)
         if status == 'timeout':
             return job
@@ -14347,6 +14369,1328 @@ def run_grade(chat_id, user_id, text):
                           'ts': int(time.time())}
     send(chat_id, _gr_format_result(d, res))
     send(chat_id, KB_HINT, KB)  # v6: إعادة تثبيت لوحة الأقسام اللي تحت
+
+
+# --------------------------------------- «Bug Bounty» (v81) --
+# أمر المالك 2026-12-11: زر جديد «🐛 Bug Bounty» شامل لكل شغل
+# الـ bug bounty — برامج بنطاقها وقواعدها، إقرار مشاركة لكل
+# برنامج، فحص مقيّد بالنطاق (fail-closed: أي هدف بره النطاق أو
+# في قائمة الممنوع بيترفض قبل أي إرسال)، صندوق نتائج بلا تكرار
+# عبر التشغيلات، مسودة تقرير إنجليزي بصيغة HackerOne، ومتتبع
+# تقديمات ومكافآت.
+# حدود ثابتة (زي باقي البوت): تقييم واستطلاع وتقارير بس — مفيش
+# استغلال ولا brute force ولا سحب بيانات ولا تقديم تلقائي لأي
+# منصة (المالك بيراجع وبيبعت بنفسه)، ومفيش فحص لأي حاجة بره
+# نطاق البرنامج المسجل. قيم الأسرار عمرها ما بتتطبع.
+# الفحص نفسه بيعدي على نفس pipeline الفحص الشامل (tool=full)
+# بنفس توقيع HMAC بالحرف: الهدف هو الهوست نفسه، وhosts اللي
+# بتتسافر هي الهوستات الملموسة داخل النطاق اللي تحت الهدف بس
+# (قيد الـ workflow: hosts لازم تكون نطاقات فرعية من DOMAIN).
+# نتائج هوستات شقيقة داخل النطاق بتتصنّف Out of Scope في
+# findings.json (مرجع بس) ومش بتدخل صندوق النتائج — افحص كل
+# هوست داخل النطاق لوحده. ده قيد موثّق مش ثغرة صامتة.
+BB_PLATFORMS = {'hackerone': 'HackerOne', 'bugcrowd': 'Bugcrowd',
+                'intigriti': 'Intigriti', 'other': 'منصة تانية'}
+BB_REWARD_AR = {'vdp': 'VDP (من غير مكافأة مالية)',
+                'paid': 'برنامج بمكافآت مالية'}
+BB_REPORT_STATUS = ('draft', 'submitted', 'triaged', 'accepted',
+                    'duplicate', 'informative', 'paid')
+BB_REPORT_STATUS_AR = {'draft': '📝 مسودة', 'submitted': '📤 اتبعت',
+                       'triaged': '🔎 في الفرز (Triaged)',
+                       'accepted': '✅ اتقبل', 'duplicate': '♻️ مكرر',
+                       'informative': 'ℹ️ معلوماتي',
+                       'paid': '💰 اتدفع'}
+BB_SEV_EN = {'حرجة': 'Critical', 'عالية': 'High', 'متوسطة': 'Medium',
+             'منخفضة': 'Low', 'معلوماتية': 'Informational'}
+BB_PAGE = 10
+BB_GUIDE = (
+    '🐛 ابدأ من هنا — Bug Bounty من الصفر\n\n'
+    '1️⃣ اعمل حساب على HackerOne (الأكبر والأسهل للبداية) وفعّل '
+    'التحقق بخطوتين.\n'
+    '2️⃣ ابدأ ببرنامج VDP (تبليغ من غير مكافأة) نطاقه واسع — '
+    'هدفك أول تقرير مقبول وبناء سمعة، وبعدين البرامج المدفوعة.\n'
+    '3️⃣ سجّل البرنامج هنا بنطاقه بالحرف زي ما هو مكتوب في '
+    'صفحة البرنامج (المسموح والممنوع والقواعد)، وأقرّ إنك '
+    'مشارك وملتزم — من غير الإقرار مفيش فحص هيشتغل.\n'
+    '4️⃣ افحص هوست واحد داخل النطاق في المرة، وراجع النتائج '
+    'في صندوق النتائج: الجديد مميز عن اللي شفته قبل كده.\n'
+    '5️⃣ قبل ما تبعت أي تقرير: اتحقق بنفسك يدويًا من النتيجة '
+    'بأقل قدر ممكن من الاختبار. التقرير الغلط أو المكرر بيضرب '
+    'سمعتك على المنصة، والنتيجة الآلية لوحدها مش إثبات.\n'
+    '6️⃣ البوت بيجهز مسودة التقرير بالإنجليزي وبيتتبع حالته — '
+    'الإرسال نفسه عليك انت من حسابك على المنصة، البوت عمره ما '
+    'بيبعت حاجة لأي منصة.\n\n'
+    '🚫 قواعد ما بتتكسرش: ما تفحصش أي حاجة بره النطاق، ما '
+    'تستغلش ثغرة ولا تسحب بيانات، التزم بحدود المعدل وقواعد '
+    'البرنامج، ولو لقيت بيانات حقيقية وقّف وبلّغ على طول.')
+
+
+def _bb_tables(conn):
+    conn.execute('''CREATE TABLE IF NOT EXISTS bb_programs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
+        name TEXT, platform TEXT, in_scope TEXT, out_scope TEXT,
+        rules TEXT, reward TEXT, rate_limit INTEGER,
+        attested INTEGER, created INTEGER, updated INTEGER)''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS bb_scans(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER,
+        user_id INTEGER, job_id INTEGER, target TEXT, profile TEXT,
+        ingested INTEGER, created INTEGER)''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS bb_findings(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER,
+        user_id INTEGER, fkey TEXT, title TEXT, target TEXT,
+        severity TEXT, confidence TEXT, status TEXT, cvss REAL,
+        evidence TEXT, tools TEXT, is_new INTEGER,
+        first_seen INTEGER, last_seen INTEGER, seen_count INTEGER,
+        UNIQUE(program_id, fkey))''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS bb_reports(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER,
+        program_id INTEGER, user_id INTEGER, title TEXT, body TEXT,
+        status TEXT, bounty REAL, currency TEXT, platform_ref TEXT,
+        created INTEGER, submitted_at INTEGER, updated INTEGER)''')
+
+
+# ------------------------------------------------- نطاق البرنامج --
+def bb_parse_scope_entry(raw):
+    """سطر نطاق واحد → {'host','wildcard','path'} أو None.
+    الصيغ المقبولة: example.com / *.example.com / api.example.com
+    / https://example.com/app (مسار = بادئة مسار ملزمة).
+    الـ wildcard بيغطي النطاقات الفرعية بس، مش الأبيكس نفسه —
+    الأبيكس لازم يتسجل لوحده لو البرنامج شامله (fail-closed)."""
+    s = (raw or '').strip().lower()
+    if not s or ' ' in s:
+        return None
+    path = ''
+    if '://' in s:
+        s = s.split('://', 1)[1]
+    if '/' in s:
+        s, rest = s.split('/', 1)
+        path = '/' + rest.strip('/')
+        if path == '/':
+            path = ''
+    s = s.split('?')[0].split('#')[0].split(':')[0].rstrip('.')
+    wildcard = s.startswith('*.')
+    host = s[2:] if wildcard else s
+    if not DOMAIN_RE.match(host):
+        return None
+    return {'host': host, 'wildcard': wildcard, 'path': path}
+
+
+def bb_parse_scope(text):
+    """نص نطاق متعدد الأسطر/الفواصل → (entries, أسطر مرفوضة)."""
+    entries, bad = [], []
+    for raw in re.split(r'[\n,;]+', text or ''):
+        raw = raw.strip()
+        if not raw or raw in ('مفيش', 'لا', 'none', '-'):
+            continue
+        e = bb_parse_scope_entry(raw)
+        if e is None:
+            bad.append(raw)
+        elif e not in entries:
+            entries.append(e)
+    return entries, bad
+
+
+def bb_entry_label(e):
+    return ('*.' if e.get('wildcard') else '') + e['host'] + (e.get('path') or '')
+
+
+def bb_parse_target(raw):
+    """هدف فحص → (host, path) أو (None, ''). مش بنشيل www —
+    www.example.com وexample.com أصلين مختلفين في النطاق."""
+    s = (raw or '').strip().lower()
+    if not s or ' ' in s:
+        return None, ''
+    path = ''
+    if '://' in s:
+        s = s.split('://', 1)[1]
+    if '/' in s:
+        s, rest = s.split('/', 1)
+        path = '/' + rest
+    host = s.split('?')[0].split('#')[0].split(':')[0].rstrip('.')
+    if not DOMAIN_RE.match(host):
+        return None, ''
+    return host, path
+
+
+def _bb_entry_matches(entry, host, path):
+    if entry.get('wildcard'):
+        if not host.endswith('.' + entry['host']):
+            return False
+    elif host != entry['host']:
+        return False
+    ep = entry.get('path') or ''
+    if ep and not (path or '/').startswith(ep):
+        return False
+    return True
+
+
+def bb_scope_verdict(program, raw_target):
+    """(مسموح؟, سبب بالمصري, host). الممنوع ليه أولوية مطلقة
+    على المسموح، واللي مش متطابق مع أي سطر مسموح مرفوض —
+    fail-closed دايمًا."""
+    host, path = bb_parse_target(raw_target)
+    if not host:
+        return False, 'الهدف مش سليم — اكتبه دومين أو رابط كامل.', None
+    for e in program.get('out_scope') or []:
+        if _bb_entry_matches(e, host, path):
+            return False, ('🛑 %s في قائمة الممنوع (Out of Scope) '
+                           'بتاعة البرنامج — الفحص مرفوض.' % host), host
+    for e in program.get('in_scope') or []:
+        if _bb_entry_matches(e, host, path):
+            return True, '', host
+    return False, ('🛑 %s مش داخل نطاق البرنامج المسجل — الفحص '
+                   'مرفوض. لو البرنامج ضافه فعلًا، حدّث نطاق '
+                   'البرنامج هنا الأول (وهتحتاج إقرار جديد).' % host), host
+
+
+def bb_scope_hosts_for(program, target_host):
+    """الهوستات الملموسة داخل النطاق اللي تحت الهدف — دي اللي
+    بتتسافر في hosts (قيد الـ workflow: نطاقات فرعية من DOMAIN
+    بس) وبتعدي على توقيع sig2 زي أي hosts معتمدة."""
+    out = []
+    for e in program.get('in_scope') or []:
+        h = e['host']
+        if e.get('wildcard') or h == target_host:
+            continue
+        if h.endswith('.' + target_host) and h not in out:
+            # هوست ممنوع صراحة ما بيتسافرش حتى لو تحت الهدف
+            if any(_bb_entry_matches(o, h, '') for o in
+                   program.get('out_scope') or []):
+                continue
+            out.append(h)
+    return sorted(out)
+
+
+def bb_profile_for(program, requested=None):
+    """بروفايل الفحص مع احترام حد معدل البرنامج: حد منخفض
+    بيفرض البروفايل السريع، والعميق ما بيشتغلش مع أي حد معدل
+    مسجل — قواعد البرنامج فوق رغبة السرعة."""
+    rate = program.get('rate_limit') or 0
+    prof = requested if requested in PROFILE_AR else 'standard'
+    if rate and rate <= 30:
+        return 'fast'
+    if rate and prof == 'deep':
+        return 'standard'
+    return prof
+
+
+# ------------------------------------------------------- البرامج --
+def _bb_program_row(row):
+    if not row:
+        return None
+    keys = ('id', 'user_id', 'name', 'platform', 'in_scope',
+            'out_scope', 'rules', 'reward', 'rate_limit',
+            'attested', 'created', 'updated')
+    p = dict(zip(keys, row))
+    for k in ('in_scope', 'out_scope'):
+        try:
+            p[k] = json.loads(p[k] or '[]')
+        except Exception:
+            p[k] = []
+    return p
+
+
+def bb_create_program(user_id, name, platform, in_scope, out_scope,
+                      rules, reward, rate_limit):
+    now = int(time.time())
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'INSERT INTO bb_programs(user_id,name,platform,in_scope,'
+            'out_scope,rules,reward,rate_limit,attested,created,'
+            'updated) VALUES(?,?,?,?,?,?,?,?,0,?,?)',
+            (user_id, name, platform, json.dumps(in_scope),
+             json.dumps(out_scope), rules or '', reward,
+             int(rate_limit or 0), now, now))
+        pid = cur.lastrowid
+        conn.commit()
+        conn.close()
+    return pid
+
+
+def bb_update_program(pid, user_id, name, platform, in_scope,
+                      out_scope, rules, reward, rate_limit):
+    """تحديث برنامج. تغيير النطاق (مسموح/ممنوع) بيصفّر الإقرار
+    — إقرار جديد على النطاق الجديد قبل أي فحص تاني."""
+    old = bb_get_program(pid, user_id)
+    if not old:
+        return False
+    scope_changed = (old['in_scope'] != in_scope
+                     or old['out_scope'] != out_scope)
+    with _db_lock:
+        conn = db()
+        conn.execute(
+            'UPDATE bb_programs SET name=?,platform=?,in_scope=?,'
+            'out_scope=?,rules=?,reward=?,rate_limit=?,'
+            'attested=CASE WHEN ? THEN 0 ELSE attested END,'
+            'updated=? WHERE id=? AND user_id=?',
+            (name, platform, json.dumps(in_scope),
+             json.dumps(out_scope), rules or '', reward,
+             int(rate_limit or 0), 1 if scope_changed else 0,
+             int(time.time()), pid, user_id))
+        conn.commit()
+        conn.close()
+    return True
+
+
+def bb_get_program(pid, user_id):
+    with _db_lock:
+        conn = db()
+        row = conn.execute(
+            'SELECT id,user_id,name,platform,in_scope,out_scope,'
+            'rules,reward,rate_limit,attested,created,updated '
+            'FROM bb_programs WHERE id=? AND user_id=?',
+            (pid, user_id)).fetchone()
+        conn.close()
+    return _bb_program_row(row)
+
+
+def bb_list_programs(user_id):
+    with _db_lock:
+        conn = db()
+        rows = conn.execute(
+            'SELECT id,user_id,name,platform,in_scope,out_scope,'
+            'rules,reward,rate_limit,attested,created,updated '
+            'FROM bb_programs WHERE user_id=? ORDER BY id',
+            (user_id,)).fetchall()
+        conn.close()
+    return [_bb_program_row(r) for r in rows]
+
+
+def bb_delete_program(pid, user_id):
+    with _db_lock:
+        conn = db()
+        for tbl in ('bb_reports', 'bb_findings', 'bb_scans'):
+            conn.execute('DELETE FROM %s WHERE program_id=? AND '
+                         'user_id=?' % tbl, (pid, user_id))
+        cur = conn.execute('DELETE FROM bb_programs WHERE id=? AND '
+                           'user_id=?', (pid, user_id))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
+def bb_attest_program(pid, user_id):
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'UPDATE bb_programs SET attested=?,updated=? WHERE '
+            'id=? AND user_id=?',
+            (int(time.time()), int(time.time()), pid, user_id))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
+def bb_can_scan(program):
+    return bool(program and program.get('attested'))
+
+
+# ------------------------------------------------- الفحص المقيّد --
+def bb_active_scan(program_id, user_id):
+    """فحص Bug Bounty شغال لنفس البرنامج؟ التوازي = ١ دايمًا
+    احترامًا لقواعد المعدل بتاعة البرامج."""
+    with _db_lock:
+        conn = db()
+        row = conn.execute(
+            'SELECT s.job_id FROM bb_scans s JOIN jobs j '
+            'ON j.id=s.job_id WHERE s.program_id=? AND '
+            's.user_id=? AND j.status=? ORDER BY s.id DESC',
+            (program_id, user_id, 'dispatched')).fetchone()
+        conn.close()
+    return row[0] if row else None
+
+
+def bb_start_scan(chat_id, user_id, program, raw_target,
+                  requested_profile=None):
+    """بوابات الفحص بالترتيب: إقرار مشاركة ← نطاق (fail-closed)
+    ← حارس SSRF ← توازي واحد ← إرسال بنفس pipeline الشامل."""
+    if not bb_can_scan(program):
+        send(chat_id, '🛑 البرنامج «%s» لسه من غير إقرار مشاركة. '
+                      'أقرّ الأول إنك مشارك فيه وملتزم بقواعده، '
+                      'وبعدين الفحص يشتغل.' % program['name'],
+             kb([[btn('✅ أنا مشارك في البرنامج ده وملتزم بقواعده',
+                       'bb:attest:%d' % program['id'])],
+                 [btn('⬅️ رجوع للبرنامج', 'bb:prog:%d' % program['id'])]]))
+        return None
+    ok, why, host = bb_scope_verdict(program, raw_target)
+    if not ok:
+        send(chat_id, why, bb_program_kb(program))
+        return None
+    reason = guard_block_reason(host)
+    if reason:
+        send(chat_id, '🛡️ ' + reason, bb_program_kb(program))
+        return None
+    active = bb_active_scan(program['id'], user_id)
+    if active:
+        send(chat_id, '⏳ فيه فحص Bug Bounty شغال أصلًا للبرنامج '
+                      'ده (شغلانة #%d) — التوازي واحد احترامًا '
+                      'لقواعد المعدل. استنى يخلص.' % active,
+             bb_program_kb(program))
+        return None
+    prof = bb_profile_for(program, requested_profile)
+    hosts = bb_scope_hosts_for(program, host)
+    jid, err = dispatch('full', host, chat_id, user_id, profile=prof,
+                        extra_hosts=hosts)
+    if err:
+        send(chat_id, '⚠️ ' + err, bb_program_kb(program))
+        return None
+    with _db_lock:
+        conn = db()
+        conn.execute(
+            'INSERT INTO bb_scans(program_id,user_id,job_id,target,'
+            'profile,ingested,created) VALUES(?,?,?,?,?,0,?)',
+            (program['id'], user_id, jid, host, prof,
+             int(time.time())))
+        conn.commit()
+        conn.close()
+    send(chat_id, ('🚀 اتشغل فحص Bug Bounty رقم %d على %s '
+                   '(برنامج «%s» — %s، بروفايل %s).\n'
+                   'النتيجة العامة هتوصلك زي أي فحص شامل، ونتائج '
+                   'النطاق هتتجمع في صندوق نتائج البرنامج أول ما '
+                   'يخلص.' % (jid, host, program['name'],
+                               BB_PLATFORMS.get(program['platform'],
+                                                program['platform']),
+                               PROFILE_AR[prof])),
+         bb_program_kb(program))
+    return jid
+
+
+# ------------------------------------------------ صندوق النتائج --
+def _bb_finding_host(f):
+    for key in ('asset_url', 'target'):
+        host, _p = bb_parse_target(f.get(key) or '')
+        if host:
+            return host
+    return None
+
+
+def bb_ingest_findings(program, findings, now=None):
+    """إدخال نتائج تشغيلة لصندوق البرنامج: داخل النطاق بس
+    (Out of Scope مرجع ومش بيدخل)، dedup بمفتاح هوية النتيجة
+    عبر التشغيلات، والجديد بيتميّز is_new. بيرجع (جديد، متكرر،
+    مستبعد). قيم الأسرار مش موجودة في الأدلة أصلًا (v80.5)."""
+    now = now or int(time.time())
+    new_n = seen_n = skipped = 0
+    with _db_lock:
+        conn = db()
+        for f in findings or []:
+            if not isinstance(f, dict):
+                continue
+            if (f.get('status') or '') == 'Out of Scope':
+                skipped += 1
+                continue
+            host = _bb_finding_host(f)
+            ok, _why, _h = bb_scope_verdict(program, host or '')
+            if not ok:
+                skipped += 1
+                continue
+            fkey = '|'.join(diff_finding_key(f))
+            cur = conn.execute(
+                'SELECT id FROM bb_findings WHERE program_id=? AND '
+                'fkey=?', (program['id'], fkey)).fetchone()
+            if cur:
+                conn.execute(
+                    'UPDATE bb_findings SET last_seen=?,'
+                    'seen_count=seen_count+1,severity=?,'
+                    'confidence=?,status=?,cvss=?,evidence=? '
+                    'WHERE id=?',
+                    (now, f.get('severity') or '',
+                     f.get('confidence') or '', f.get('status') or '',
+                     float(f.get('cvss') or 0),
+                     (f.get('evidence') or '')[:500], cur[0]))
+                seen_n += 1
+            else:
+                conn.execute(
+                    'INSERT INTO bb_findings(program_id,user_id,'
+                    'fkey,title,target,severity,confidence,status,'
+                    'cvss,evidence,tools,is_new,first_seen,'
+                    'last_seen,seen_count) '
+                    'VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,1)',
+                    (program['id'], program['user_id'], fkey,
+                     (f.get('title') or '')[:300],
+                     (f.get('target') or host)[:300],
+                     f.get('severity') or '',
+                     f.get('confidence') or '',
+                     f.get('status') or '',
+                     float(f.get('cvss') or 0),
+                     (f.get('evidence') or '')[:500],
+                     ', '.join(str(t) for t in (f.get('tools') or [])),
+                     now, now))
+                new_n += 1
+        conn.commit()
+        conn.close()
+    return new_n, seen_n, skipped
+
+
+def bb_list_findings(program_id, user_id, limit=200):
+    with _db_lock:
+        conn = db()
+        rows = conn.execute(
+            'SELECT id,title,target,severity,confidence,status,'
+            'cvss,is_new,seen_count,first_seen,last_seen '
+            'FROM bb_findings WHERE program_id=? AND user_id=?',
+            (program_id, user_id)).fetchall()
+        conn.close()
+    keys = ('id', 'title', 'target', 'severity', 'confidence',
+            'status', 'cvss', 'is_new', 'seen_count', 'first_seen',
+            'last_seen')
+    out = [dict(zip(keys, r)) for r in rows]
+    out.sort(key=lambda f: (-DIFF_SEV_RANK.get(f['severity'], 0),
+                            -(f['cvss'] or 0), f['id']))
+    return out[:limit]
+
+
+def bb_get_finding(fid, user_id):
+    with _db_lock:
+        conn = db()
+        row = conn.execute(
+            'SELECT id,program_id,title,target,severity,confidence,'
+            'status,cvss,evidence,tools,is_new,seen_count,'
+            'first_seen,last_seen FROM bb_findings WHERE id=? AND '
+            'user_id=?', (fid, user_id)).fetchone()
+        conn.close()
+    if not row:
+        return None
+    keys = ('id', 'program_id', 'title', 'target', 'severity',
+            'confidence', 'status', 'cvss', 'evidence', 'tools',
+            'is_new', 'seen_count', 'first_seen', 'last_seen')
+    return dict(zip(keys, row))
+
+
+def bb_mark_seen(fid, user_id):
+    with _db_lock:
+        conn = db()
+        conn.execute('UPDATE bb_findings SET is_new=0 WHERE id=? '
+                     'AND user_id=?', (fid, user_id))
+        conn.commit()
+        conn.close()
+
+
+def maybe_bb_ingest(job, rid):
+    """بعد اكتمال شغلانة: لو هي فحص Bug Bounty، اجمع نتائج
+    النطاق في صندوق البرنامج وبلّغ. صامت تمامًا عند أي فشل —
+    ممنوع يعطّل مسار إكمال الشغلانة."""
+    try:
+        jid, user_id, chat_id = job[0], job[1], job[2]
+        with _db_lock:
+            conn = db()
+            row = conn.execute(
+                'SELECT id,program_id FROM bb_scans WHERE job_id=? '
+                'AND user_id=? AND ingested=0', (jid, user_id)).fetchone()
+            conn.close()
+        if not row:
+            return
+        scan_id, pid = row
+        program = bb_get_program(pid, user_id)
+        if not program:
+            return
+        fj = run_files(rid).get('findings_json') or {}
+        findings = fj.get('findings') if isinstance(fj, dict) else None
+        if not isinstance(findings, list):
+            return
+        new_n, seen_n, skipped = bb_ingest_findings(program, findings)
+        with _db_lock:
+            conn = db()
+            conn.execute('UPDATE bb_scans SET ingested=1 WHERE id=?',
+                         (scan_id,))
+            conn.commit()
+            conn.close()
+        send(chat_id,
+             '🐛 صندوق نتائج «%s» اتحدّث: %d نتيجة جديدة، %d '
+             'شفتها قبل كده، %d مرجع بره النطاق اتستبعد.\n'
+             'افتح الصندوق من /bugbounty وراجع الجديد الأول — '
+             'واتحقق يدويًا قبل أي تقرير.'
+             % (program['name'], new_n, seen_n, skipped),
+             kb([[btn('📥 صندوق نتائج البرنامج',
+                       'bb:inbox:%d' % pid)]]))
+    except Exception:
+        pass
+
+
+# ------------------------------------------------- مسودة التقرير --
+def _bb_redact(text):
+    """تنقية دفاعية للأدلة قبل ما تدخل مسودة التقرير: أي قيمة
+    شبه سر (key=value طويل أو توكن طويل) بتتقنّع. أدلة v80.5
+    أصلًا من غير قيم أسرار — دي طبقة أمان إضافية."""
+    t = text or ''
+    t = re.sub(r'(?i)(api[_-]?key|secret|token|password|passwd|'
+               r'authorization)\s*[:=]\s*\S+', r'\1=[REDACTED]', t)
+    t = re.sub(r'\b[A-Za-z0-9_\-]{32,}\b', '[REDACTED]', t)
+    return t
+
+
+def bb_report_draft(program, finding):
+    """مسودة تقرير إنجليزي بصيغة HackerOne من نتيجة واحدة.
+    قالب صادق: اللي البوت يعرفه من الدليل مكتوب، واللي محتاج
+    تحقق يدوي متعلم [VERIFY] — مفيش ادعاءات متخيّلة."""
+    sev = BB_SEV_EN.get(finding.get('severity'), 'Informational')
+    cvss = finding.get('cvss') or 0
+    title = (finding.get('title') or 'Security finding').strip()
+    target = finding.get('target') or ''
+    evidence = _bb_redact(finding.get('evidence') or '')
+    tools = finding.get('tools') or 'automated assessment'
+    conf = finding.get('confidence') or 'not stated'
+    status = finding.get('status') or 'not stated'
+    lines = [
+        '# %s' % title,
+        '',
+        '**Asset:** %s' % target,
+        '**Program:** %s (%s)' % (
+            program['name'],
+            BB_PLATFORMS.get(program['platform'], program['platform'])),
+        '**Suggested severity:** %s%s' % (
+            sev, (' (CVSS %.1f)' % cvss) if cvss else ''),
+        '**Scanner status / confidence:** %s / %s' % (status, conf),
+        '',
+        '## Summary',
+        'Automated assessment (%s) reported the following on an '
+        'in-scope asset:' % tools,
+        '',
+        '> %s' % (evidence or title),
+        '',
+        '## Steps to reproduce',
+        '1. [VERIFY MANUALLY] Reproduce the observation above on '
+        '%s with the minimum testing necessary.' % target,
+        '2. [VERIFY] Confirm the behavior is not intended '
+        'functionality and is within the program scope and rules.',
+        '3. [ATTACH] Add your own screenshots / request-response '
+        'evidence here. Do not include real user data.',
+        '',
+        '## Impact',
+        '[DESCRIBE] Explain the concrete security impact you '
+        'verified manually — who is affected and what an attacker '
+        'could realistically do. Do not claim impact you did not '
+        'demonstrate.',
+        '',
+        '## Remediation',
+        '[SUGGEST] State the fix you recommend (configuration, '
+        'header, access control, patch, etc.).',
+        '',
+        '---',
+        'Draft generated by Dark Assessment (assessment/recon '
+        'only). Reviewed and verified manually by the reporter '
+        'before submission.',
+    ]
+    return '\n'.join(lines)
+
+
+def bb_create_report(user_id, program, finding):
+    body = bb_report_draft(program, finding)
+    now = int(time.time())
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'INSERT INTO bb_reports(finding_id,program_id,user_id,'
+            'title,body,status,bounty,currency,platform_ref,created,'
+            'submitted_at,updated) VALUES(?,?,?,?,?,?,NULL,?,?,?,'
+            'NULL,?)',
+            (finding['id'], program['id'], user_id,
+             (finding.get('title') or '')[:300], body, 'draft',
+             'USD', '', now, now))
+        rid = cur.lastrowid
+        conn.commit()
+        conn.close()
+    return rid, body
+
+
+def bb_get_report(rid, user_id):
+    with _db_lock:
+        conn = db()
+        row = conn.execute(
+            'SELECT id,finding_id,program_id,title,body,status,'
+            'bounty,currency,platform_ref,created,submitted_at,'
+            'updated FROM bb_reports WHERE id=? AND user_id=?',
+            (rid, user_id)).fetchone()
+        conn.close()
+    if not row:
+        return None
+    keys = ('id', 'finding_id', 'program_id', 'title', 'body',
+            'status', 'bounty', 'currency', 'platform_ref',
+            'created', 'submitted_at', 'updated')
+    return dict(zip(keys, row))
+
+
+def bb_list_reports(user_id, program_id=None):
+    with _db_lock:
+        conn = db()
+        if program_id:
+            rows = conn.execute(
+                'SELECT id,finding_id,program_id,title,status,'
+                'bounty,currency,platform_ref,created,submitted_at '
+                'FROM bb_reports WHERE user_id=? AND program_id=? '
+                'ORDER BY id DESC', (user_id, program_id)).fetchall()
+        else:
+            rows = conn.execute(
+                'SELECT id,finding_id,program_id,title,status,'
+                'bounty,currency,platform_ref,created,submitted_at '
+                'FROM bb_reports WHERE user_id=? ORDER BY id DESC',
+                (user_id,)).fetchall()
+        conn.close()
+    keys = ('id', 'finding_id', 'program_id', 'title', 'status',
+            'bounty', 'currency', 'platform_ref', 'created',
+            'submitted_at')
+    return [dict(zip(keys, r)) for r in rows]
+
+
+def bb_set_report_status(rid, user_id, status):
+    if status not in BB_REPORT_STATUS:
+        return False
+    now = int(time.time())
+    with _db_lock:
+        conn = db()
+        if status == 'submitted':
+            cur = conn.execute(
+                'UPDATE bb_reports SET status=?,submitted_at=?,'
+                'updated=? WHERE id=? AND user_id=?',
+                (status, now, now, rid, user_id))
+        else:
+            cur = conn.execute(
+                'UPDATE bb_reports SET status=?,updated=? WHERE '
+                'id=? AND user_id=?', (status, now, rid, user_id))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
+def bb_set_report_bounty(rid, user_id, amount, currency='USD'):
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'UPDATE bb_reports SET bounty=?,currency=?,updated=? '
+            'WHERE id=? AND user_id=?',
+            (float(amount), currency, int(time.time()), rid, user_id))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
+def bb_set_report_ref(rid, user_id, ref):
+    with _db_lock:
+        conn = db()
+        cur = conn.execute(
+            'UPDATE bb_reports SET platform_ref=?,updated=? WHERE '
+            'id=? AND user_id=?',
+            ((ref or '')[:300], int(time.time()), rid, user_id))
+        conn.commit()
+        ok = cur.rowcount == 1
+        conn.close()
+    return ok
+
+
+def bb_stats(user_id):
+    reports = bb_list_reports(user_id)
+    by_status = {s: 0 for s in BB_REPORT_STATUS}
+    total_bounty = 0.0
+    for r in reports:
+        by_status[r['status']] = by_status.get(r['status'], 0) + 1
+        if r['status'] == 'paid' and r['bounty']:
+            total_bounty += float(r['bounty'])
+    return {'programs': len(bb_list_programs(user_id)),
+            'reports': len(reports), 'by_status': by_status,
+            'total_bounty': total_bounty}
+
+
+# -------------------------------------------------------- الواجهة --
+def bb_home_kb():
+    return kb([[btn('📋 برامجي', 'bb:programs'),
+                btn('➕ برنامج جديد', 'bb:add')],
+               [btn('📊 إحصائياتي', 'bb:stats'),
+                btn('🧭 ابدأ من هنا', 'bb:guide')],
+               [btn('🏠 الرئيسية', 'nv:home')]])
+
+
+def bb_home_text(user_id):
+    st = bb_stats(user_id)
+    return ('🐛 Bug Bounty\n\n'
+            'برامجك: %d — تقاريرك: %d — إجمالي مكافآت مدفوعة: '
+            '%.0f USD\n\n'
+            'كل الشغل هنا: سجّل البرنامج بنطاقه، أقرّ بالمشاركة، '
+            'افحص داخل النطاق بس، راجع صندوق النتائج، جهّز مسودة '
+            'التقرير، وتتبّع حالته لحد الدفع.\n'
+            'البوت ما بيبعتش تقارير لأي منصة — الإرسال عليك بعد '
+            'التحقق اليدوي.'
+            % (st['programs'], st['reports'], st['total_bounty']))
+
+
+def bb_program_kb(program):
+    pid = program['id']
+    rows = [[btn('🚀 فحص داخل النطاق', 'bb:scan:%d' % pid),
+             btn('📥 صندوق النتائج', 'bb:inbox:%d' % pid)],
+            [btn('📄 تقارير البرنامج', 'bb:reports:%d' % pid),
+             btn('✏️ تعديل البرنامج', 'bb:edit:%d' % pid)]]
+    if not program.get('attested'):
+        rows.append([btn('✅ أنا مشارك في البرنامج ده وملتزم بقواعده',
+                         'bb:attest:%d' % pid)])
+    rows.append([btn('🗑️ حذف البرنامج', 'bb:del:%d' % pid),
+                 btn('⬅️ برامجي', 'bb:programs')])
+    return kb(rows)
+
+
+def bb_program_text(program):
+    lines = ['🐛 برنامج «%s»' % program['name'],
+             'المنصة: %s — %s' % (
+                 BB_PLATFORMS.get(program['platform'],
+                                  program['platform']),
+                 BB_REWARD_AR.get(program['reward'], program['reward'])),
+             'الإقرار: %s' % ('✅ مقدّم' if program.get('attested')
+                              else '❌ لسه — مفيش فحص من غيره'),
+             'حد المعدل: %s' % (
+                 ('%d طلب/دقيقة' % program['rate_limit'])
+                 if program.get('rate_limit') else 'مش مسجل'),
+             '',
+             '🎯 داخل النطاق:']
+    lines += ['• %s' % bb_entry_label(e)
+              for e in program.get('in_scope') or []]
+    lines.append('')
+    lines.append('🚫 خارج النطاق:')
+    out = program.get('out_scope') or []
+    lines += (['• %s' % bb_entry_label(e) for e in out]
+              if out else ['• (مفيش)'])
+    if program.get('rules'):
+        lines += ['', '📜 قواعد البرنامج:', program['rules'][:800]]
+    return '\n'.join(lines)
+
+
+def bb_show_home(chat_id, user_id, msg_id=None):
+    sessions.pop(user_id, None)
+    if msg_id:
+        edit(chat_id, msg_id, bb_home_text(user_id), bb_home_kb())
+    else:
+        send(chat_id, bb_home_text(user_id), bb_home_kb())
+
+
+def bb_show_programs(chat_id, user_id, msg_id=None):
+    programs = bb_list_programs(user_id)
+    if not programs:
+        text = ('📋 لسه مفيش برامج مسجلة.\n'
+                'دوس «➕ برنامج جديد» وسجّل أول برنامج بنطاقه زي '
+                'ما هو مكتوب في صفحته على المنصة.')
+        rows = [[btn('➕ برنامج جديد', 'bb:add')],
+                [btn('⬅️ Bug Bounty', 'bb:home')]]
+    else:
+        text = '📋 برامجك (%d) — اختار برنامج:' % len(programs)
+        rows = [[btn('%s %s (%s)' % (
+            '✅' if p.get('attested') else '⏳', p['name'],
+            BB_PLATFORMS.get(p['platform'], p['platform'])),
+            'bb:prog:%d' % p['id'])] for p in programs]
+        rows.append([btn('➕ برنامج جديد', 'bb:add'),
+                     btn('⬅️ Bug Bounty', 'bb:home')])
+    if msg_id:
+        edit(chat_id, msg_id, text, kb(rows))
+    else:
+        send(chat_id, text, kb(rows))
+
+
+def bb_show_program(chat_id, user_id, pid, msg_id=None):
+    program = bb_get_program(pid, user_id)
+    if not program:
+        send(chat_id, 'البرنامج ده مش موجود.')
+        return
+    if msg_id:
+        edit(chat_id, msg_id, bb_program_text(program),
+             bb_program_kb(program))
+    else:
+        send(chat_id, bb_program_text(program), bb_program_kb(program))
+
+
+def bb_show_inbox(chat_id, user_id, pid, page=0, msg_id=None):
+    program = bb_get_program(pid, user_id)
+    if not program:
+        send(chat_id, 'البرنامج ده مش موجود.')
+        return
+    findings = bb_list_findings(pid, user_id)
+    if not findings:
+        text = ('📥 صندوق نتائج «%s» فاضي لسه.\n'
+                'شغّل فحص داخل النطاق ونتائجه هتتجمع هنا مرتبة '
+                'من الأشد خطورة.' % program['name'])
+        rows = [[btn('🚀 فحص داخل النطاق', 'bb:scan:%d' % pid)],
+                [btn('⬅️ البرنامج', 'bb:prog:%d' % pid)]]
+    else:
+        pages = (len(findings) + BB_PAGE - 1) // BB_PAGE
+        page = max(0, min(page, pages - 1))
+        chunk = findings[page * BB_PAGE:(page + 1) * BB_PAGE]
+        new_n = sum(1 for f in findings if f['is_new'])
+        lines = ['📥 صندوق نتائج «%s» — %d نتيجة (%d جديدة) — '
+                 'صفحة %d/%d' % (program['name'], len(findings),
+                                  new_n, page + 1, pages),
+                 'مرتبة من الأشد خطورة. دوس على نتيجة لتفاصيلها '
+                 'ومسودة تقريرها.']
+        rows = []
+        for f in chunk:
+            mark = '🆕 ' if f['is_new'] else ''
+            label = '%s[%s] %s' % (mark, f['severity'] or '؟',
+                                   (f['title'] or '')[:48])
+            rows.append([btn(label, 'bb:f:%d' % f['id'])])
+        nav = []
+        if page > 0:
+            nav.append(btn('⬅️ اللي قبلها',
+                           'bb:inbox:%d:%d' % (pid, page - 1)))
+        if page < pages - 1:
+            nav.append(btn('اللي بعدها ➡️',
+                           'bb:inbox:%d:%d' % (pid, page + 1)))
+        if nav:
+            rows.append(nav)
+        rows.append([btn('⬅️ البرنامج', 'bb:prog:%d' % pid)])
+        text = '\n'.join(lines)
+    if msg_id:
+        edit(chat_id, msg_id, text, kb(rows))
+    else:
+        send(chat_id, text, kb(rows))
+
+
+def bb_show_finding(chat_id, user_id, fid, msg_id=None):
+    f = bb_get_finding(fid, user_id)
+    if not f:
+        send(chat_id, 'النتيجة دي مش موجودة.')
+        return
+    bb_mark_seen(fid, user_id)
+    lines = ['🔎 %s' % f['title'],
+             'الهدف: %s' % f['target'],
+             'الخطورة: %s (CVSS %.1f) — الثقة: %s — الحالة: %s'
+             % (f['severity'] or '؟', f['cvss'] or 0,
+                f['confidence'] or 'مش مذكورة', f['status'] or '؟'),
+             'الأدوات: %s — ظهرت %d مرة' % (f['tools'] or '؟',
+                                             f['seen_count']),
+             '',
+             'الدليل (من غير قيم أسرار):',
+             _bb_redact(f['evidence'] or '—')[:900],
+             '',
+             '⚠️ قبل أي تقرير: اتحقق بنفسك يدويًا بأقل اختبار '
+             'ممكن. النتيجة الآلية مش إثبات لوحدها.']
+    rows = [[btn('📄 جهّز مسودة تقرير', 'bb:rep:%d' % fid)],
+            [btn('⬅️ صندوق النتائج', 'bb:inbox:%d' % f['program_id'])]]
+    if msg_id:
+        edit(chat_id, msg_id, '\n'.join(lines), kb(rows))
+    else:
+        send(chat_id, '\n'.join(lines), kb(rows))
+
+
+def bb_report_kb(report):
+    rid = report['id']
+    rows = []
+    nxt = {'draft': [('📤 علّمها اتبعتت', 'submitted')],
+           'submitted': [('🔎 في الفرز', 'triaged'),
+                         ('✅ اتقبلت', 'accepted'),
+                         ('♻️ مكررة', 'duplicate'),
+                         ('ℹ️ معلوماتية', 'informative')],
+           'triaged': [('✅ اتقبلت', 'accepted'),
+                       ('♻️ مكررة', 'duplicate'),
+                       ('ℹ️ معلوماتية', 'informative')],
+           'accepted': [('💰 اتدفعت', 'paid')],
+           'duplicate': [], 'informative': [], 'paid': []}
+    btns = [btn(t, 'bb:rst:%d:%s' % (rid, s))
+            for t, s in nxt.get(report['status'], [])]
+    for i in range(0, len(btns), 2):
+        rows.append(btns[i:i + 2])
+    rows.append([btn('💵 سجّل مبلغ المكافأة', 'bb:bounty:%d' % rid),
+                 btn('🔗 سجّل رابط/رقم التقرير', 'bb:ref:%d' % rid)])
+    rows.append([btn('⬅️ تقارير البرنامج',
+                     'bb:reports:%d' % report['program_id'])])
+    return kb(rows)
+
+
+def bb_report_text(report):
+    lines = ['📄 تقرير #%d — %s' % (report['id'], report['title']),
+             'الحالة: %s' % BB_REPORT_STATUS_AR.get(report['status'],
+                                                    report['status'])]
+    if report.get('bounty'):
+        lines.append('المكافأة: %.0f %s' % (report['bounty'],
+                                             report['currency']))
+    if report.get('platform_ref'):
+        lines.append('مرجع المنصة: %s' % report['platform_ref'])
+    if report.get('submitted_at'):
+        lines.append('اتبعت: %s' % time.strftime(
+            '%Y-%m-%d', time.localtime(report['submitted_at'])))
+    return '\n'.join(lines)
+
+
+def bb_show_reports(chat_id, user_id, pid, msg_id=None):
+    program = bb_get_program(pid, user_id)
+    if not program:
+        send(chat_id, 'البرنامج ده مش موجود.')
+        return
+    reports = bb_list_reports(user_id, pid)
+    if not reports:
+        text = ('📄 لسه مفيش تقارير للبرنامج ده.\n'
+                'جهّز مسودة من أي نتيجة في صندوق النتائج.')
+        rows = [[btn('📥 صندوق النتائج', 'bb:inbox:%d' % pid)],
+                [btn('⬅️ البرنامج', 'bb:prog:%d' % pid)]]
+    else:
+        text = '📄 تقارير «%s» (%d):' % (program['name'], len(reports))
+        rows = [[btn('%s %s' % (
+            BB_REPORT_STATUS_AR.get(r['status'], r['status']),
+            (r['title'] or '')[:44]), 'bb:r:%d' % r['id'])]
+            for r in reports[:30]]
+        rows.append([btn('⬅️ البرنامج', 'bb:prog:%d' % pid)])
+    if msg_id:
+        edit(chat_id, msg_id, text, kb(rows))
+    else:
+        send(chat_id, text, kb(rows))
+
+
+def bb_show_stats(chat_id, user_id, msg_id=None):
+    st = bb_stats(user_id)
+    lines = ['📊 إحصائيات Bug Bounty',
+             'البرامج المسجلة: %d' % st['programs'],
+             'التقارير كلها: %d' % st['reports']]
+    for s in BB_REPORT_STATUS:
+        if st['by_status'].get(s):
+            lines.append('%s: %d' % (BB_REPORT_STATUS_AR[s],
+                                     st['by_status'][s]))
+    lines.append('إجمالي مكافآت مدفوعة: %.0f USD'
+                 % st['total_bounty'])
+    rows = [[btn('⬅️ Bug Bounty', 'bb:home')]]
+    if msg_id:
+        edit(chat_id, msg_id, '\n'.join(lines), kb(rows))
+    else:
+        send(chat_id, '\n'.join(lines), kb(rows))
+
+
+# ------------------------------------------- معالج إضافة/تعديل --
+def bb_start_wizard(chat_id, user_id, pid=None):
+    sess = {'await': 'bb_name', 'bb': {'pid': pid}}
+    if pid:
+        program = bb_get_program(pid, user_id)
+        if not program:
+            send(chat_id, 'البرنامج ده مش موجود.')
+            return
+        sess['bb']['old'] = program
+        send(chat_id, '✏️ تعديل برنامج «%s».\nابعت الاسم الجديد '
+                      '(أو نفس الاسم للإبقاء عليه):' % program['name'],
+             input_kb())
+    else:
+        send(chat_id, '➕ برنامج Bug Bounty جديد.\n'
+                      'ابعت اسم البرنامج زي ما هو على المنصة:',
+             input_kb())
+    sessions[user_id] = sess
+
+
+def _bb_wizard_platform(chat_id, user_id):
+    rows = [[btn(BB_PLATFORMS[k], 'bb:plat:' + k)]
+            for k in ('hackerone', 'bugcrowd', 'intigriti', 'other')]
+    rows.append([btn('❌ إلغاء', 'cx')])
+    send(chat_id, 'البرنامج ده على منصة إيه؟', kb(rows))
+
+
+def _bb_wizard_finish(chat_id, user_id):
+    sess = sessions.pop(user_id, {}) or {}
+    d = sess.get('bb') or {}
+    if d.get('pid'):
+        ok = bb_update_program(d['pid'], user_id, d['name'],
+                               d['platform'], d['in_scope'],
+                               d['out_scope'], d.get('rules', ''),
+                               d['reward'], d.get('rate_limit', 0))
+        pid = d['pid']
+        if not ok:
+            send(chat_id, 'التعديل ما تمش — البرنامج مش موجود.')
+            return
+        program = bb_get_program(pid, user_id)
+        note = ('\n⚠️ النطاق اتغير فالإقرار اتصفّر — أقرّ من '
+                'جديد قبل أي فحص.' if not program.get('attested')
+                else '')
+        send(chat_id, '✅ اتعدّل البرنامج.%s' % note)
+    else:
+        pid = bb_create_program(user_id, d['name'], d['platform'],
+                                d['in_scope'], d['out_scope'],
+                                d.get('rules', ''), d['reward'],
+                                d.get('rate_limit', 0))
+        send(chat_id, '✅ اتسجل البرنامج. خطوة أخيرة قبل أي فحص: '
+                      'إقرار المشاركة والالتزام بقواعد البرنامج.')
+    bb_show_program(chat_id, user_id, pid)
+
+
+def bb_handle_text(chat_id, user_id, text):
+    """رسايل جلسات Bug Bounty (await بيبدأ بـ bb_). بيرجع True
+    لو اتعامل معاها."""
+    sess = sessions.get(user_id) or {}
+    await_ = sess.get('await') or ''
+    if not await_.startswith('bb_'):
+        return False
+    t = (text or '').strip()
+    d = sess.setdefault('bb', {})
+    if await_ == 'bb_name':
+        if not t:
+            send(chat_id, 'ابعت اسم البرنامج:', input_kb())
+            return True
+        d['name'] = t[:120]
+        sess['await'] = 'bb_platform'
+        _bb_wizard_platform(chat_id, user_id)
+        return True
+    if await_ == 'bb_platform':
+        send(chat_id, 'اختار المنصة من الأزرار فوق 👆')
+        return True
+    if await_ == 'bb_scope':
+        entries, bad = bb_parse_scope(t)
+        if not entries:
+            send(chat_id, 'النطاق مش سليم — ابعت سطر لكل أصل: '
+                          'example.com أو *.example.com أو '
+                          'https://example.com/app', input_kb())
+            return True
+        d['in_scope'] = entries
+        sess['await'] = 'bb_out'
+        extra = ('\n⚠️ أسطر اترفضت لصيغتها: %s' % '، '.join(bad)
+                 if bad else '')
+        send(chat_id, '🎯 داخل النطاق (%d): %s%s\n\n'
+                      'دلوقتي ابعت اللي خارج النطاق (Out of '
+                      'Scope) سطر لكل أصل، أو اكتب «مفيش»:'
+             % (len(entries),
+                '، '.join(bb_entry_label(e) for e in entries), extra),
+             input_kb())
+        return True
+    if await_ == 'bb_out':
+        entries, bad = bb_parse_scope(t)
+        d['out_scope'] = entries
+        sess['await'] = 'bb_rules'
+        extra = ('\n⚠️ أسطر اترفضت لصيغتها: %s' % '، '.join(bad)
+                 if bad else '')
+        send(chat_id, '🚫 خارج النطاق: %s%s\n\n'
+                      'ابعت قواعد البرنامج المهمة (حدود معدل، '
+                      'اختبارات ممنوعة، ملاحظات) أو اكتب «مفيش»:'
+             % (('، '.join(bb_entry_label(e) for e in entries)
+                 or 'مفيش'), extra), input_kb())
+        return True
+    if await_ == 'bb_rules':
+        d['rules'] = '' if t in ('مفيش', 'لا', 'none', '-') else t[:2000]
+        sess['await'] = 'bb_reward'
+        send(chat_id, 'البرنامج ده بمكافآت مالية ولا VDP؟',
+             kb([[btn('💰 بمكافآت مالية', 'bb:reward:paid')],
+                 [btn('📋 VDP (من غير مكافأة)', 'bb:reward:vdp')],
+                 [btn('❌ إلغاء', 'cx')]]))
+        return True
+    if await_ == 'bb_reward':
+        send(chat_id, 'اختار نوع البرنامج من الأزرار فوق 👆')
+        return True
+    if await_ == 'bb_rate':
+        if t in ('مش معروف', 'مفيش', 'لا', 'none', '-'):
+            d['rate_limit'] = 0
+        else:
+            m = re.search(r'\d+', t)
+            if not m:
+                send(chat_id, 'ابعت رقم حد المعدل (طلب/دقيقة) أو '
+                              'اكتب «مش معروف»:', input_kb())
+                return True
+            d['rate_limit'] = int(m.group(0))
+        _bb_wizard_finish(chat_id, user_id)
+        return True
+    if await_ == 'bb_target':
+        pid = d.get('pid')
+        program = bb_get_program(pid, user_id) if pid else None
+        sessions.pop(user_id, None)
+        if not program:
+            send(chat_id, 'البرنامج ده مش موجود.')
+            return True
+        bb_start_scan(chat_id, user_id, program, t)
+        return True
+    if await_ == 'bb_bounty':
+        rid = d.get('rid')
+        m = re.search(r'\d+(?:\.\d+)?', t.replace(',', ''))
+        if not m or not rid:
+            send(chat_id, 'ابعت مبلغ المكافأة رقمًا (مثال: 500):',
+                 input_kb())
+            return True
+        sessions.pop(user_id, None)
+        bb_set_report_bounty(rid, user_id, float(m.group(0)))
+        report = bb_get_report(rid, user_id)
+        if report:
+            send(chat_id, bb_report_text(report), bb_report_kb(report))
+        return True
+    if await_ == 'bb_ref':
+        rid = d.get('rid')
+        sessions.pop(user_id, None)
+        if rid and t:
+            bb_set_report_ref(rid, user_id, t)
+        report = bb_get_report(rid, user_id) if rid else None
+        if report:
+            send(chat_id, bb_report_text(report), bb_report_kb(report))
+        return True
+    return False
+
+
+def bb_handle_callback(cb, chat_id, user_id, msg_id, data):
+    """كولباكات bb: — بيرجع True لو اتعامل معاها."""
+    if not data.startswith('bb:'):
+        return False
+    parts = data.split(':')
+    action = parts[1] if len(parts) > 1 else ''
+    answer_cb(cb['id'])
+    if action == 'home':
+        bb_show_home(chat_id, user_id, msg_id)
+    elif action == 'guide':
+        rows = [[btn('➕ برنامج جديد', 'bb:add')],
+                [btn('⬅️ Bug Bounty', 'bb:home')]]
+        if msg_id:
+            edit(chat_id, msg_id, BB_GUIDE, kb(rows))
+        else:
+            send(chat_id, BB_GUIDE, kb(rows))
+    elif action == 'programs':
+        bb_show_programs(chat_id, user_id, msg_id)
+    elif action == 'stats':
+        bb_show_stats(chat_id, user_id, msg_id)
+    elif action == 'add':
+        bb_start_wizard(chat_id, user_id)
+    elif action == 'edit' and len(parts) == 3 and parts[2].isdigit():
+        bb_start_wizard(chat_id, user_id, int(parts[2]))
+    elif action == 'plat' and len(parts) == 3:
+        sess = sessions.get(user_id) or {}
+        if sess.get('await') == 'bb_platform' \
+                and parts[2] in BB_PLATFORMS:
+            sess.setdefault('bb', {})['platform'] = parts[2]
+            sess['await'] = 'bb_scope'
+            send(chat_id, '🎯 ابعت اللي داخل النطاق (In Scope) '
+                          'سطر لكل أصل زي ما هو في صفحة البرنامج:\n'
+                          'example.com\n*.example.com\n'
+                          'https://example.com/app\n\n'
+                          'ملحوظة: *.example.com بيغطي النطاقات '
+                          'الفرعية بس — الأبيكس نفسه سجّله لوحده '
+                          'لو البرنامج شامله.', input_kb())
+    elif action == 'reward' and len(parts) == 3:
+        sess = sessions.get(user_id) or {}
+        if sess.get('await') == 'bb_reward' \
+                and parts[2] in BB_REWARD_AR:
+            sess.setdefault('bb', {})['reward'] = parts[2]
+            sess['await'] = 'bb_rate'
+            send(chat_id, 'حد المعدل في قواعد البرنامج كام '
+                          'طلب/دقيقة؟ ابعت الرقم أو اكتب '
+                          '«مش معروف»:', input_kb())
+    elif action == 'prog' and len(parts) == 3 and parts[2].isdigit():
+        bb_show_program(chat_id, user_id, int(parts[2]), msg_id)
+    elif action == 'attest' and len(parts) == 3 and parts[2].isdigit():
+        pid = int(parts[2])
+        if bb_attest_program(pid, user_id):
+            send(chat_id, '✅ اتسجل إقرارك: مشارك في البرنامج '
+                          'وملتزم بقواعده ونطاقه. الفحص بقى متاح '
+                          'داخل النطاق بس.')
+        bb_show_program(chat_id, user_id, pid)
+    elif action == 'del' and len(parts) == 3 and parts[2].isdigit():
+        pid = int(parts[2])
+        program = bb_get_program(pid, user_id)
+        if program:
+            send(chat_id, '🗑️ حذف برنامج «%s» هيشيل معاه نتائجه '
+                          'وتقاريره وفحوصاته المسجلة هنا. متأكد؟'
+                 % program['name'],
+                 kb([[btn('✅ أيوه، احذف', 'bb:delok:%d' % pid)],
+                     [btn('❌ إلغاء', 'bb:prog:%d' % pid)]]))
+    elif action == 'delok' and len(parts) == 3 and parts[2].isdigit():
+        if bb_delete_program(int(parts[2]), user_id):
+            send(chat_id, '🗑️ اتحذف البرنامج وكل سجلاته هنا.')
+        bb_show_programs(chat_id, user_id)
+    elif action == 'scan' and len(parts) == 3 and parts[2].isdigit():
+        pid = int(parts[2])
+        program = bb_get_program(pid, user_id)
+        if not program:
+            send(chat_id, 'البرنامج ده مش موجود.')
+        elif not bb_can_scan(program):
+            bb_start_scan(chat_id, user_id, program, '')
+        else:
+            sessions[user_id] = {'await': 'bb_target',
+                                 'bb': {'pid': pid}}
+            send(chat_id, '🚀 ابعت الهوست اللي هتفحصه من نطاق '
+                          '«%s» (دومين أو رابط):\n%s'
+                 % (program['name'],
+                    '\n'.join('• ' + bb_entry_label(e)
+                              for e in program['in_scope'])),
+                 input_kb())
+    elif action == 'inbox' and len(parts) in (3, 4) \
+            and parts[2].isdigit():
+        page = int(parts[3]) if len(parts) == 4 \
+            and parts[3].isdigit() else 0
+        bb_show_inbox(chat_id, user_id, int(parts[2]), page, msg_id)
+    elif action == 'f' and len(parts) == 3 and parts[2].isdigit():
+        bb_show_finding(chat_id, user_id, int(parts[2]), msg_id)
+    elif action == 'rep' and len(parts) == 3 and parts[2].isdigit():
+        finding = bb_get_finding(int(parts[2]), user_id)
+        if not finding:
+            send(chat_id, 'النتيجة دي مش موجودة.')
+        else:
+            program = bb_get_program(finding['program_id'], user_id)
+            rid, body = bb_create_report(user_id, program, finding)
+            report = bb_get_report(rid, user_id)
+            send(chat_id, '📄 مسودة تقرير #%d جاهزة — راجعها '
+                          'واتحقق يدويًا، وعدّل أماكن [VERIFY] '
+                          'قبل ما تبعتها بنفسك على %s.\n\n%s'
+                 % (rid, BB_PLATFORMS.get(program['platform'],
+                                          program['platform']),
+                    body[:3000]), bb_report_kb(report))
+            tg_document(chat_id, 'bugbounty-report-%d.md' % rid,
+                        body.encode('utf-8'),
+                        'مسودة تقرير Bug Bounty #%d' % rid)
+    elif action == 'reports' and len(parts) == 3 \
+            and parts[2].isdigit():
+        bb_show_reports(chat_id, user_id, int(parts[2]), msg_id)
+    elif action == 'r' and len(parts) == 3 and parts[2].isdigit():
+        report = bb_get_report(int(parts[2]), user_id)
+        if report:
+            if msg_id:
+                edit(chat_id, msg_id, bb_report_text(report),
+                     bb_report_kb(report))
+            else:
+                send(chat_id, bb_report_text(report),
+                     bb_report_kb(report))
+    elif action == 'rst' and len(parts) == 4 and parts[2].isdigit():
+        rid = int(parts[2])
+        if bb_set_report_status(rid, user_id, parts[3]):
+            report = bb_get_report(rid, user_id)
+            if report:
+                if msg_id:
+                    edit(chat_id, msg_id, bb_report_text(report),
+                         bb_report_kb(report))
+                else:
+                    send(chat_id, bb_report_text(report),
+                         bb_report_kb(report))
+    elif action == 'bounty' and len(parts) == 3 \
+            and parts[2].isdigit():
+        sessions[user_id] = {'await': 'bb_bounty',
+                             'bb': {'rid': int(parts[2])}}
+        send(chat_id, '💵 ابعت مبلغ المكافأة بالدولار (مثال: 500):',
+             input_kb())
+    elif action == 'ref' and len(parts) == 3 and parts[2].isdigit():
+        sessions[user_id] = {'await': 'bb_ref',
+                             'bb': {'rid': int(parts[2])}}
+        send(chat_id, '🔗 ابعت رابط التقرير على المنصة أو رقمه:',
+             input_kb())
+    return True
+
+
+def bb_handle_command(chat_id, user_id, args):
+    """أمر /bugbounty وفروعه النصية."""
+    sub = (args[0].lower() if args else '')
+    if sub in ('', 'home'):
+        bb_show_home(chat_id, user_id)
+    elif sub == 'guide':
+        send(chat_id, BB_GUIDE, bb_home_kb())
+    elif sub in ('programs', 'list'):
+        bb_show_programs(chat_id, user_id)
+    elif sub == 'add':
+        bb_start_wizard(chat_id, user_id)
+    elif sub == 'stats':
+        bb_show_stats(chat_id, user_id)
+    elif sub == 'scan' and len(args) >= 3 and args[1].isdigit():
+        program = bb_get_program(int(args[1]), user_id)
+        if not program:
+            send(chat_id, 'البرنامج ده مش موجود — شوف /bugbounty '
+                          'programs')
+        else:
+            bb_start_scan(chat_id, user_id, program, args[2],
+                          args[3] if len(args) > 3 else None)
+    elif sub == 'inbox' and len(args) >= 2 and args[1].isdigit():
+        bb_show_inbox(chat_id, user_id, int(args[1]))
+    else:
+        send(chat_id, '🐛 الاستخدام:\n'
+                      '/bugbounty — القسم الرئيسي\n'
+                      '/bugbounty programs — برامجي\n'
+                      '/bugbounty add — برنامج جديد\n'
+                      '/bugbounty scan <رقم البرنامج> <هوست> — '
+                      'فحص داخل النطاق\n'
+                      '/bugbounty inbox <رقم البرنامج> — صندوق '
+                      'النتائج\n'
+                      '/bugbounty stats — إحصائياتي\n'
+                      '/bugbounty guide — ابدأ من هنا',
+             bb_home_kb())
 
 
 # --------------------------------------- «خريطة سطح الهجوم» (v27) --
@@ -15186,6 +16530,8 @@ def handle_command(chat_id, user_id, text):
         send(chat_id, KB_HINT, KB)
     elif cmd == '/help':
         send(chat_id, HELP, main_menu_kb())
+    elif cmd == '/bugbounty':
+        bb_handle_command(chat_id, user_id, args)
     elif cmd == '/buttons':
         send(chat_id, '⌨️ الأزرار رجعت تحت. اضغط على أي قسم.', KB)
     elif cmd == '/scan':
@@ -15801,6 +17147,10 @@ def handle_callback(cb):
         if msg_id:
             edit(chat_id, msg_id, '❌ اتلغى — اختار اللي محتاجه من القائمة.', menu_kb())
         send(chat_id, KB_HINT, KB)  # v6: الإلغاء رجوع للقائمة — نرجّع لوحة الأقسام اللي تحت
+        return
+    # v81: كولباكات قسم Bug Bounty (bb:)
+    if data.startswith('bb:'):
+        bb_handle_callback(cb, chat_id, user_id, msg_id, data)
         return
     # v46: إدارة مراقبة سطح الهجوم — عرض القائمة/لقطة فورية
     # بتتشغل على طول، والإضافة/الحذف بيطلبوا دومينات الأول.
@@ -16955,6 +18305,9 @@ def handle_message(chat_id, user_id, text):
     if t in KB_LABELS:
         sessions.pop(user_id, None)
         show_nav_category(chat_id, user_id, KB_LABELS[t])
+        return
+    # v81: جلسات Bug Bounty (معالج إضافة برنامج/هدف فحص/مكافأة)
+    if bb_handle_text(chat_id, user_id, t):
         return
     sess = sessions.get(user_id)
     # «افحص باسوردي» (v12): الجلسة مستنية الباسورد نفسه — بيتحول لبصمة

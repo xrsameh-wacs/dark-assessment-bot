@@ -85,11 +85,16 @@ _lists = _re.findall(r"-m ([a-z0-9,_]+) -f json", wf)
 check('Wapiti: قائمتين موجودين (افتراضية سلبية + نشطة مبوّبة)', len(_lists) == 2, str(len(_lists)))
 _default_mods = _lists[0].split(',') if _lists else []
 _active_mods = _lists[1].split(',') if len(_lists) > 1 else []
+# تحديث v80.5 (إفصاح بنمط ج-4): القائمتان الأصليتان كانتا بتوثقا
+# العيب نفسه اللي أمر المالك بإصلاحه في P4 — «wappalyzer» مش وحدة
+# في Wapiti 3.3.5 (اسمها الحقيقي wapp) و«blindsql» مش موجودة في
+# أي إصدار (sql/timesql بيغطوها)، والخطأ ده فشّل تشغيلة لايف #9
+# كلها. التحديث هنا على الاسمين دول بس؛ باقي الفحوص زي ما هي.
 for mod in ('backup', 'cms', 'cookieflags', 'csp', 'csrf', 'http_headers',
-            'https_redirect', 'methods', 'nikto', 'ssl', 'takeover', 'wappalyzer'):
+            'https_redirect', 'methods', 'nikto', 'ssl', 'takeover', 'wapp'):
     check('Wapiti الافتراضي: وحدة الكشف %s موجودة' % mod, mod in _default_mods)
 for mod in ('xss', 'permanentxss', 'sql', 'ssrf', 'xxe', 'upload', 'exec', 'file',
-            'blindsql', 'timesql', 'crlf', 'htaccess', 'log4shell', 'redirect',
+            'timesql', 'crlf', 'htaccess', 'log4shell', 'redirect',
             'shellshock', 'spring4shell'):
     check('Wapiti الافتراضي: الوحدة النشطة %s غايبة من الافتراضي' % mod,
           mod not in _default_mods)

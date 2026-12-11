@@ -563,12 +563,36 @@ def filter_hosts(hosts, apex, approved, lookup=None):
     return keep, rows
 
 
+def filter_urls(lines, domain, approved):
+    """v80.5: ترشيح أسطر روابط لملفات JS/CSS المكتشفة (subjs) —
+    ترشيح نحوي بحت على الـ host من غير أي DNS ولا طلبات: الرابط
+    بيعدي بس لو هوسته هو الدومين المعتمد نفسه أو هوست معتمد
+    صراحة. المرجع الخارجي (CDN طرف تالت) ما بيبقاش هدف تحليل
+    أبدًا — اكتشافه مش اعتماد، وتحليله طلبات على أصل مش بتاعنا."""
+    from urllib.parse import urlsplit
+    apex = (domain or '').strip().lower().rstrip('.')
+    keep = []
+    seen = set()
+    for line in lines:
+        u = (line or '').strip()
+        if not u or u in seen:
+            continue
+        host = (urlsplit(u).hostname or '').lower().rstrip('.')
+        if host and (host == apex or host in approved):
+            seen.add(u)
+            keep.append(u)
+    return keep
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='مرشح نطاق الفحص (v80)')
     ap.add_argument('--domain', required=True)
     ap.add_argument('--approved', default='')
     ap.add_argument('--input', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--filter-urls', action='store_true',
+                    help='v80.5: وضع ترشيح روابط (subjs) — هوست '
+                         'الدومين/المعتمد بس، من غير DNS')
     ap.add_argument('--section', default='')
     ap.add_argument('--section-append', action='store_true',
                     help='إلحاق سطور القسم بملف موجود بدل الكتابة فوقه '
@@ -585,6 +609,15 @@ def main(argv=None):
             h = line.strip().lower().rstrip('.')
             if h:
                 approved.add(h)
+    if a.filter_urls:
+        lines = []
+        if os.path.exists(a.input):
+            lines = open(a.input, encoding='utf-8').read().splitlines()
+        keep = filter_urls(lines, a.domain, approved)
+        with open(a.out, 'w', encoding='utf-8') as f:
+            for u in keep:
+                f.write(u + '\n')
+        return 0
     hosts = []
     if os.path.exists(a.input):
         hosts = [l.strip() for l in open(a.input, encoding='utf-8')]

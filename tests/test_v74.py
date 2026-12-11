@@ -188,8 +188,16 @@ _nf = {f['type']: f for f in S.build_structured('full', D, _nuc)}
 check('أ: nuclei قالب بصمة info = محتمل بلا خطورة',
       any(f['status'] == 'Potential' and f['cvss'] == 0.0
           for f in _nf.values()), str(_nf))
-check('أ: nuclei قالب CVE حرج = مؤكد',
-      any(f['status'] == 'Confirmed' and f['cvss'] >= 9
+# إفصاح بنمط ج-4 (إغلاق v80.5 — P1): التأكيد اللي كان هنا
+# («قالب CVE حرج = مؤكد») كان بيقنّن قاعدة nuclei المعيبة نفسها
+# اللي الإغلاق جاي يصلحها: تأكيد من الشدة الاسمية بس، من غير أي
+# بيانات مستخرجة من الاستجابة. التأكيد اتعدّل — ده التأكيد
+# الوحيد المعدّل في الملف — عشان يختبر السلوك المقصود الجديد:
+# مطابقة حرجة عارية = محتملة بخطورتها الاسمية كاملة وسبب عدم
+# تأكيد مسجل (التغطية الكاملة في test_v80_5_closure_nuclei.py).
+check('أ: nuclei قالب CVE حرج عارٍ = محتمل بخطورته (إغلاق v80.5)',
+      any(f['status'] == 'Potential' and f['cvss'] >= 9
+          and f.get('not_confirmed_reason')
           for f in _nf.values()), str(_nf))
 _wp = S.build_structured('full', D, '=== wpscan ===\nVULN إضافة foo — '
                          'ثغرة معروفة في الإضافة\n')

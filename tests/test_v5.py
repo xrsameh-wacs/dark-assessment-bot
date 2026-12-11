@@ -126,7 +126,7 @@ with tempfile.TemporaryDirectory() as td:
     # (nv:c:) بقرار إعادة التنظيم — الأقسام الـ12 القديمة لسه
     # موجودة وبتتوصل من روابط البطاقات (توثيق TESTS-V60.md)
     check('القائمة الرئيسية: صف لكل قسم تنقّل وزر واحد في الصف',
-          len(rows) == 8 and all(len(r) == 1 for r in rows))
+          len(rows) == 9 and all(len(r) == 1 for r in rows))  # v81: الأقسام بقت ٩ بقسم Bug Bounty بأمر المالك
     check('كولباكات القائمة بصيغة nv:c:قسم-تنقل',
           [r[0]['callback_data'] for r in rows] == ['nv:c:' + k for k, _t, _i in B.NAV_CATS])
     check('main_menu_kb بترجع نفس القائمة الجديدة', B.main_menu_kb() == mk)
@@ -286,8 +286,8 @@ with tempfile.TemporaryDirectory() as td:
     B.handle_message(CHAT, OWNER, '🔍 فحوصات المواقع')
     check('زر لوحة المفاتيح اللي تحت بيفتح قسم التنقّل بتاعه',
           bool(sent) and sent[-1][1] == B.nav_cat_text('web'))
-    check('لوحة المفاتيح فيها الـ 8 أقسام تنقّل', len(B.KB_LABELS) == 8
-          and sum(len(r) for r in B.KB['keyboard']) == 8)
+    check('لوحة المفاتيح فيها الـ 9 أقسام تنقّل (v81: Bug Bounty)', len(B.KB_LABELS) == 9
+          and sum(len(r) for r in B.KB['keyboard']) == 9)
 
     # ------------------------------------------- تدفقات قديمة وأزرار نتائج --
     reset()
