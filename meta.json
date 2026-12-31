@@ -1,8 +1,8 @@
 {
- "built_at": 1798628252,
- "total_iocs": 13292,
+ "built_at": 1798715919,
+ "total_iocs": 13300,
  "sources": {
-  "cisa-kev": 1874,
+  "cisa-kev": 1882,
   "urlhaus": "error: [Errno 2] No such file or directory: 'feeds/urlhaus.csv'",
   "feodo": 5,
   "threatfox": "error: [Errno 2] No such file or directory: 'feeds/threatfox.json'",
